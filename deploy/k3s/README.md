@@ -109,9 +109,11 @@ check `k8s`, on every pull request that changes `deploy/helm/`, `deploy/k3s/` or
 2. a `.env` with random, masked passwords (exists only on that runner, for that run)
 3. `KIND_CONFIG=deploy/k3s/kind-config-ci.yaml deploy/k3s/kind-up.sh`: [three nodes](kind-config-ci.yaml), one control
    plane + two workers
-4. `deploy/k3s/shop-up.sh`, then every chart's `helm test` (postgres, kafka, redis, opspilot), then
-   `front-door-check.sh http://localhost` from the runner itself, the way a customer comes in
-5. the observability stack next to the shop (step 6.1a): `obs-up.sh`, then `obs-check.sh` — see below
+4. the observability stack (`obs-up.sh`, see below) before the shop, so Prometheus watches the shop from its start
+   and runs during every test after it (step 6.1b)
+5. `deploy/k3s/shop-up.sh`, then every chart's `helm test` (postgres, kafka, redis, opspilot), then
+   `front-door-check.sh http://localhost` from the runner itself, the way a customer comes in, then the
+   NetworkPolicy, killed-pod and autoscaling checks; `obs-check.sh` last, when the shop has been busy
 6. our pods must run on the workers only (the control plane keeps kind's "no ordinary pods" taint), and Pod Security
    "restricted" must be clean, in `opspilot-obs` too
 7. on failure: every pod's description and log, the events, and what ran where, as the artifact `k8s-logs` (7 days)
@@ -120,7 +122,7 @@ The images are the ones named in `deploy/helm/opspilot/values.yaml`, exactly wha
 services' code is tested by `e2e` (Compose), and reaches Kubernetes once CI has published its images and the tag is
 bumped.
 
-## The observability stack (step 6.1a)
+## The observability stack (steps 6.1a, 6.1b)
 Prometheus, Alertmanager, Grafana, kube-state-metrics and the Prometheus Operator in `opspilot-obs`, from the upstream
 chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-values.yaml)
 ([ADR 0015](../../docs/adr/0015-observability-before-go-live.md)).
@@ -131,7 +133,7 @@ deploy/k3s/obs-check.sh    # proves it works: pods Ready, rules loaded, every ta
                            # Alertmanager, Grafana queries Prometheus and takes exactly the .env password
 ```
 
-**Run it in CI, not on the 8 GB laptop.** The stack itself is small (658 Mi measured in CI), but it needs a cluster,
+**Run it in CI, not on the 8 GB laptop.** The stack itself is small (~850 Mi measured in CI), but it needs a cluster,
 and the idle local cluster alone takes ~2.3 GB and two cores — enough to freeze the Mac. If you do run it locally,
 `deploy/docker/.env` needs `GRAFANA_ADMIN_PASSWORD` (see `.env.example`), and a cluster made before step 6.1a needs
 `kubectl apply -f deploy/k8s/namespaces.yaml` once for the new namespace.
@@ -139,7 +141,17 @@ and the idle local cluster alone takes ~2.3 GB and two cores — enough to freez
 Grafana has no route from outside on purpose. To open it: `kubectl port-forward -n opspilot-obs svc/obs-grafana
 3000:80`, then <http://localhost:3000>, user `admin`, the password from `.env`.
 
-Measured in CI (first run, 2026-12-07): 19 scrape targets, all up; 26 rule groups; install 107 s; memory 658 Mi
-(Grafana 402 Mi, Prometheus 194 Mi, Alertmanager 24 Mi, the operator 21 Mi, kube-state-metrics 17 Mi).
-Grafana's limit is 512 Mi, its documented minimum: at 256 Mi it was OOM-killed on start (PR #60), so
-`obs-check.sh` also fails if anything in the stack was ever killed for memory.
+**Our services (6.1b).** The service chart ships a ServiceMonitor (only if the cluster knows that kind), so
+Prometheus scrapes `/actuator/prometheus` of every pod of the four services; `MANAGEMENT_METRICS_DISTRIBUTION_
+PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS=true` in the chart's ConfigMap adds latency histograms (for p95 / p99)
+without a new image. The NetworkPolicies let in exactly the Prometheus pods of `opspilot-obs` (namespace AND pod
+label), on the app port — the same port as the API, so Prometheus could also call the API; a separate management
+port would close that (a later hardening).
+
+Measured in CI (6.1b, 2026-12-07): 29 scrape targets, all up (the four services: gateway 1, the others 3 pods each
+after the load test); latency histograms from all four; 26 rule groups; memory 846 Mi (Prometheus 337 Mi, Grafana
+259 Mi + its two sidecars 77 + 76 Mi, the operator 26 Mi, kube-state-metrics 23 Mi, Alertmanager 21 Mi, two
+config-reloaders 13–14 Mi). Grafana's limit is 512 Mi, its documented minimum: at 256 Mi it was OOM-killed on start
+(PR #60). `obs-check.sh` fails if anything in the stack was ever killed for memory, and if any container (init
+containers too) has no memory limit — the chart leaves Grafana's sidecars and the operator's config-reloaders
+without one, so our values set them.
