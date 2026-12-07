@@ -7,6 +7,11 @@ metadata:
     {{- include "service.labels" . | nindent 4 }}
 data:
   SERVER_PORT: {{ .Values.port | quote }}
+  {{- if .Values.metrics.latencyHistograms }}
+  # management.metrics.distribution.percentiles-histogram[http.server.requests]=true, written as an environment
+  # variable: Spring maps it back (upper case, "_" for "." and "-" dropped)
+  MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"
+  {{- end }}
   {{- range $name, $value := .Values.env }}
   {{ $name }}: {{ $value | quote }}
   {{- end }}

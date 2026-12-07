@@ -2,7 +2,8 @@
 # Checks the observability stack that obs-up.sh installed into opspilot-obs (step 6.1a, ADR 0015):
 #   deploy/k3s/obs-check.sh          (needs kubectl, curl, python3; reads GRAFANA_ADMIN_PASSWORD from deploy/docker/.env)
 # Checks: every pod in opspilot-obs is Ready and no container in it was ever killed for memory; Prometheus has its alert rules and scrapes its targets, and every one of
-# them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS and the stack itself); Prometheus'
+# them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS, the stack itself and — when the
+# shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); Grafana answers, can query Prometheus, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
@@ -42,6 +43,13 @@ parse_rule_groups() {
   python3 -c '
 import json, sys
 print(len(json.load(sys.stdin)["data"]["groups"]))
+' 2>/dev/null || true
+}
+# Prometheus' /api/v1/query answer → the "job" label of each result, space-separated
+parse_query_jobs() {
+  python3 -c '
+import json, sys
+print(" ".join(sorted(r["metric"].get("job", "?") for r in json.load(sys.stdin)["data"]["result"])))
 ' 2>/dev/null || true
 }
 # Grafana's /api/datasources → the uid of its Prometheus data source
@@ -95,6 +103,13 @@ if [[ ${groups:-0} -gt 0 ]]; then ok "Prometheus loaded $groups rule groups"; el
 # The job names are fixed by the chart: these are the ones a kind cluster must have (node-exporter, the scheduler,
 # the controller manager, kube-proxy and etcd are switched off in kube-prometheus-stack-values.yaml).
 required='^apiserver$ ^kubelet$ ^kube-state-metrics$ ^coredns$ -prometheus$ -alertmanager$ -operator$'
+# With the shop installed, its four services are targets too (step 6.1b); Prometheus names each job after the Service
+SERVICES="api-gateway order-service inventory-service payment-service"
+shop=no
+if kubectl get deployment api-gateway -n opspilot-apps > /dev/null 2>&1; then
+  shop=yes
+  for s in $SERVICES; do required+=" ^$s\$"; done
+fi
 for _ in $(seq 1 36); do
   targets=$(raw "$prom" 9090 /api/v1/targets | parse_targets)
   total=$(grep -c . <<<"$targets" || true)
@@ -111,6 +126,23 @@ else
   while IFS=$'\t' read -r job health error; do
     [[ -n $job ]] && echo "      $job: $health $error"
   done <<<"$down"
+fi
+
+# 3b. The services' latency histograms (step 6.1b): http_server_requests_seconds_bucket from each of them. Without the
+# buckets only a sum and a count exist, so p95 / p99 (the SLO rules, the anomaly detector) could not be computed.
+if [[ $shop == yes ]]; then
+  query=$(python3 -c 'import urllib.parse; print(urllib.parse.quote("count by (job) (http_server_requests_seconds_bucket)"))')
+  for _ in $(seq 1 12); do
+    with=$(raw "$prom" 9090 "/api/v1/query?query=$query" | parse_query_jobs)
+    nohist=""
+    for s in $SERVICES; do [[ " $with " == *" $s "* ]] || nohist+=" $s"; done
+    [[ -z $nohist ]] && break
+    sleep 5
+  done
+  if [[ -z $nohist ]]; then ok "latency histograms from all four services"
+  else bad "no latency histogram from:$nohist (have: '${with:-none}')"; fi
+else
+  echo "      (the shop is not installed: its targets and histograms are not checked)"
 fi
 
 # 4. Prometheus' alerts reach Alertmanager. The chart's Watchdog alert fires all the time on purpose, exactly to prove
@@ -161,9 +193,9 @@ done
 if [[ $status == OK ]]; then ok "Grafana queries Prometheus through its data source"; else bad "Grafana's Prometheus data source: '${status:-not found}'"; fi
 
 # 6. What the stack costs — reported, not checked (metrics-server needs a minute before it has numbers)
-echo "memory of the stack right now:"
-kubectl top pods -n "$NS" --no-headers 2>/dev/null \
-  | awk '{print "      " $0; sub(/Mi$/, "", $3); total += $3} END {if (NR) printf "      total: %d Mi\n", total}' \
+echo "memory of the stack right now, per container (pod, container, memory):"
+kubectl top pods -n "$NS" --containers --no-headers 2>/dev/null \
+  | awk '{printf "      %-56s %-26s %s\n", $1, $2, $4; sub(/Mi$/, "", $4); total += $4} END {if (NR) printf "      total: %d Mi\n", total}' \
   || echo "      (kubectl top has no numbers yet)"
 
 if (( failed )); then echo "obs-check: FAILED"; exit 1; fi

@@ -1,0 +1,19 @@
+{{- /* Tells Prometheus to scrape this service (step 6.1b): every pod behind the Service, on its "http" port, at
+       /actuator/prometheus, at Prometheus' own interval (15 s). Prometheus names the job after the Service, e.g.
+       "order-service". Only rendered when the cluster knows the ServiceMonitor type: the monitoring stack must be
+       installed before the shop (the k8s workflow does that). Without it, the shop installs unwatched. */}}
+{{- if and .Values.metrics.serviceMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:   # the Service of this chart (it carries the same labels)
+      {{- include "service.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http   # the Service's port name, not a number: follows the port if it ever changes
+      path: {{ .Values.metrics.path }}
+{{- end }}

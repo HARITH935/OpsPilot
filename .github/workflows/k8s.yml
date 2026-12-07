@@ -2,7 +2,7 @@
 # installed with the same scripts as on the laptop (kind-up.sh, shop-up.sh), then every chart's helm test and an
 # order from outside through the front door (front-door-check.sh), the network rules (network-policy-check.sh),
 # killed pods coming back (pod-kill-check.sh, step 4.7b), the HPAs under real load (hpa-check.sh, step 4.7a) and the
-# observability stack next to the shop (obs-up.sh + obs-check.sh, step 6.1a). Runs on every pull request to main and every push to main that
+# observability stack scraping the shop (obs-up.sh before the shop, obs-check.sh at the end; steps 6.1a/b). Runs on every pull request to main and every push to main that
 # can change what it installs (deploy/helm, deploy/k3s, deploy/k8s, loadgen, this file, the tools script). A PR can
 # only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -74,6 +74,12 @@ jobs:
           if grep -q 'change-me' deploy/docker/.env; then echo "::error::a change-me is left in .env"; exit 1; fi
       - name: The cluster (3 nodes) and the operators
         run: deploy/k3s/kind-up.sh
+      # The observability stack (step 6.1a, ADR 0015): Prometheus, Alertmanager, Grafana, kube-state-metrics and the
+      # Prometheus Operator in opspilot-obs. Before the shop (step 6.1b): the shop's chart only creates its
+      # ServiceMonitors when the cluster already knows that type. The stack is light (~600 Mi, little CPU), so it
+      # can only make the HPA test below scale more readily, not less.
+      - name: The observability stack
+        run: deploy/k3s/obs-up.sh
       - name: The whole shop
         run: deploy/k3s/shop-up.sh
       - name: Every chart's helm test
@@ -101,13 +107,9 @@ jobs:
       # correct 429s), and every order still reaches a final state once the load stops. ~4-5 minutes.
       - name: Autoscaling under load
         run: deploy/k3s/hpa-check.sh
-      # The observability stack (step 6.1a, ADR 0015): Prometheus, Alertmanager, Grafana, kube-state-metrics and the
-      # Prometheus Operator in opspilot-obs, next to the whole shop — the real memory picture of the cluster. Installed
-      # after the load test on purpose, so it cannot change the HPA numbers above.
-      - name: The observability stack
-        run: deploy/k3s/obs-up.sh
-      # Prometheus scrapes every target (all up), its alerts reach Alertmanager, Grafana queries Prometheus and lets in
-      # exactly the password from this run's .env (and refuses a wrong one)
+      # Last on purpose: after the pod kills and the load test, Prometheus still scrapes every target (all up, the four
+      # services included, with latency histograms), its alerts reach Alertmanager, and Grafana queries Prometheus and
+      # lets in exactly the password from this run's .env (and refuses a wrong one)
       - name: Metrics are collected, alerts arrive, Grafana takes our password
         run: deploy/k3s/obs-check.sh
       - name: The pods run on the two workers, none on the control plane
