@@ -20,3 +20,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0013](0013-traefik-and-gateway-api.md) | The front door: Traefik and the Gateway API instead of Ingress-NGINX | 2026-11-12 |
 | [0014](0014-network-policies.md) | NetworkPolicies: default-deny per namespace, allows live next to what they protect | 2026-11-12 |
 | [0015](0015-observability-before-go-live.md) | Phase 6 (observability) is built before Phase 5 (go live) | 2026-11-13 |
+| [0016](0016-publish-without-a-cloud-vm.md) | No card: Phase 5 publishes from CI and GitHub Pages instead of a cloud VM | 2026-12-07 |
