@@ -2,14 +2,16 @@
 # How fast is a brand-new pod for its first customers? (step 4.8b, known gap 10 in docs/PROGRESS.md)
 # Deletes one inventory-service pod, waits until its replacement is Ready, then sends that new pod its first 20
 # requests directly (GET /api/products and /api/products/{sku}, what customers ask for) and times each one.
-# Fails if any takes longer than LIMIT_MS: the gateway's own timeout is 2 s, so a slow first request is a 504.
+# Fails if any takes longer than LIMIT_MS: a new pod must be about as fast as a warm one (the gateway gives up at 2 s).
 # Needs the whole shop running (deploy/k3s/shop-up.sh); runs in CI (k8s workflow), or locally:
 #   deploy/k3s/cold-start-check.sh                  (needs kubectl and curl; works with macOS's bash 3.2)
 set -euo pipefail
 NS=opspilot-apps
 SELECTOR=app.kubernetes.io/name=inventory-service,app.kubernetes.io/instance=opspilot
 LOCAL_PORT=18083          # the laptop's 8081-8083 may be taken by services started by hand
-LIMIT_MS=${LIMIT_MS:-500} # 4x the slowest 0.1% of the CI load test (~300 ms), well under the gateway's 2 s
+# About 10x a warm request (7-19 ms). Measured in CI on the idle shop without the warm-up (PR #63): a new pod's first
+# two requests took 142 and 370 ms, and under load + CPU contention one took 2.2 s (the gateway's 504)
+LIMIT_MS=${LIMIT_MS:-100}
 failed=0
 ok()  { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; failed=1; }

@@ -6,7 +6,7 @@ global:
   image:
     registry: ghcr.io/harith935
     # The images CI published from main (images.yml): the same tag for all four. Phase 5's CI bumps it.
-    tag: sha-218a8ef
+    tag: sha-e8cc232   # main after PR #62: inventory warms up before it reports ready (4.8)
 
 # order-service, inventory-service and payment-service autoscale (step 4.7, Part A §8); api-gateway stays at its
 # fixed replicas below. maxReplicas 3 everywhere: each Kafka topic has 3 partitions (step 2.1), so a 4th consumer
