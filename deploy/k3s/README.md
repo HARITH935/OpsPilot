@@ -141,3 +141,5 @@ Grafana has no route from outside on purpose. To open it: `kubectl port-forward 
 
 Measured in CI (first run, 2026-12-07): 19 scrape targets, all up; 26 rule groups; install 107 s; memory 658 Mi
 (Grafana 402 Mi, Prometheus 194 Mi, Alertmanager 24 Mi, the operator 21 Mi, kube-state-metrics 17 Mi).
+Grafana's limit is 512 Mi, its documented minimum: at 256 Mi it was OOM-killed on start (PR #60), so
+`obs-check.sh` also fails if anything in the stack was ever killed for memory.

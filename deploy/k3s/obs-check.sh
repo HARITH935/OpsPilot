@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the observability stack that obs-up.sh installed into opspilot-obs (step 6.1a, ADR 0015):
 #   deploy/k3s/obs-check.sh          (needs kubectl, curl, python3; reads GRAFANA_ADMIN_PASSWORD from deploy/docker/.env)
-# Checks: every pod in opspilot-obs is Ready; Prometheus has its alert rules and scrapes its targets, and every one of
+# Checks: every pod in opspilot-obs is Ready and no container in it was ever killed for memory; Prometheus has its alert rules and scrapes its targets, and every one of
 # them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS and the stack itself); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); Grafana answers, can query Prometheus, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
@@ -70,6 +70,20 @@ if [[ -z $not_ready ]]; then ok "all $(grep -c . <<<"$pods") pods in $NS Ready";
 for part in '^prometheus-' '^alertmanager-' 'grafana' 'kube-state-metrics' 'operator'; do
   grep -qE "$part" <<<"$pods" || bad "no pod matching '$part' in $NS"
 done
+
+# 1b. No container was OOM-killed, even one that has recovered since: a limit that is only just too small passes the
+# Ready check on a lucky run and fails the next (Grafana at 256 Mi, PR #60). Other restarts are only reported.
+restarts=$(kubectl get pods -n "$NS" -o json | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["items"]:
+    for c in p["status"].get("containerStatuses", []):
+        last = (c.get("lastState") or {}).get("terminated") or {}
+        if c.get("restartCount", 0) or last:
+            print(p["metadata"]["name"] + "/" + c["name"], c.get("restartCount", 0), last.get("reason", "-"))
+')
+oom=$(awk '$3 == "OOMKilled"' <<<"$restarts")
+if [[ -z $oom ]]; then ok "no container in $NS was killed for memory"; else bad "OOM-killed (container, restarts): $(awk '{printf "%s ×%s  ", $1, $2}' <<<"$oom")"; fi
+[[ -n $restarts && -z $oom ]] && echo "      restarted, not for memory: $(awk '{printf "%s ×%s (%s)  ", $1, $2, $3}' <<<"$restarts")"
 
 # 2. Prometheus loaded the chart's alert and recording rules (the "static rules" the ML detector is compared with)
 prom=$(pod_of prometheus)

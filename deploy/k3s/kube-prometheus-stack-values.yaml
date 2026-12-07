@@ -95,12 +95,15 @@ grafana:
     passwordKey: admin-password
   # No Ingress / Gateway: Grafana is reached with `kubectl port-forward` (deploy/k3s/README.md). Who may see it from
   # the internet is Phase 5's and Phase 12's decision, not something a local cluster should open by accident.
+  # 512 Mi is Grafana's own documented minimum. At 256 Mi the container was OOM-killed six times in a row ~2 s after
+  # each start (CI run 3 of PR #60): its first start, which sets up its database, is its hungriest moment, and run 2
+  # had only squeezed under the limit by luck.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
-    limits:
       memory: 256Mi
+    limits:
+      memory: 512Mi
 
 # ── kube-state-metrics ────────────────────────────────────────────────────────────────────────────────────────────
 kube-state-metrics:
