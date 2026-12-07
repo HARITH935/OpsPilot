@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Checks the observability stack that obs-up.sh installed into opspilot-obs (step 6.1a, ADR 0015):
+#   deploy/k3s/obs-check.sh          (needs kubectl, curl, python3; reads GRAFANA_ADMIN_PASSWORD from deploy/docker/.env)
+# Checks: every pod in opspilot-obs is Ready; Prometheus has its alert rules and scrapes its targets, and every one of
+# them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS and the stack itself); Prometheus'
+# alerts reach Alertmanager (the always-firing Watchdog alert); Grafana answers, can query Prometheus, and lets in
+# exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
+# Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
+# and no tool needed inside their images. Grafana needs a password sent along, which that proxy drops, so it gets a
+# short kubectl port-forward instead.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+NS=opspilot-obs
+failed=0
+ok()  { echo "ok    $*"; }
+bad() { echo "FAIL  $*"; failed=1; }
+field() { python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1" 2>/dev/null || true; }
+
+# The first pod with this app.kubernetes.io/name label in opspilot-obs, or nothing
+pod_of() { kubectl get pods -n "$NS" -l "app.kubernetes.io/name=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
+# GET a path on one port of a pod, through the API server:  raw <pod> <port> <path>
+raw() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$1:$2/proxy$3" 2>/dev/null || true; }
+
+# Prometheus' /api/v1/targets → one line per target: job <TAB> health <TAB> last error
+parse_targets() {
+  python3 -c '
+import json, sys
+for t in json.load(sys.stdin)["data"]["activeTargets"]:
+    error = (t.get("lastError") or "").replace("\n", " ")[:150]
+    print(t["labels"].get("job", "?"), t["health"], error, sep="\t")
+' 2>/dev/null || true
+}
+# Alertmanager's /api/v2/alerts → the names of the alerts it holds, space-separated
+parse_alertnames() {
+  python3 -c '
+import json, sys
+print(" ".join(sorted({a["labels"].get("alertname", "?") for a in json.load(sys.stdin)})))
+' 2>/dev/null || true
+}
+# Prometheus' /api/v1/rules → how many rule groups it loaded
+parse_rule_groups() {
+  python3 -c '
+import json, sys
+print(len(json.load(sys.stdin)["data"]["groups"]))
+' 2>/dev/null || true
+}
+# Grafana's /api/datasources → the uid of its Prometheus data source
+parse_prometheus_uid() {
+  python3 -c '
+import json, sys
+print(next((d["uid"] for d in json.load(sys.stdin) if d.get("type") == "prometheus"), ""))
+' 2>/dev/null || true
+}
+
+# 0. The cluster answers at all — otherwise every later check would just wait out its retries
+if ! kubectl get namespace "$NS" > /dev/null 2>&1; then
+  echo "FAIL  cannot reach namespace $NS: is the cluster running, and did deploy/k3s/obs-up.sh run?"
+  exit 1
+fi
+
+# 1. Every pod is Ready, and each of the five parts is there
+pods=$(kubectl get pods -n "$NS" -o json | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["items"]:
+    ready = {c["type"]: c["status"] for c in p["status"].get("conditions", [])}.get("Ready")
+    print(p["metadata"]["name"], "Ready" if ready == "True" else "NOT-READY")
+')
+not_ready=$(grep -v ' Ready$' <<<"$pods" || true)
+if [[ -z $not_ready ]]; then ok "all $(grep -c . <<<"$pods") pods in $NS Ready"; else bad "pods not Ready: $(tr '\n' ' ' <<<"$not_ready")"; fi
+for part in '^prometheus-' '^alertmanager-' 'grafana' 'kube-state-metrics' 'operator'; do
+  grep -qE "$part" <<<"$pods" || bad "no pod matching '$part' in $NS"
+done
+
+# 2. Prometheus loaded the chart's alert and recording rules (the "static rules" the ML detector is compared with)
+prom=$(pod_of prometheus)
+[[ -n $prom ]] || { bad "no Prometheus pod"; exit 1; }
+groups=$(raw "$prom" 9090 /api/v1/rules | parse_rule_groups)
+if [[ ${groups:-0} -gt 0 ]]; then ok "Prometheus loaded $groups rule groups"; else bad "Prometheus has no rules"; fi
+
+# 3. Every target is scraped and up. Waits up to 3 min: a new target is "unknown" until its first scrape (every 15 s).
+# The job names are fixed by the chart: these are the ones a kind cluster must have (node-exporter, the scheduler,
+# the controller manager, kube-proxy and etcd are switched off in kube-prometheus-stack-values.yaml).
+required='^apiserver$ ^kubelet$ ^kube-state-metrics$ ^coredns$ -prometheus$ -alertmanager$ -operator$'
+for _ in $(seq 1 36); do
+  targets=$(raw "$prom" 9090 /api/v1/targets | parse_targets)
+  total=$(grep -c . <<<"$targets" || true)
+  down=$(awk -F'\t' '$2 != "up"' <<<"$targets")
+  missing=""
+  for job in $required; do cut -f1 <<<"$targets" | grep -qE -- "$job" || missing+=" $job"; done
+  [[ ${total:-0} -gt 0 && -z $down && -z $missing ]] && break
+  sleep 5
+done
+if [[ ${total:-0} -gt 0 && -z $down && -z $missing ]]; then
+  ok "Prometheus scrapes $total targets, all up: $(cut -f1 <<<"$targets" | sort | uniq -c | awk '{printf "%s (%s) ", $2, $1}')"
+else
+  bad "Prometheus targets: ${total:-0} found; jobs missing:${missing:- none}"
+  while IFS=$'\t' read -r job health error; do
+    [[ -n $job ]] && echo "      $job: $health $error"
+  done <<<"$down"
+fi
+
+# 4. Prometheus' alerts reach Alertmanager. The chart's Watchdog alert fires all the time on purpose, exactly to prove
+# this path works. Waits up to 2 min: the rule is checked every 15 s, then sent on.
+am=$(pod_of alertmanager)
+[[ -n $am ]] || { bad "no Alertmanager pod"; exit 1; }
+for _ in $(seq 1 24); do
+  alerts=$(raw "$am" 9093 /api/v2/alerts | parse_alertnames)
+  [[ " $alerts " == *" Watchdog "* ]] && break
+  sleep 5
+done
+if [[ " $alerts " == *" Watchdog "* ]]; then ok "Alertmanager receives Prometheus' alerts (now: $alerts)"; else bad "no Watchdog alert in Alertmanager (has: '${alerts:-nothing}')"; fi
+
+# 5. Grafana, through a short port-forward. The password comes from .env and goes to curl through a config "file"
+# made by printf (a bash builtin): never on a command line, so never in a process list or a log.
+password=$(grep '^GRAFANA_ADMIN_PASSWORD=' deploy/docker/.env 2>/dev/null | tail -n 1 | cut -d= -f2-) || true
+[[ -n $password && $password != change-me ]] || { bad "set GRAFANA_ADMIN_PASSWORD in deploy/docker/.env"; exit 1; }
+curl_as() {   # curl_as <password> <curl args...>   — as Grafana's admin
+  local p=$1; shift
+  p=${p//\\/\\\\}; p=${p//\"/\\\"}             # escaped for curl's config syntax: \ → \\ and " → \"
+  curl -s -m 10 --config <(printf 'user = "admin:%s"\n' "$p") "$@" || true
+}
+graf=$(pod_of grafana)
+[[ -n $graf ]] || { bad "no Grafana pod"; exit 1; }
+kubectl port-forward -n "$NS" "pod/$graf" 13000:3000 > /dev/null 2>&1 &
+forward=$!
+trap 'kill "$forward" 2> /dev/null || true' EXIT
+G=http://localhost:13000
+
+database=$(curl -s -m 5 --retry 30 --retry-delay 1 --retry-connrefused "$G/api/health" | field database)
+if [[ $database == ok ]]; then ok "Grafana answers (database ok)"; else bad "Grafana health: '${database:-no answer}'"; fi
+
+# The right password first: Grafana locks a login after 5 wrong tries, and one wrong try must not block this one
+code=$(curl_as "$password" -o /dev/null -w '%{http_code}' "$G/api/user")
+if [[ $code == 200 ]]; then ok "Grafana lets in admin with the password from .env"; else bad "Grafana login with the .env password: HTTP $code"; fi
+code=$(curl_as "wrong-$RANDOM-password" -o /dev/null -w '%{http_code}' "$G/api/user")
+if [[ $code == 401 ]]; then ok "Grafana refuses a wrong password (401)"; else bad "Grafana with a wrong password: HTTP $code, expected 401"; fi
+
+# Grafana finds its Prometheus data source and can really query it. Waits up to 60 s: a sidecar adds the data
+# source from a ConfigMap shortly after start.
+status=""
+for _ in $(seq 1 12); do
+  uid=$(curl_as "$password" "$G/api/datasources" | parse_prometheus_uid)
+  [[ -n $uid ]] && status=$(curl_as "$password" "$G/api/datasources/uid/$uid/health" | field status)
+  [[ $status == OK ]] && break
+  sleep 5
+done
+if [[ $status == OK ]]; then ok "Grafana queries Prometheus through its data source"; else bad "Grafana's Prometheus data source: '${status:-not found}'"; fi
+
+# 6. What the stack costs — reported, not checked (metrics-server needs a minute before it has numbers)
+echo "memory of the stack right now:"
+kubectl top pods -n "$NS" --no-headers 2>/dev/null \
+  | awk '{print "      " $0; sub(/Mi$/, "", $3); total += $3} END {if (NR) printf "      total: %d Mi\n", total}' \
+  || echo "      (kubectl top has no numbers yet)"
+
+if (( failed )); then echo "obs-check: FAILED"; exit 1; fi
+echo "obs-check: all passed"
