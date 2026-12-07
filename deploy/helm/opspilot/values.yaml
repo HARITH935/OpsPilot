@@ -106,6 +106,9 @@ networkPolicy:
   frontDoor:                  # Traefik, the only way in from outside
     namespace: kube-system
     podLabels: {app.kubernetes.io/name: traefik}
+  prometheus:                 # Prometheus (step 6.1b), scraping /actuator/prometheus. A NetworkPolicy opens ports, not
+    namespace: opspilot-obs   # paths: it could reach the whole API too. Accepted on purpose (it is our own monitoring);
+    podLabels: {app.kubernetes.io/name: prometheus}   # the alternative, a separate metrics port, is noted in PROGRESS
   redis:                      # the redis release in this namespace (deploy/helm/redis)
     podLabels: {app.kubernetes.io/name: redis, app.kubernetes.io/instance: redis}
     port: 6379

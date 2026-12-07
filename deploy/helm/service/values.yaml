@@ -20,6 +20,17 @@ autoscaling:
   maxReplicas: 3
   targetCPUUtilizationPercentage: 70
 
+# Prometheus (step 6.1b). serviceMonitor: a ServiceMonitor asks Prometheus to scrape this service's metrics. It is only
+# created when the cluster knows that type, i.e. the monitoring stack (deploy/k3s/obs-up.sh) was installed first;
+# without it the shop still installs, just unwatched.
+# latencyHistograms: every HTTP request's duration is also counted into buckets (≤ 5 ms, ≤ 10 ms, ...), not only summed,
+# so Prometheus can compute p95 / p99 latency for the SLO rules (step 6.5) and the anomaly detector (Phase 8). Switched
+# on by an environment variable, so no image rebuild. Costs one extra time series per bucket and endpoint.
+metrics:
+  serviceMonitor: true
+  path: /actuator/prometheus
+  latencyHistograms: true
+
 # Plain settings → a ConfigMap, handed to the container as environment variables
 env: {}
 # Settings from Secrets → environment variables. NAME: {secret: <Secret name>, key: <key in it>}

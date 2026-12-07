@@ -1,10 +1,12 @@
 {{- /* Network rules for the four services (step 4.6b, ADR 0014). deploy/k8s/network-policies.yaml closes the
        namespace (nothing in, nothing out but DNS); each policy here opens exactly what one service needs:
-         api-gateway        ← Traefik, helm test      → order / inventory / payment, Redis
-         order, payment     ← api-gateway             → PostgreSQL, Kafka
-         inventory-service  ← api-gateway             → PostgreSQL, Kafka, Redis
+         api-gateway        ← Traefik, helm test, Prometheus   → order / inventory / payment, Redis
+         order, payment     ← api-gateway, Prometheus          → PostgreSQL, Kafka
+         inventory-service  ← api-gateway, Prometheus          → PostgreSQL, Kafka, Redis
          helm test          → api-gateway
-       A rule's "to" / "from" picks pods by their labels (and namespace); "ports" are the destination's ports. */}}
+       A rule's "to" / "from" picks pods by their labels (and namespace); "ports" are the destination's ports.
+       Prometheus (step 6.1b): only its own pods in opspilot-obs, not the whole namespace — proven by an intruder pod
+       there in deploy/k3s/network-policy-check.sh. */}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
 {{- $gateway := index .Values "api-gateway" }}
@@ -30,6 +32,12 @@ spec:
             matchLabels:
               app.kubernetes.io/component: helm-test
               app.kubernetes.io/instance: {{ .Release.Name }}
+        - namespaceSelector:   # Prometheus, scraping /actuator/prometheus (step 6.1b)
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.prometheus.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.prometheus.podLabels | nindent 14 }}
       ports:
         - protocol: TCP
           port: {{ $gateway.port }}
@@ -66,6 +74,12 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: api-gateway
+        - namespaceSelector:   # Prometheus, scraping /actuator/prometheus (step 6.1b)
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.prometheus.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.prometheus.podLabels | nindent 14 }}
       ports:
         - protocol: TCP
           port: {{ (index $.Values .).port }}

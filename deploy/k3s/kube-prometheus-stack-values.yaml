@@ -104,6 +104,15 @@ grafana:
       memory: 256Mi
     limits:
       memory: 512Mi
+  # The two helpers in Grafana's pod (they load dashboards and data sources from ConfigMaps) come without any limits
+  # from the chart. Measured in CI (PR #61): 77 and 76 Mi each; the limit leaves ~2.5× that.
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 96Mi
+      limits:
+        memory: 192Mi
 
 # ── kube-state-metrics ────────────────────────────────────────────────────────────────────────────────────────────
 kube-state-metrics:
@@ -116,6 +125,16 @@ kube-state-metrics:
 
 # ── The operator ──────────────────────────────────────────────────────────────────────────────────────────────────
 prometheusOperator:
+  # The operator adds a small "config-reloader" (plus an init copy of it) to the Prometheus and Alertmanager pods: it
+  # reloads their configuration when a ServiceMonitor or rule changes. By default without any limit (found by
+  # obs-check.sh in PR #61). Measured: 13-14 Mi.
+  prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 24Mi
+      limits:
+        memory: 64Mi
   resources:
     requests:
       cpu: 50m

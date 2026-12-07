@@ -12,11 +12,13 @@ bad() { echo "FAIL  $*"; failed=1; }
 
 # The Redis image: it has busybox's nc (a tool that just opens a TCP connection), and it is already on the nodes
 IMAGE=$(awk '/^image:/ {print $2}' deploy/helm/redis/values.yaml)
-NAMESPACES=(opspilot-apps default)
+# opspilot-obs (step 6.1b): Prometheus' namespace. The shop lets Prometheus' own pods in to scrape metrics; an intruder
+# right next to them must still be refused, or the rule would have opened the whole namespace instead of one pod type.
+NAMESPACES=(opspilot-apps opspilot-obs default)
 
 cleanup() { for ns in "${NAMESPACES[@]}"; do kubectl delete pod intruder -n "$ns" --now --ignore-not-found > /dev/null 2>&1 || true; done; }
 trap cleanup EXIT
-# The intruder runs as a normal, locked-down pod (it must pass Pod Security "restricted" in opspilot-apps)
+# The intruder runs as a normal, locked-down pod (it must pass Pod Security "restricted" in opspilot-apps / -obs)
 overrides='{"spec":{"automountServiceAccountToken":false,
   "securityContext":{"runAsNonRoot":true,"runAsUser":999,"seccompProfile":{"type":"RuntimeDefault"}},
   "containers":[{"name":"intruder","image":"'"$IMAGE"'","command":["sleep","600"],
@@ -45,7 +47,7 @@ if intruder_connects default kubernetes.default.svc.cluster.local 443; then
   ok "control: the intruder in default reaches the Kubernetes API (no rules there)"
 else bad "control: the intruder in default can't connect anywhere"; fi
 
-# 2. Closed: neither intruder reaches any part of the shop
+# 2. Closed: no intruder reaches any part of the shop — not even the one in Prometheus' namespace
 for ns in "${NAMESPACES[@]}"; do
   for target in "${TARGETS[@]}"; do
     read -r host port <<<"$target"
