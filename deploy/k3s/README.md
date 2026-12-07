@@ -4,7 +4,8 @@ Kubernetes clusters for OpsPilot (Phase 4, [ADR 0009](../../docs/adr/0009-lean-l
 - the **local kind cluster**, one node, for looking around
 - the **full cluster in CI**, three nodes, where every change to the charts is proven (see below)
 
-The Oracle Cloud VM with k3s follows in Phase 5.
+There is no cloud VM: no credit card, so Phase 5 publishes from CI and GitHub Pages instead
+([ADR 0016](../../docs/adr/0016-publish-without-a-cloud-vm.md)). The CI cluster is the real one.
 
 ## The local cluster (kind, one node)
 **kind** ("Kubernetes in Docker") runs each Kubernetes node as a Docker container. Ours has **one node**, which is the
@@ -110,10 +111,33 @@ check `k8s`, on every pull request that changes `deploy/helm/`, `deploy/k3s/` or
    plane + two workers
 4. `deploy/k3s/shop-up.sh`, then every chart's `helm test` (postgres, kafka, redis, opspilot), then
    `front-door-check.sh http://localhost` from the runner itself, the way a customer comes in
-5. our pods must run on the workers only (the control plane keeps kind's "no ordinary pods" taint), and Pod Security
-   "restricted" must be clean
-6. on failure: every pod's description and log, the events, and what ran where, as the artifact `k8s-logs` (7 days)
+5. the observability stack next to the shop (step 6.1a): `obs-up.sh`, then `obs-check.sh` — see below
+6. our pods must run on the workers only (the control plane keeps kind's "no ordinary pods" taint), and Pod Security
+   "restricted" must be clean, in `opspilot-obs` too
+7. on failure: every pod's description and log, the events, and what ran where, as the artifact `k8s-logs` (7 days)
 
 The images are the ones named in `deploy/helm/opspilot/values.yaml`, exactly what would be deployed. A change to the
 services' code is tested by `e2e` (Compose), and reaches Kubernetes once CI has published its images and the tag is
 bumped.
+
+## The observability stack (step 6.1a)
+Prometheus, Alertmanager, Grafana, kube-state-metrics and the Prometheus Operator in `opspilot-obs`, from the upstream
+chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-values.yaml)
+([ADR 0015](../../docs/adr/0015-observability-before-go-live.md)).
+
+```bash
+deploy/k3s/obs-up.sh       # install / update (~2 min); creates the Secret grafana-admin from deploy/docker/.env
+deploy/k3s/obs-check.sh    # proves it works: pods Ready, rules loaded, every target up, alerts reach
+                           # Alertmanager, Grafana queries Prometheus and takes exactly the .env password
+```
+
+**Run it in CI, not on the 8 GB laptop.** The stack itself is small (658 Mi measured in CI), but it needs a cluster,
+and the idle local cluster alone takes ~2.3 GB and two cores — enough to freeze the Mac. If you do run it locally,
+`deploy/docker/.env` needs `GRAFANA_ADMIN_PASSWORD` (see `.env.example`), and a cluster made before step 6.1a needs
+`kubectl apply -f deploy/k8s/namespaces.yaml` once for the new namespace.
+
+Grafana has no route from outside on purpose. To open it: `kubectl port-forward -n opspilot-obs svc/obs-grafana
+3000:80`, then <http://localhost:3000>, user `admin`, the password from `.env`.
+
+Measured in CI (first run, 2026-12-07): 19 scrape targets, all up; 26 rule groups; install 107 s; memory 658 Mi
+(Grafana 402 Mi, Prometheus 194 Mi, Alertmanager 24 Mi, the operator 21 Mi, kube-state-metrics 17 Mi).
