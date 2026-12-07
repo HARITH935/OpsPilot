@@ -29,6 +29,10 @@ inventory:
   product-cache:
     enabled: ${PRODUCT_CACHE_ENABLED:true}   # false: never use Redis, read every product from Postgres
     ttl: ${PRODUCT_CACHE_TTL:60s}            # how long a copy is kept (1 s … 1 h); also the most it can be out of date
+  warm-up:                                   # requests to itself before reporting ready, so a new pod isn't slow (WarmUp)
+    enabled: ${WARM_UP_ENABLED:true}
+    requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
+    max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)
 
 server:
   port: ${SERVER_PORT:8083}   # env var SERVER_PORT, default 8083
