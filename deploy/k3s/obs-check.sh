@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the observability stack that obs-up.sh installed into opspilot-obs (step 6.1a, ADR 0015):
 #   deploy/k3s/obs-check.sh          (needs kubectl, curl, python3; reads GRAFANA_ADMIN_PASSWORD from deploy/docker/.env)
-# Checks: every pod in opspilot-obs is Ready and no container in it was ever killed for memory; Prometheus has its alert rules and scrapes its targets, and every one of
+# Checks: every pod in opspilot-obs is Ready, every container in it has a memory limit (Part A §8) and none was ever
+# killed for memory; Prometheus has its alert rules and scrapes its targets, and every one of
 # them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS, the stack itself and — when the
 # shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); Grafana answers, can query Prometheus, and lets in
@@ -92,6 +93,16 @@ for p in json.load(sys.stdin)["items"]:
 oom=$(awk '$3 == "OOMKilled"' <<<"$restarts")
 if [[ -z $oom ]]; then ok "no container in $NS was killed for memory"; else bad "OOM-killed (container, restarts): $(awk '{printf "%s ×%s  ", $1, $2}' <<<"$oom")"; fi
 [[ -n $restarts && -z $oom ]] && echo "      restarted, not for memory: $(awk '{printf "%s ×%s (%s)  ", $1, $2, $3}' <<<"$restarts")"
+
+# 1c. Every container has a memory limit (Part A §8). Charts don't always set one: Grafana's two sidecars had none.
+unlimited=$(kubectl get pods -n "$NS" -o json | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["items"]:
+    for c in p["spec"].get("initContainers", []) + p["spec"]["containers"]:
+        if not ((c.get("resources") or {}).get("limits") or {}).get("memory"):
+            print(p["metadata"]["name"] + "/" + c["name"])
+')
+if [[ -z $unlimited ]]; then ok "every container in $NS has a memory limit"; else bad "no memory limit: $(tr '\n' ' ' <<<"$unlimited")"; fi
 
 # 2. Prometheus loaded the chart's alert and recording rules (the "static rules" the ML detector is compared with)
 prom=$(pod_of prometheus)

@@ -104,6 +104,15 @@ grafana:
       memory: 256Mi
     limits:
       memory: 512Mi
+  # The two helpers in Grafana's pod (they load dashboards and data sources from ConfigMaps) come without any limits
+  # from the chart. Measured in CI (PR #61): 77 and 76 Mi each; the limit leaves ~2.5× that.
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 96Mi
+      limits:
+        memory: 192Mi
 
 # ── kube-state-metrics ────────────────────────────────────────────────────────────────────────────────────────────
 kube-state-metrics:
