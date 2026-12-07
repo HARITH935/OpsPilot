@@ -103,6 +103,10 @@ jobs:
       # is still at about 1 pod (not 3 JVMs per service restarting at once).
       - name: Killed pods come back
         run: deploy/k3s/pod-kill-check.sh http://localhost
+      # A brand-new pod's first 20 requests, timed one by one (step 4.8b): a cold JVM answered its first customers in
+      # 2+ s, and the gateway turned that into a 504. Each must now be under 500 ms
+      - name: A new pod is fast from its first request
+        run: deploy/k3s/cold-start-check.sh
       # The HPAs under real load (step 4.7a): at least one service scales up, the load test itself passes (only
       # correct 429s), and every order still reaches a final state once the load stops. ~4-5 minutes.
       - name: Autoscaling under load
