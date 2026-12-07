@@ -1,7 +1,8 @@
 # The full-size Kubernetes check (step 4.5, ADR 0009): a three-node kind cluster on the runner, the whole shop
 # installed with the same scripts as on the laptop (kind-up.sh, shop-up.sh), then every chart's helm test and an
 # order from outside through the front door (front-door-check.sh), the network rules (network-policy-check.sh),
-# killed pods coming back (pod-kill-check.sh, step 4.7b) and the HPAs under real load (hpa-check.sh, step 4.7a). Runs on every pull request to main and every push to main that
+# killed pods coming back (pod-kill-check.sh, step 4.7b), the HPAs under real load (hpa-check.sh, step 4.7a) and the
+# observability stack next to the shop (obs-up.sh + obs-check.sh, step 6.1a). Runs on every pull request to main and every push to main that
 # can change what it installs (deploy/helm, deploy/k3s, deploy/k8s, loadgen, this file, the tools script). A PR can
 # only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -100,6 +101,15 @@ jobs:
       # correct 429s), and every order still reaches a final state once the load stops. ~4-5 minutes.
       - name: Autoscaling under load
         run: deploy/k3s/hpa-check.sh
+      # The observability stack (step 6.1a, ADR 0015): Prometheus, Alertmanager, Grafana, kube-state-metrics and the
+      # Prometheus Operator in opspilot-obs, next to the whole shop — the real memory picture of the cluster. Installed
+      # after the load test on purpose, so it cannot change the HPA numbers above.
+      - name: The observability stack
+        run: deploy/k3s/obs-up.sh
+      # Prometheus scrapes every target (all up), its alerts reach Alertmanager, Grafana queries Prometheus and lets in
+      # exactly the password from this run's .env (and refuses a wrong one)
+      - name: Metrics are collected, alerts arrive, Grafana takes our password
+        run: deploy/k3s/obs-check.sh
       - name: The pods run on the two workers, none on the control plane
         run: |
           kubectl get pods --namespace opspilot-apps --output wide
@@ -117,7 +127,7 @@ jobs:
       - name: No pod breaks Pod Security "restricted"
         run: |
           # A server-side dry run of the label lists every running pod that would break the level, as a warning
-          for namespace in opspilot-apps opspilot-data; do
+          for namespace in opspilot-apps opspilot-data opspilot-obs; do
             out=$(kubectl label --dry-run=server --overwrite namespace "$namespace" pod-security.kubernetes.io/enforce=restricted 2>&1)
             echo "$out"
             if grep -qi warning <<<"$out"; then echo "::error::$namespace has pods that break restricted"; exit 1; fi
@@ -131,9 +141,10 @@ jobs:
           kubectl get gatewayclass,gateway,httproute -A --output yaml > k8s-logs/gateway-api.yaml 2>&1 || true
           kubectl get networkpolicy -A --output yaml > k8s-logs/network-policies.yaml 2>&1 || true
           kubectl get hpa -A --output yaml > k8s-logs/hpa.yaml 2>&1 || true
+          kubectl get prometheus,alertmanager,servicemonitor,podmonitor,prometheusrule -A > k8s-logs/monitoring.txt 2>&1 || true
           kubectl top pods --namespace opspilot-apps > k8s-logs/top-pods.txt 2>&1 || true
           kubectl logs --namespace kube-system deploy/traefik --tail=1000 > k8s-logs/traefik.log 2>&1 || true
-          for namespace in opspilot-apps opspilot-data; do
+          for namespace in opspilot-apps opspilot-data opspilot-obs; do
             for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
               file="k8s-logs/$namespace-${pod#pod/}"
               kubectl describe --namespace "$namespace" "$pod" > "$file.describe.txt" 2>&1 || true

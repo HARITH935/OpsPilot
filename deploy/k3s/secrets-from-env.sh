@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Creates the Kubernetes Secrets of the local kind cluster from deploy/docker/.env: the same passwords as the Compose
-# stack (the three database logins, Redis, the demo users), plus the gateway's JWT key pair. Nothing secret goes into
-# Git, onto a command line or onto the screen. The cloud cluster gets Sealed Secrets instead (Phase 5, ADR 0010).
+# stack (the three database logins, Redis, the demo users), Grafana's admin login, plus the gateway's JWT key pair.
+# Nothing secret goes into Git, onto a command line or onto the screen. The cloud cluster gets Sealed Secrets
+# instead (Phase 5, ADR 0010).
 # Run after kind-up.sh (deploy/k3s/shop-up.sh does); running it again updates the Secrets and keeps the key pair.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -29,6 +30,7 @@ inventory_password=$(env_value INVENTORY_DB_PASSWORD)
 payments_password=$(env_value PAYMENTS_DB_PASSWORD)
 redis_password=$(env_value REDIS_PASSWORD)
 demo_users_password=$(env_value DEMO_USERS_PASSWORD)
+grafana_password=$(env_value GRAFANA_ADMIN_PASSWORD)
 if (( ${#demo_users_password} < 12 )); then   # the gateway refuses to start with a shorter one
   echo "DEMO_USERS_PASSWORD in $ENV_FILE needs at least 12 characters" >&2
   exit 1
@@ -49,10 +51,10 @@ db_secret() {
     kubectl apply --filename -
 }
 
-# A Secret with one key "password", in opspilot-apps
+# A Secret with one key "password"; in opspilot-apps unless another namespace is given
 password_secret() {
-  local name=$1 password=$2
-  kubectl create secret generic "$name" --namespace opspilot-apps \
+  local name=$1 password=$2 namespace=${3:-opspilot-apps}
+  kubectl create secret generic "$name" --namespace "$namespace" \
       --from-file password=<(printf '%s' "$password") \
       --dry-run=client --output yaml |
     kubectl apply --filename -
@@ -66,6 +68,14 @@ done
 
 password_secret redis "$redis_password"                    # Redis; the gateway and inventory-service log in with it
 password_secret gateway-demo-users "$demo_users_password"  # the demo users viewer / engineer / admin (local only)
+
+# Grafana's own login (step 6.1a). Two keys, the names kube-prometheus-stack's values file asks for; "admin" is
+# Grafana's built-in administrator, the only account on a cluster nobody else can reach.
+kubectl create secret generic grafana-admin --namespace opspilot-obs \
+    --from-literal admin-user=admin \
+    --from-file admin-password=<(printf '%s' "$grafana_password") \
+    --dry-run=client --output yaml |
+  kubectl apply --filename -
 
 # The gateway's JWT key pair (RSA, 2048 bit): private.pem signs tokens, public.pem checks them. Not from .env: it is
 # made here once and then kept, because a new key would make every token issued so far invalid. The private key stays

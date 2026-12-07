@@ -1,0 +1,124 @@
+# Settings for kube-prometheus-stack (Helm chart 92.16.1, Prometheus Operator v0.94.2), installed by
+# deploy/k3s/obs-up.sh into opspilot-obs — step 6.1a, ADR 0015.
+#
+# What the chart installs:
+#   prometheus-operator   turns our Prometheus / Alertmanager / ServiceMonitor objects into real pods and config
+#   Prometheus            calls every target's metrics URL every 15 s and stores the numbers as time series
+#   Alertmanager          receives Prometheus' alerts and would send them on (our SLO rules follow in step 6.5)
+#   Grafana               draws the numbers (our dashboards as code follow in step 6.5)
+#   kube-state-metrics    turns Kubernetes objects into metrics (pod restarts, deployment replicas, ...)
+#
+# Not in here yet: our four services, PostgreSQL and Kafka (steps 6.1b and 6.1c), because scraping them needs
+# NetworkPolicy allows that don't exist yet.
+
+# ── What we do NOT run ────────────────────────────────────────────────────────────────────────────────────────────
+nodeExporter:
+  # The node's own CPU / disk / network figures. It needs the host's filesystem and network namespace, which the
+  # "restricted" Pod Security level of opspilot-obs forbids (Part A §8). Container-level CPU and memory come from
+  # the kubelet's cAdvisor below, which is what the anomaly detector needs (Part B §B4).
+  enabled: false
+
+# kind runs the control plane as static pods that bind their metrics ports to 127.0.0.1 of the node, so Prometheus
+# cannot reach them from a pod: the targets would be permanently "down" and the check script would be lying.
+# (A real cluster such as k3s exposes them; there is none for now — ADR 0016.)
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+# ── The ready-made alert and recording rules ──────────────────────────────────────────────────────────────────────
+# The chart ships Kubernetes' standard rules (pods crash-looping, API server error budget, ...). They are the
+# "static rules" the ML detector is compared against later (Part B §B4), so they stay on — except the groups for
+# the components above, whose metrics nobody collects here.
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    node: false                     # node-exporter
+    nodeExporterAlerting: false
+    nodeExporterRecording: false
+    kubePrometheusNodeRecording: false
+    windows: false
+
+# ── Prometheus itself ─────────────────────────────────────────────────────────────────────────────────────────────
+prometheus:
+  prometheusSpec:
+    # 15 s, the resolution the anomaly detector's features are defined at (Part B §B4). The scrape interval is also
+    # how often each pod is asked, so it is the fastest anything can be noticed.
+    scrapeInterval: 15s
+    evaluationInterval: 15s   # how often the alert rules are checked
+    retention: 7d             # how long the numbers are kept
+
+    # Which of our objects this Prometheus picks up. By default the chart only accepts ServiceMonitors carrying its
+    # own release label; "false" means "accept all of them", so the service chart can ship its own ServiceMonitor
+    # (step 6.1b) without knowing this release's name. The matching *NamespaceSelector* defaults to {} = every
+    # namespace, so objects in opspilot-apps and opspilot-data are found too.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+
+    # No storageSpec: the data lives in an emptyDir, so a restarted pod starts empty. Good enough: the cluster only
+    # exists inside a CI run (ADR 0016), and Phase 8's ≥ 24 h dataset comes from the Compose stack (step 6.6) instead.
+    resources:
+      requests:
+        cpu: 150m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
+# ── Alertmanager ──────────────────────────────────────────────────────────────────────────────────────────────────
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+
+# ── Grafana ───────────────────────────────────────────────────────────────────────────────────────────────────────
+grafana:
+  # The login comes from the Secret grafana-admin (made by deploy/k3s/secrets-from-env.sh out of
+  # deploy/docker/.env): no password in Git, and none on a command line.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # No Ingress / Gateway: Grafana is reached with `kubectl port-forward` (deploy/k3s/README.md). Who may see it from
+  # the internet is Phase 5's and Phase 12's decision, not something a local cluster should open by accident.
+  # 512 Mi is Grafana's own documented minimum. At 256 Mi the container was OOM-killed six times in a row ~2 s after
+  # each start (CI run 3 of PR #60): its first start, which sets up its database, is its hungriest moment, and run 2
+  # had only squeezed under the limit by luck.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+# ── kube-state-metrics ────────────────────────────────────────────────────────────────────────────────────────────
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+# ── The operator ──────────────────────────────────────────────────────────────────────────────────────────────────
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
