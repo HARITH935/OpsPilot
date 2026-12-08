@@ -51,6 +51,16 @@ RUN apt-get update \
  && groupadd --system --gid 10001 opspilot \
  && useradd --system --uid 10001 --gid opspilot --no-create-home --shell /usr/sbin/nologin opspilot
 WORKDIR /app
+# The OpenTelemetry Java agent (step 6.2b): with it, the service sends a trace of every request (HTTP in and out,
+# database, Kafka, Redis) and its log lines to the OpenTelemetry Collector, without a line of our code changing. It is
+# only a file here, switched OFF: it runs only when JAVA_TOOL_OPTIONS=-javaagent:/otel/opentelemetry-javaagent.jar is
+# set, which the Helm chart does (Compose doesn't: it has no Collector). Version 2.34.0 (released 2026-11-18), from
+# Maven Central; --checksum makes the build fail if the download is not exactly that file (the SHA-1 Maven Central
+# publishes for it matched the file this SHA-256 was taken from). Owned by root; --chmod=644 because a downloaded file
+# is otherwise 600 (root only), and the service (user 10001) must be able to read it.
+ADD --chmod=644 --checksum=sha256:da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d \
+    https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/2.34.0/opentelemetry-javaagent-2.34.0.jar \
+    /otel/opentelemetry-javaagent.jar
 # Least often changed first: a new build of our code only replaces the last, small layer.
 # The files stay owned by root, so the service can read its code but never change it.
 COPY --from=layers /layers/dependencies/ ./
