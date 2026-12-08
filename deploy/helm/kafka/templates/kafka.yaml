@@ -71,6 +71,14 @@ spec:
       min.insync.replicas: 1
       auto.create.topics.enable: false    # topics come only from the KafkaTopic objects; a misspelled one fails loudly
       group.initial.rebalance.delay.ms: 0 # a new consumer starts at once (the default waits 3 s for others)
+  # Kafka Exporter (step 6.1c): a small extra pod that asks the broker how far each consumer group is behind
+  # (kafka_consumergroup_lag) and publishes it for Prometheus on port 9404. Lag = messages written but not yet read:
+  # the "consumer lag" signal of Part B §B3 (and of chaos C07, a slow consumer).
+  kafkaExporter:
+    topicRegex: {{ .Values.kafkaExporter.topicRegex | quote }}
+    groupRegex: {{ .Values.kafkaExporter.groupRegex | quote }}
+    resources:
+      {{- toYaml .Values.kafkaExporter.resources | nindent 6 }}
   entityOperator:
     # Only the Topic Operator. The User Operator (Kafka logins) is left out: there are no Kafka logins (yet).
     topicOperator:

@@ -1,0 +1,18 @@
+{{- /* Prometheus scrapes PostgreSQL (step 6.1c): CloudNativePG runs a metrics exporter in every instance, on the port
+       named "metrics" (9187). A PodMonitor, not a ServiceMonitor: CloudNativePG has no Service for that port. Its own
+       automatic PodMonitor (spec.monitoring.enablePodMonitor) is deprecated: the docs say to write it ourselves.
+       Rendered only where the Prometheus Operator is installed, so the chart still works without it. */}}
+{{- if and .Values.metrics.podMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor") }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "postgres.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: {{ .Release.Name }}   # this Cluster's instances (a pod without the "metrics" port is skipped)
+  podMetricsEndpoints:
+    - port: metrics
+{{- end }}

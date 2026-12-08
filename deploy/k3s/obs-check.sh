@@ -53,6 +53,21 @@ import json, sys
 print(" ".join(sorted(r["metric"].get("job", "?") for r in json.load(sys.stdin)["data"]["result"])))
 ' 2>/dev/null || true
 }
+# Prometheus' /api/v1/query answer → the given label of each result, space-separated (e.g. "consumergroup")
+parse_query_label() {
+  python3 -c '
+import json, sys
+print(" ".join(sorted({r["metric"].get(sys.argv[1], "?") for r in json.load(sys.stdin)["data"]["result"]})))
+' "$1" 2>/dev/null || true
+}
+# Prometheus' /api/v1/query answer → the value of the first result ("" if there is none)
+parse_query_value() {
+  python3 -c '
+import json, sys
+r = json.load(sys.stdin)["data"]["result"]
+print(r[0]["value"][1] if r else "")
+' 2>/dev/null || true
+}
 # Grafana's /api/datasources → the uid of its Prometheus data source
 parse_prometheus_uid() {
   python3 -c '
@@ -121,6 +136,14 @@ if kubectl get deployment api-gateway -n opspilot-apps > /dev/null 2>&1; then
   shop=yes
   for s in $SERVICES; do required+=" ^$s\$"; done
 fi
+# With the data layer installed, PostgreSQL and the Kafka Exporter too (step 6.1c). A PodMonitor's job is named
+# <namespace>/<PodMonitor name>
+data=no
+if kubectl get cluster.postgresql.cnpg.io postgres -n opspilot-data > /dev/null 2>&1 \
+   && kubectl get kafka.kafka.strimzi.io kafka -n opspilot-data > /dev/null 2>&1; then
+  data=yes
+  required+=" ^opspilot-data/postgres\$ ^opspilot-data/kafka-exporter\$"
+fi
 for _ in $(seq 1 36); do
   targets=$(raw "$prom" 9090 /api/v1/targets | parse_targets)
   total=$(grep -c . <<<"$targets" || true)
@@ -154,6 +177,29 @@ if [[ $shop == yes ]]; then
   else bad "no latency histogram from:$nohist (have: '${with:-none}')"; fi
 else
   echo "      (the shop is not installed: its targets and histograms are not checked)"
+fi
+
+# 3c. The data layer's signals (step 6.1c): PostgreSQL's exporter says the database is up, and the Kafka Exporter
+# reports consumer lag for each service's consumer group (the group is named after the service). Lag needs a group that
+# has committed offsets: after the shop's tests and the load test, all three have.
+if [[ $data == yes ]]; then
+  q() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+  for _ in $(seq 1 12); do
+    pg_up=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'min(cnpg_collector_up{cluster="postgres"})')" | parse_query_value)
+    groups=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'count by (consumergroup) (kafka_consumergroup_lag)')" | parse_query_label consumergroup)
+    nolag=""
+    for s in order-service inventory-service payment-service; do [[ " $groups " == *" $s "* ]] || nolag+=" $s"; done
+    [[ $pg_up == 1 && -z $nolag ]] && break
+    sleep 5
+  done
+  if [[ $pg_up == 1 ]]; then ok "PostgreSQL's exporter: the database is up (cnpg_collector_up = 1)"
+  else bad "PostgreSQL's exporter: cnpg_collector_up = '${pg_up:-no data}'"; fi
+  if [[ -z $nolag ]]; then ok "consumer lag reported for all three services' consumer groups"
+  else bad "no consumer lag for:$nolag (have: '${groups:-none}')"; fi
+  lag=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'sum(kafka_consumergroup_lag)')" | parse_query_value)
+  echo "      consumer lag now, all groups together: ${lag:-?} messages"
+else
+  echo "      (PostgreSQL / Kafka are not installed: their targets are not checked)"
 fi
 
 # 4. Prometheus' alerts reach Alertmanager. The chart's Watchdog alert fires all the time on purpose, exactly to prove
