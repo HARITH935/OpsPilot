@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the four service images for amd64 + arm64 and scans each one with Trivy. With --push, and only if every scan
-# passed, it publishes them to GHCR as ghcr.io/harith935/opspilot-<service>:sha-<first 7 characters of the commit>.
+# Builds the four service images for amd64 + arm64, scans each one with Trivy and checks that its OpenTelemetry agent
+# starts. With --push, and only if every check passed, it publishes them to GHCR as
+# ghcr.io/harith935/opspilot-<service>:sha-<first 7 characters of the commit>.
 # For CI (.github/workflows/images.yml): it sets up QEMU, a BuildKit builder and Trivy on a GitHub Ubuntu runner.
 set -euo pipefail
 
@@ -51,10 +52,27 @@ for service in "${SERVICES[@]}"; do
     failed+=("$service")
   fi
   echo "::endgroup::"
+
+  echo "::group::$service: the OpenTelemetry agent loads (as the image's own user, 10001)"
+  # The agent is in the image but off (step 6.2b); switched on here the way the Helm chart does it. `java -version`
+  # is enough: an agent starts while the JVM itself starts, before any program. The exporters are off, so it
+  # doesn't try to reach a Collector that isn't there. Fails if the file is missing or unreadable for user 10001.
+  agent_log=$(docker run --rm --entrypoint java \
+    -e JAVA_TOOL_OPTIONS=-javaagent:/otel/opentelemetry-javaagent.jar \
+    -e OTEL_TRACES_EXPORTER=none -e OTEL_METRICS_EXPORTER=none -e OTEL_LOGS_EXPORTER=none \
+    "scan/$service:$TAG" -version 2>&1 || true)
+  echo "$agent_log"
+  if ! grep -q "opentelemetry-javaagent - version: 2.34.0" <<<"$agent_log"; then
+    echo "::error::$service: the OpenTelemetry agent did not start"
+    # What the service's user sees of the file: owner and permissions of the folder and the jar
+    docker run --rm --entrypoint ls "scan/$service:$TAG" -ld /otel /otel/opentelemetry-javaagent.jar || true
+    failed+=("$service (agent)")
+  fi
+  echo "::endgroup::"
 done
 
 if [ ${#failed[@]} -gt 0 ]; then
-  echo "::error::Trivy found HIGH or CRITICAL problems in: ${failed[*]} (nothing was published)"
+  echo "::error::Trivy found HIGH or CRITICAL problems, or the agent did not start, in: ${failed[*]} (nothing was published)"
   exit 1
 fi
 

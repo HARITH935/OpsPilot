@@ -1,7 +1,8 @@
 # One recipe for all four Java services. Build from services/ and pick the service:
 #   docker build --build-arg SERVICE=order-service -t opspilot/order-service:dev .
-# Three stages, each with one job: build the jar → split it into layers → a small run image (JRE + layers only).
-# Only the last stage becomes the image; the JDK, Maven and the sources stay behind. Why these choices: ADR 0008.
+# Four stages, each with one job: build the jar → split it into layers → fetch the OpenTelemetry agent → a small run
+# image (JRE + layers + agent only). Only the last stage becomes the image; the JDK, Maven and the sources stay
+# behind. Why these choices: ADR 0008.
 
 # ── 1. build: Maven builds the jar ──────────────────────────────────────────────────────────────────────────────────
 # --platform=$BUILDPLATFORM: run on the build machine's own chip. A jar is the same on every chip, so an
@@ -35,6 +36,20 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 FROM build AS layers
 RUN java -Djarmode=tools -jar /app.jar extract --layers --destination /layers
 
+# ── 2b. agent: fetch the OpenTelemetry Java agent (step 6.2b) ──────────────────────────────────────────────────────
+# With it, a service sends a trace of every request (HTTP in and out, database, Kafka, Redis) and its log lines to
+# the OpenTelemetry Collector, without a line of our code changing. Version 2.34.0 (released 2026-11-18), from Maven
+# Central; --checksum fails the build unless the download is exactly that file (the SHA-1 Maven Central publishes for
+# it matched the file this SHA-256 was taken from). A jar is the same on every chip, so this runs on the build machine.
+# Fetched here and copied into the run image, not ADDed there directly: in the first CI run the ADDed file could not
+# be read by the service's user 10001 ("Error opening zip file") even with ADD --chmod=644. A plain chmod here sets
+# the permissions of the folder and the file explicitly, and COPY keeps them.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13_9-jdk-noble AS agent
+ADD --checksum=sha256:da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d \
+    https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/2.34.0/opentelemetry-javaagent-2.34.0.jar \
+    /otel/opentelemetry-javaagent.jar
+RUN chmod 755 /otel && chmod 644 /otel/opentelemetry-javaagent.jar
+
 # ── 3. run: what actually ships ─────────────────────────────────────────────────────────────────────────────────────
 FROM eclipse-temurin:21.0.13_9-jre-noble
 ARG SERVICE
@@ -51,6 +66,10 @@ RUN apt-get update \
  && groupadd --system --gid 10001 opspilot \
  && useradd --system --uid 10001 --gid opspilot --no-create-home --shell /usr/sbin/nologin opspilot
 WORKDIR /app
+# The OpenTelemetry Java agent, fetched in stage 2b (step 6.2b). Only a file here, switched OFF: it runs only when
+# JAVA_TOOL_OPTIONS=-javaagent:/otel/opentelemetry-javaagent.jar is set, which the Helm chart does (Compose doesn't:
+# it has no Collector). COPY keeps the permissions set in stage 2b: owned by root, readable for the service.
+COPY --from=agent /otel/ /otel/
 # Least often changed first: a new build of our code only replaces the last, small layer.
 # The files stay owned by root, so the service can read its code but never change it.
 COPY --from=layers /layers/dependencies/ ./
