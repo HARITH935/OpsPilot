@@ -368,10 +368,14 @@ if [[ $shop == yes && $agent == yes ]]; then
   # four services. Up to 20 recent orders are tried: one rejected for stock never reaches payment, so not every order's
   # trace can contain all four. Then the other way round: that one trace id finds the order's log lines in several
   # services (Phase 6: "logs searchable by trace_id").
+  # Only orders created at least 60 s ago (Loki's "end", in nanoseconds): their sagas are over (every order is decided
+  # within ~35 s: the 30 s timeout + the 5 s job). This check runs the second the load test ends, and the newest order
+  # was then mid-saga: Jaeger already had payment's first database spans, its log line came a moment later (PR #72).
   order_log=$(q '{service_name="order-service"} |= "created for customer"')
-  tids=$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$order_log&limit=20" | parse_loki_trace_ids)
+  settled="$(( $(date +%s) - 60 ))000000000"
+  tids=$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$order_log&limit=20&end=$settled" | parse_loki_trace_ids)
   if [[ -n $tids ]]; then
-    ok "Loki has order-service's 'order created' lines with trace ids ($(wc -w <<<"$tids" | tr -d ' ') orders)"
+    ok "Loki has order-service's 'order created' lines with trace ids, at least 60 s old ($(wc -w <<<"$tids" | tr -d ' ') orders)"
     best=""; best_n=0; whole=""
     for tid in $tids; do
       read -r spans in_trace <<<"$(raw "$jaeger" 16686 "/api/v3/traces/$tid" | parse_trace_services)"
@@ -388,7 +392,7 @@ if [[ $shop == yes && $agent == yes ]]; then
         ok "Loki finds that order's logs by its trace_id: $loglines lines from $in_logs"
       else bad "Loki by trace_id $whole: ${loglines:-0} lines from '${in_logs:-nothing}', expected order, inventory and payment"; fi
     else bad "no order's trace runs through all four services (best: ${best:-none})"; fi
-  else bad "Loki: no 'order created' line with a trace id from order-service"; fi
+  else bad "Loki: no 'order created' line with a trace id from order-service, at least 60 s old"; fi
 
   for s in $SERVICES; do
     read -r total as_json with_trace <<<"$(kubectl logs -n opspilot-apps "deploy/$s" --tail=2000 2>/dev/null | parse_log_lines)"
