@@ -100,6 +100,12 @@ Try it: run order-service and inventory-service but not payment-service, and pla
 is `CANCELLED` / `TIMEOUT`, and inventory's `reserved` count is back where it was. Start payment-service: it charges
 the order late, order-service asks for a refund, and about a second later the payment is `REFUNDED`.
 
+**Saga metrics** (step 6.4, at `/actuator/prometheus`): `saga_orders_total{outcome="confirmed|cancelled",reason}`
+(reason = the cancel reason, `none` when confirmed) and the histogram `saga_duration_seconds{outcome}` from order
+created to decided, with a bucket at 30 s, the SLO line. Counted after the transaction committed, once per order:
+duplicates and late results are not counted. Plus `outbox_backlog_events` / `outbox_oldest_age_seconds` from
+common-messaging (also in inventory and payment).
+
 ## Operational endpoints
 | Path | Purpose |
 |---|---|

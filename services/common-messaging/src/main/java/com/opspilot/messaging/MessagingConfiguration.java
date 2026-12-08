@@ -1,6 +1,7 @@
 package com.opspilot.messaging;
 
 import com.opspilot.messaging.consumer.ProcessedEvents;
+import com.opspilot.messaging.outbox.OutboxBacklog;
 import com.opspilot.messaging.outbox.OutboxPublisher;
 import com.opspilot.messaging.outbox.OutboxRepository;
 import com.opspilot.messaging.outbox.OutboxWriter;
@@ -26,12 +27,14 @@ import tools.jackson.core.JacksonException;
 import java.util.Map;
 
 /**
- * What a service gets by importing this class: the outbox writer and publisher, the duplicate check for consumers,
- * and the Kafka settings both rely on. The service must also turn on scheduling (@EnableScheduling) so the publisher
- * runs, and its database needs the outbox and processed_events tables (every V1 migration creates them).
+ * What a service gets by importing this class: the outbox writer and publisher, the outbox backlog metrics, the
+ * duplicate check for consumers, and the Kafka settings both rely on. The service must also turn on scheduling
+ * (@EnableScheduling) so the publisher runs, have a MeterRegistry (Actuator gives one), and its database needs the
+ * outbox and processed_events tables (every V1 migration creates them).
  */
 @Configuration(proxyBeanMethods = false)
-@Import({OutboxRepository.class, OutboxWriter.class, OutboxPublisher.class, ProcessedEvents.class})   // as beans
+@Import({OutboxRepository.class, OutboxWriter.class, OutboxPublisher.class, OutboxBacklog.class,
+        ProcessedEvents.class})   // as beans
 public class MessagingConfiguration {
 
     static final String DEAD_LETTER_SUFFIX = ".dlq";
