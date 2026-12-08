@@ -82,6 +82,41 @@ in 47 s, 29 s when the images exist; the first order through `:8080` `CONFIRMED`
 of memory for the whole shop (services 235–330 MB each); a service whose Java process ended on its own was started
 again by Docker and healthy again within seconds.
 
+## Observability (profile `obs`, step 6.6)
+The cluster's observability stack (Phase 6) for the shop on your machine, so you can actually open the dashboards
+and traces ([ADR 0015](../../docs/adr/0015-observability-before-go-live.md)). It lives in a second file,
+[`docker-compose.obs.yml`](docker-compose.obs.yml), added on top of the first one:
+```bash
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+  --profile apps --profile obs up -d --build --wait
+deploy/docker/obs-check.sh       # an order followed through metrics, its trace and its logs; Grafana's dashboards have data
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+  --profile apps --profile obs down       # stop (add -v to also drop the stored metrics and logs)
+```
+
+| Tool | Open | What it holds |
+|---|---|---|
+| Grafana 13.3.0 | http://localhost:3000 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `.env`) | the six OpsPilot dashboards (*Dashboards*, tag `opspilot`) |
+| Prometheus v3.15.1 | http://localhost:9090 | metrics, scraped every 15 s from `/actuator/prometheus`; the SLO alert rules (*Alerts* tab) |
+| Jaeger 2.23.0 | http://localhost:16686 | traces: one order = one trace through gateway → order → inventory → payment |
+| Loki 3.7.10 | (through Grafana → *Explore* → Loki) | the services' JSON log lines, searchable by `trace_id` |
+| OpenTelemetry Collector 0.165.0 | (no UI) | receives the agent's traces and logs, sends them on to Jaeger and Loki |
+| Kafka Exporter v1.11.0 | (no UI) | asks Kafka for consumer lag and messages per topic, for Prometheus (the Kafka dashboard) |
+
+What the second file changes in the shop: the **OpenTelemetry agent is switched on** in the four services (it is in
+every image, off by default — step 6.2b), logs are **JSON** (ECS), and the latency histograms are on: the same settings
+the Helm chart uses on the cluster. The **dashboards and SLO rules are not copied**: Grafana and Prometheus read them
+straight from [`deploy/helm/monitoring`](../helm/monitoring), so the laptop and the cluster can never drift apart.
+Every port is on `127.0.0.1` only.
+
+**Empty here, by design:** the panels that need Kubernetes (CPU / memory per container, pods, restarts). Everything
+else fills within a minute of traffic. The Kafka panels come from the Kafka Exporter: the same exporter Strimzi runs in
+the cluster (step 6.1c), here as its own container, pinned by digest because it is a one-person project.
+
+**Memory:** about 1 GB more than the shop alone (each service may use 128 MB more, for the agent, plus the six
+tools). With the 8 GB Mac, close other apps first. Proven in CI's e2e workflow on every pull request that
+touches the services or `deploy/docker`.
+
 ## PostgreSQL
 One container, **one database + one login per service** (database-per-service):
 

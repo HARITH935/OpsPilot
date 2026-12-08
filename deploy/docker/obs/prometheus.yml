@@ -1,0 +1,36 @@
+# Prometheus for the local shop (step 6.6). Same scrape interval and the same SLO rules as in the cluster
+# (deploy/helm/monitoring/rules, mounted read-only), so the same dashboards work unchanged.
+global:
+  scrape_interval: 15s       # Part B §B4: the anomaly detector's features are defined at 15 s
+  evaluation_interval: 15s   # how often the alert rules are checked
+
+rule_files:
+  - /etc/prometheus/rules/slo.rules.yaml
+
+# One job per service, named like the cluster's jobs. The labels fill in what Kubernetes adds there: the dashboards and
+# rules select on namespace="opspilot-apps", and the JVM dashboard draws one line per "pod" (here: per container).
+scrape_configs:
+  - job_name: order-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["order-service:8081"]
+        labels: {namespace: opspilot-apps, pod: order-service}
+  - job_name: inventory-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["inventory-service:8083"]
+        labels: {namespace: opspilot-apps, pod: inventory-service}
+  - job_name: payment-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["payment-service:8082"]
+        labels: {namespace: opspilot-apps, pod: payment-service}
+  - job_name: api-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api-gateway:8080"]
+        labels: {namespace: opspilot-apps, pod: api-gateway}
+  - job_name: kafka-exporter                      # the Kafka dashboard's numbers (consumer lag, offsets per topic)
+    static_configs:
+      - targets: ["kafka-exporter:9308"]          # its own port; metrics at the default /metrics
+        labels: {namespace: opspilot-data, pod: kafka-exporter}

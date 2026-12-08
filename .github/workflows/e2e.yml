@@ -1,7 +1,8 @@
 # The end-to-end tests (e2e/) in CI: the whole shop in Docker Compose on the runner, from images built from this
-# commit, then the 6 tests through the gateway. Runs on every pull request to main and every push to main that can
-# change the result (services/, e2e/, deploy/docker/, this file). A PR can only be merged when this passes
-# (required check "e2e").
+# commit, then the 6 tests through the gateway; then the same shop with the observability profile (step 6.6).
+# Runs on every pull request to main and every push to main that can change the result (services/, e2e/,
+# deploy/docker/, deploy/helm/monitoring/ — Compose reads its dashboards and SLO rules —, this file).
+# A PR can only be merged when this passes (required check "e2e").
 name: e2e
 
 on:
@@ -31,7 +32,7 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(services/|e2e/|deploy/docker/|\.github/workflows/e2e\.yml$)'; then
+          if echo "$changed" | grep -qE '^(services/|e2e/|deploy/docker/|deploy/helm/monitoring/|\.github/workflows/e2e\.yml$)'; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "e2e=false" >> "$GITHUB_OUTPUT"
@@ -71,6 +72,14 @@ jobs:
         run: |
           uv sync --locked
           uv run pytest
+      # The observability profile (step 6.6, ADR 0015): the shop with the OpenTelemetry agent on, plus Prometheus,
+      # Grafana, Loki, Jaeger and the Collector, at the cluster's versions, with the cluster's dashboards and SLO rules.
+      # obs-check.sh places an order and follows it: scraped, its trace through all four services, its logs, Grafana.
+      - name: The observability profile (Compose)
+        run: |
+          docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+            --profile apps --profile obs up -d --build --wait --wait-timeout 300
+          deploy/docker/obs-check.sh
       # Only when something failed: the services' logs (saved by the suite) and the infrastructure's, kept 7 days
       - if: failure()
         run: |
@@ -79,6 +88,8 @@ jobs:
             docker logs "$c" > "e2e/logs/$c.log" 2>&1 || true
           done
           docker compose -f deploy/docker/docker-compose.yml --profile apps ps -a || true
+          docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+            --profile apps --profile obs logs --no-color > e2e/logs/compose-obs.log 2>&1 || true
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
