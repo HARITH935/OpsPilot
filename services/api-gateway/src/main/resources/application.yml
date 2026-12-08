@@ -93,7 +93,8 @@ gateway:
       minimum-number-of-calls: 20              # not judged before 20 calls: 1 failure of 1 call is not 100%
       wait-in-open-state: ${GATEWAY_CIRCUIT_OPEN_FOR:30s}   # refuse every call this long (503), then test
       permitted-calls-in-half-open-state: 3    # 3 test calls: enough of them fine → CLOSED, too many fail → OPEN again
-    retry:                                     # GET / HEAD that couldn't reach the service, or got 502 / 503
+    retry:                                     # GET / HEAD that couldn't reach the service, or got 502 / 503;
+                                               # any other method only if it never reached the service (ADR 0017)
       max-retries: 3
       first-wait: 100ms                        # then 200 ms, 400 ms ...
       multiplier: 2

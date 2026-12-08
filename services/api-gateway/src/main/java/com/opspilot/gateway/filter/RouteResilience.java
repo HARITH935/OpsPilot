@@ -1,9 +1,11 @@
 package com.opspilot.gateway.filter;
 
 import com.opspilot.gateway.config.ResilienceProperties;
+import com.opspilot.gateway.exception.GatewayExceptionHandler;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.Retry;
+import io.github.resilience4j.retry.RetryConfig;
 import io.github.resilience4j.retry.RetryRegistry;
 import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
@@ -32,9 +34,11 @@ import java.util.stream.Collectors;
  *   <li><b>CircuitBreaker:</b> counts failures over the last calls (no answer, too slow, a 5xx answer). Past the
  *       threshold it opens: calls are refused at once (503) for a while, then a few test calls decide whether it
  *       closes again. A broken service gets time to recover instead of more traffic.</li>
- *   <li><b>Retry:</b> GET and HEAD only, and only when the service couldn't be reached or answered 502 / 503 (both
- *       mean "nothing was done, try again"). Every attempt passes the circuit breaker, so an open circuit ends the
- *       retries at once.</li>
+ *   <li><b>Retry:</b> GET and HEAD when the service couldn't be reached or answered 502 / 503 (both mean "nothing
+ *       was done, try again"). Every other method (POST ...) only when the request never reached the service: the
+ *       connection was refused or not accepted in time (ADR 0017). An answer of any kind, or a timeout after
+ *       connecting, is never retried for them: the service may have done the work. Every attempt passes the
+ *       circuit breaker, so an open circuit ends the retries at once.</li>
  * </ul>
  * Settings: gateway.resilience.* (ResilienceProperties); the instances themselves come from ResilienceConfig.
  */
@@ -42,10 +46,13 @@ import java.util.stream.Collectors;
 public class RouteResilience {
 
     private static final Set<HttpMethod> SAFE_TO_REPEAT = Set.of(HttpMethod.GET, HttpMethod.HEAD);
+    // The retry for the other methods is named after the route plus this, e.g. "orders-unsent" (and so in the metrics)
+    static final String UNSENT = "-unsent";
 
     private final CircuitBreakerRegistry circuitBreakers;
     private final TimeLimiterRegistry timeLimiters;
     private final RetryRegistry retries;
+    private final RetryConfig unsentOnly;   // for the "-unsent" retries: see unsentOnly(...)
     private final ExecutorService calls;
 
     public RouteResilience(CircuitBreakerRegistry circuitBreakers, TimeLimiterRegistry timeLimiters,
@@ -54,6 +61,7 @@ public class RouteResilience {
         this.circuitBreakers = circuitBreakers;
         this.timeLimiters = timeLimiters;
         this.retries = retries;
+        this.unsentOnly = unsentOnly(retries.getDefaultConfig());
         this.calls = calls;
 
         // One of each per route, made now: their metrics show from the start (at 0), and each route gets its own timeout
@@ -65,6 +73,7 @@ public class RouteResilience {
                     .cancelRunningFuture(true)   // time is up: interrupt the call, don't let it run on unseen
                     .build());
             retries.retry(routeId);
+            retries.retry(routeId + UNSENT, unsentOnly);
         }
         for (String routeId : properties.timeouts().keySet()) {
             if (!routeIds.contains(routeId)) {   // e.g. a typo: better a failed start than a timeout that never applies
@@ -84,14 +93,24 @@ public class RouteResilience {
                 () -> timeLimiter.executeFutureSupplier(() -> calls.submit(() -> next.handle(request)));
         Callable<ServerResponse> guarded = CircuitBreaker.decorateCallable(circuitBreaker, limited);
 
-        if (!SAFE_TO_REPEAT.contains(request.method())) {
-            return guarded.call();   // e.g. POST /api/orders: sending it twice could create two orders
-        }
-        Retry retry = retries.retry(routeId);
+        // GET / HEAD: the route's retry. Others (e.g. POST /api/orders, where a second copy could create a second
+        // order): only the retry for requests that never reached the service
+        Retry retry = SAFE_TO_REPEAT.contains(request.method())
+                ? retries.retry(routeId)
+                : retries.retry(routeId + UNSENT, unsentOnly);   // made at startup; the config is a safe fallback
         return retry.executeCallable(() -> {
             closePreviousAnswer(request);
             return guarded.call();
         });
+    }
+
+    // The same attempts and waits as the default, but retried only when the request never reached the service, and
+    // never because of an answer (a 503 from the service may come after it did part of the work)
+    static RetryConfig unsentOnly(RetryConfig defaults) {
+        return RetryConfig.from(defaults)
+                .retryOnException(GatewayExceptionHandler::neverConnected)
+                .retryOnResult(result -> false)
+                .build();
     }
 
     // Before another attempt: close the previous attempt's answer (its body was never read), so its connection is

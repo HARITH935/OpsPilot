@@ -11,9 +11,13 @@ import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.RouteProperties;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
+import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +48,8 @@ class RouteResilienceTest {
         assertThat(timeLimiters.timeLimiter("orders").getTimeLimiterConfig().getTimeoutDuration())
                 .isEqualTo(Duration.ofSeconds(2));   // the default timeout
         assertThat(circuitBreakers.getAllCircuitBreakers()).hasSize(2);   // so their metrics show before any traffic
-        assertThat(retries.getAllRetries()).hasSize(2);
+        assertThat(retries.getAllRetries()).extracting(retry -> retry.getName())   // per route: GET / HEAD, the rest
+                .containsExactlyInAnyOrder("orders", "orders-unsent", "products", "products-unsent");
     }
 
     @Test
@@ -78,6 +83,77 @@ class RouteResilienceTest {
 
         assertThat(response.statusCode().value()).isEqualTo(200);
         verify(firstAnswer).close();   // its connection is freed, not left waiting for a body nobody reads
+    }
+
+    @Test
+    void aPostThatNeverReachedTheServiceIsRetried() throws Exception {
+        RouteResilience resilience = new RouteResilience(circuitBreakers, timeLimiters, threeQuickAttempts(), calls,
+                properties(Map.of()), routes("orders"));
+        AtomicInteger attempts = new AtomicInteger();
+
+        ServerResponse response = resilience.handle("orders", post(), req -> {
+            if (attempts.incrementAndGet() == 1) {   // refused: the order service never saw this request
+                throw new ResourceAccessException("I/O error", new ConnectException("Connection refused"));
+            }
+            return ServerResponse.accepted().build();
+        });
+
+        assertThat(response.statusCode().value()).isEqualTo(202);
+        assertThat(attempts).hasValue(2);
+    }
+
+    @Test
+    void aPostWhoseConnectionWasNotAcceptedInTimeIsRetried() throws Exception {
+        RouteResilience resilience = new RouteResilience(circuitBreakers, timeLimiters, threeQuickAttempts(), calls,
+                properties(Map.of()), routes("orders"));
+        AtomicInteger attempts = new AtomicInteger();
+
+        ServerResponse response = resilience.handle("orders", post(), req -> {
+            if (attempts.incrementAndGet() == 1) {   // the connection wasn't accepted within the connect timeout
+                throw new ResourceAccessException("I/O error", new HttpConnectTimeoutException("HTTP connect timed out"));
+            }
+            return ServerResponse.accepted().build();
+        });
+
+        assertThat(response.statusCode().value()).isEqualTo(202);
+        assertThat(attempts).hasValue(2);
+    }
+
+    @Test
+    void aPostTheServiceAnsweredIsNotRetriedEvenWith503() throws Exception {
+        RouteResilience resilience = new RouteResilience(circuitBreakers, timeLimiters, threeQuickAttempts(), calls,
+                properties(Map.of()), routes("orders"));
+        AtomicInteger attempts = new AtomicInteger();
+
+        ServerResponse response = resilience.handle("orders", post(), req -> {
+            attempts.incrementAndGet();
+            return ServerResponse.status(503).build();   // it answered: it may have done part of the work
+        });
+
+        assertThat(response.statusCode().value()).isEqualTo(503);
+        assertThat(attempts).hasValue(1);
+    }
+
+    @Test
+    void aPostThatConnectedAndThenTimedOutIsNotRetried() {
+        RouteResilience resilience = new RouteResilience(circuitBreakers, timeLimiters, threeQuickAttempts(), calls,
+                properties(Map.of()), routes("orders"));
+        AtomicInteger attempts = new AtomicInteger();
+
+        assertThatThrownBy(() -> resilience.handle("orders", post(), req -> {
+            attempts.incrementAndGet();   // sent, then no answer in time: the order may exist now
+            throw new ResourceAccessException("I/O error", new HttpTimeoutException("request timed out"));
+        })).isInstanceOf(ResourceAccessException.class);
+        assertThat(attempts).hasValue(1);
+    }
+
+    // The default retry config, as ResilienceConfig builds it but without waiting long: 3 attempts in all
+    private static RetryRegistry threeQuickAttempts() {
+        return RetryRegistry.of(RetryConfig.custom().maxAttempts(3).waitDuration(Duration.ofMillis(1)).build());
+    }
+
+    private static ServerRequest post() {
+        return ServerRequest.create(new MockHttpServletRequest("POST", "/api/orders"), List.of());
     }
 
     private static ResilienceProperties properties(Map<String, Duration> timeouts) {
