@@ -29,8 +29,8 @@ public void reserve(...) {
     outboxWriter.write(new StockReserved(orderId, items, total));   // same transaction
 }
 ```
-Plus `spring.kafka.bootstrap-servers` in the service's `application.yml`, and the `outbox` table (every service's
-`V1__init.sql` creates it). Put the two annotations on a separate `@Configuration` class, not on the application
+Plus `spring.kafka.bootstrap-servers` in the service's `application.yml`, the `outbox` table (every service's
+`V1__init.sql` creates it, with `traceparent` added in step 6.3), and a `MeterRegistry` (Actuator provides it). Put the two annotations on a separate `@Configuration` class, not on the application
 class: test slices such as `@WebMvcTest` skip such classes, so controller tests don't need Kafka.
 
 ## How it behaves
@@ -41,6 +41,8 @@ class: test slices such as `@WebMvcTest` skip such classes, so controller tests 
 | Kafka down | The send fails within ~5–10 s; the publisher logs one WARN, **stops the batch** (so no later event overtakes the failed one) and retries in the next run. The service keeps accepting requests; events wait in the table. |
 | Several copies of a service | `SKIP LOCKED` makes each publisher skip rows another one has locked: every event is sent once, in parallel. |
 | Delivery guarantee | **At-least-once.** If the service dies after Kafka stored an event but before the row is marked, the event is sent again, so consumers drop duplicates by `eventId` (below). |
+| Tracing (step 6.3) | `OutboxWriter` saves the current trace as a W3C `traceparent` in the row (and its id in the envelope's `traceId`); `OutboxPublisher` makes it current again while it sends, so the OpenTelemetry agent continues the same trace into Kafka and the next service: one order = one trace. Without the agent nothing is saved and nothing changes. |
+| Backlog metrics (step 6.4) | `OutboxBacklog` counts the unsent rows and ages the oldest every 15 s (its own small query, so a slow database can't slow the metrics page): `outbox_backlog_events`, `outbox_oldest_age_seconds`. Both stay near 0 normally; growing numbers mean Kafka is slow or down. Database unreachable → NaN, not an old number. |
 
 Producer settings (`MessagingConfiguration`): `acks=all` (sent = stored), `max.block.ms=5000`,
 `request.timeout.ms=5000`, `delivery.timeout.ms=10000` (the defaults would wait up to 1–2 minutes). Spring's default

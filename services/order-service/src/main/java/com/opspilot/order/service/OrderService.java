@@ -47,13 +47,15 @@ public class OrderService {
     private final OutboxWriter outbox;
     private final ProcessedEvents processedEvents;
     private final TransactionOperations transactions;
+    private final SagaMetrics sagaMetrics;
 
     public OrderService(OrderRepository orderRepository, OutboxWriter outbox, ProcessedEvents processedEvents,
-                        TransactionOperations transactions) {
+                        TransactionOperations transactions, SagaMetrics sagaMetrics) {
         this.orderRepository = orderRepository;
         this.outbox = outbox;
         this.processedEvents = processedEvents;
         this.transactions = transactions;   // Spring Boot provides a TransactionTemplate: "run this block in a transaction"
+        this.sagaMetrics = sagaMetrics;
     }
 
     /**
@@ -107,22 +109,26 @@ public class OrderService {
      * Too late if the saga timeout cancelled the order first: then nothing changes.
      */
     public void onStockRejected(UUID eventId, StockRejected rejected) {
-        transactions.executeWithoutResult(tx -> {
+        Order cancelled = transactions.execute(tx -> {   // the order whose saga ended here, or null
             if (!processedEvents.markProcessed(eventId)) {
                 log.info("Event {} for order {} was already handled, skipping the duplicate", eventId, rejected.orderId());
-                return;
+                return null;
             }
             Order order = orderRepository.findById(rejected.orderId())
                     .orElseThrow(() -> new OrderNotFoundException(rejected.orderId()));
             if (order.getStatus() == OrderStatus.CANCELLED) {
                 log.info("Order {} was already cancelled ({}), ignoring the late StockRejected",
                         order.getId(), order.getCancelReason());
-                return;
+                return null;
             }
             order.cancel(rejected.reason());
             outbox.write(new OrderCancelled(order.getId(), rejected.reason()));
             log.info("Order {} cancelled: {} is {}", order.getId(), rejected.sku(), rejected.reason());
+            return order;
         });
+        if (cancelled != null) {
+            sagaMetrics.ended(cancelled);   // after the commit: a change that was rolled back is never counted
+        }
     }
 
     /**
@@ -132,10 +138,10 @@ public class OrderService {
      * must go back, so RefundRequested is announced instead (same transaction; payment refunds it, ADR 0006).
      */
     public void onPaymentCompleted(UUID eventId, PaymentCompleted completed) {
-        transactions.executeWithoutResult(tx -> {
+        Order confirmed = transactions.execute(tx -> {   // the order whose saga ended here, or null
             if (!processedEvents.markProcessed(eventId)) {
                 log.info("Event {} for order {} was already handled, skipping the duplicate", eventId, completed.orderId());
-                return;
+                return null;
             }
             Order order = orderRepository.findById(completed.orderId())
                     .orElseThrow(() -> new OrderNotFoundException(completed.orderId()));
@@ -143,12 +149,16 @@ public class OrderService {
                 outbox.write(new RefundRequested(order.getId(), completed.paymentId()));
                 log.warn("Order {} was already cancelled ({}), but payment {} of {} completed: asking for a refund",
                         order.getId(), order.getCancelReason(), completed.paymentId(), completed.amount());
-                return;
+                return null;   // its saga already ended, counted when it was cancelled
             }
             order.confirm();
             outbox.write(new OrderConfirmed(order.getId()));
             log.info("Order {} confirmed: payment {} of {} completed", order.getId(), completed.paymentId(), completed.amount());
+            return order;
         });
+        if (confirmed != null) {
+            sagaMetrics.ended(confirmed);
+        }
     }
 
     /**
@@ -157,22 +167,26 @@ public class OrderService {
      * Too late if the saga timeout cancelled the order first: then nothing changes.
      */
     public void onPaymentFailed(UUID eventId, PaymentFailed failed) {
-        transactions.executeWithoutResult(tx -> {
+        Order cancelled = transactions.execute(tx -> {   // the order whose saga ended here, or null
             if (!processedEvents.markProcessed(eventId)) {
                 log.info("Event {} for order {} was already handled, skipping the duplicate", eventId, failed.orderId());
-                return;
+                return null;
             }
             Order order = orderRepository.findById(failed.orderId())
                     .orElseThrow(() -> new OrderNotFoundException(failed.orderId()));
             if (order.getStatus() == OrderStatus.CANCELLED) {
                 log.info("Order {} was already cancelled ({}), ignoring the late PaymentFailed",
                         order.getId(), order.getCancelReason());
-                return;
+                return null;
             }
             order.cancel(PAYMENT_FAILED);
             outbox.write(new OrderCancelled(order.getId(), PAYMENT_FAILED));
             log.info("Order {} cancelled: payment {} failed ({})", order.getId(), failed.paymentId(), failed.reason());
+            return order;
         });
+        if (cancelled != null) {
+            sagaMetrics.ended(cancelled);
+        }
     }
 
     /**
@@ -182,16 +196,21 @@ public class OrderService {
      * another copy of the job), the order's @Version makes this fail with OptimisticLockingFailureException.
      */
     public boolean cancelTimedOut(UUID orderId) {
-        return transactions.execute(tx -> {
+        Order cancelled = transactions.execute(tx -> {   // the order whose saga ended here, or null
             Order order = orderRepository.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
             if (order.getStatus() != OrderStatus.PENDING) {
-                return false;
+                return null;
             }
             order.cancel(TIMEOUT);
             outbox.write(new OrderCancelled(order.getId(), TIMEOUT));
             log.info("Order {} cancelled: still PENDING since {} (saga timeout)", order.getId(), order.getCreatedAt());
-            return true;
+            return order;
         });
+        if (cancelled == null) {
+            return false;
+        }
+        sagaMetrics.ended(cancelled);
+        return true;
     }
 
     @Transactional(readOnly = true)   // read-only: no dirty checking, and the items can be read while mapping

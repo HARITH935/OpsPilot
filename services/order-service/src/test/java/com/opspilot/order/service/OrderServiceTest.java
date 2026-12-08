@@ -67,12 +67,16 @@ class OrderServiceTest {
     @Mock
     private ProcessedEvents processedEvents;
 
+    @Mock
+    private SagaMetrics sagaMetrics;   // what it records: SagaMetricsTest
+
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
         // withoutTransaction(): just runs the code — there is no database in this test
-        orderService = new OrderService(orderRepository, outbox, processedEvents, TransactionOperations.withoutTransaction());
+        orderService = new OrderService(orderRepository, outbox, processedEvents, TransactionOperations.withoutTransaction(),
+                sagaMetrics);
     }
 
     @Test
@@ -180,6 +184,7 @@ class OrderServiceTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(order.getCancelReason()).isEqualTo("OUT_OF_STOCK");
         verify(outbox).write(new OrderCancelled(order.getId(), "OUT_OF_STOCK"));
+        verify(sagaMetrics).ended(order);   // the saga ended here
     }
 
     @Test
@@ -191,7 +196,7 @@ class OrderServiceTest {
         orderService.onStockRejected(eventId, new StockRejected(orderId, "SKU-10", "OUT_OF_STOCK"));
         orderService.onStockReserved(eventId, new StockReserved(orderId, List.of(), BigDecimal.ONE));
 
-        verifyNoInteractions(orderRepository, outbox);
+        verifyNoInteractions(orderRepository, outbox, sagaMetrics);   // nothing ended twice
     }
 
     @Test
@@ -205,6 +210,7 @@ class OrderServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
         verify(outbox).write(new OrderConfirmed(order.getId()));
+        verify(sagaMetrics).ended(order);
     }
 
     @Test
@@ -220,6 +226,7 @@ class OrderServiceTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(order.getCancelReason()).isEqualTo("PAYMENT_FAILED");
         verify(outbox).write(new OrderCancelled(order.getId(), "PAYMENT_FAILED"));
+        verify(sagaMetrics).ended(order);
     }
 
     @Test
@@ -231,7 +238,7 @@ class OrderServiceTest {
         orderService.onPaymentCompleted(eventId, new PaymentCompleted(orderId, UUID.randomUUID(), BigDecimal.TEN));
         orderService.onPaymentFailed(eventId, new PaymentFailed(orderId, UUID.randomUUID(), BigDecimal.TEN, "X"));
 
-        verifyNoInteractions(orderRepository, outbox);
+        verifyNoInteractions(orderRepository, outbox, sagaMetrics);
     }
 
     @Test
@@ -244,7 +251,7 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.onPaymentCompleted(eventId,
                 new PaymentCompleted(orderId, UUID.randomUUID(), BigDecimal.TEN)))
                 .isInstanceOf(OrderNotFoundException.class);
-        verifyNoInteractions(outbox);
+        verifyNoInteractions(outbox, sagaMetrics);
     }
 
     @Test
@@ -257,6 +264,7 @@ class OrderServiceTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(order.getCancelReason()).isEqualTo("TIMEOUT");
         verify(outbox).write(new OrderCancelled(order.getId(), "TIMEOUT"));   // inventory releases the stock on it
+        verify(sagaMetrics).ended(order);
     }
 
     @Test
@@ -268,7 +276,7 @@ class OrderServiceTest {
         assertThat(orderService.cancelTimedOut(order.getId())).isFalse();
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
-        verifyNoInteractions(outbox);
+        verifyNoInteractions(outbox, sagaMetrics);   // counted once, when it was confirmed
     }
 
     @Test
@@ -287,6 +295,7 @@ class OrderServiceTest {
         assertThat(order.getCancelReason()).isEqualTo("TIMEOUT");
         verify(outbox).write(new RefundRequested(order.getId(), paymentId));   // the money goes back
         verifyNoMoreInteractions(outbox);   // and no OrderConfirmed
+        verifyNoInteractions(sagaMetrics);   // its saga ended at the timeout and was counted then
     }
 
     @Test
@@ -301,7 +310,7 @@ class OrderServiceTest {
         orderService.onStockRejected(UUID.randomUUID(), new StockRejected(order.getId(), "SKU-10", "OUT_OF_STOCK"));
 
         assertThat(order.getCancelReason()).isEqualTo("TIMEOUT");   // the first reason stays
-        verifyNoInteractions(outbox);   // OrderCancelled was already sent once, by the timeout
+        verifyNoInteractions(outbox, sagaMetrics);   // OrderCancelled was already sent once, by the timeout
     }
 
     @Test

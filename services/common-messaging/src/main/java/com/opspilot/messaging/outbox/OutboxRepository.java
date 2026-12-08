@@ -3,6 +3,8 @@ package com.opspilot.messaging.outbox;
 import com.opspilot.events.EventEnvelope;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -13,6 +15,10 @@ import java.util.UUID;
  * traceparent (added in each service's migration of step 6.3) = the trace the event was written in.
  */
 public class OutboxRepository {
+
+    /** The unsent events: how many, and when the oldest was written (null when none waits). */
+    record Backlog(long events, Instant oldest) {
+    }
 
     private final JdbcClient jdbc;
 
@@ -51,6 +57,16 @@ public class OutboxRepository {
                 .query((rs, rowNum) -> new OutboxRow(rs.getObject("id", UUID.class), rs.getString("payload"),
                         rs.getString("traceparent")))
                 .list();
+    }
+
+    /** For the backlog metrics (OutboxBacklog). Counts only unsent rows: the partial index on them keeps it cheap. */
+    Backlog backlog() {
+        return jdbc.sql("SELECT count(*) AS events, min(created_at) AS oldest FROM outbox WHERE published_at IS NULL")
+                .query((rs, rowNum) -> {
+                    OffsetDateTime oldest = rs.getObject("oldest", OffsetDateTime.class);   // null: nothing waits
+                    return new Backlog(rs.getLong("events"), oldest == null ? null : oldest.toInstant());
+                })
+                .single();
     }
 
     void markPublished(List<UUID> ids) {

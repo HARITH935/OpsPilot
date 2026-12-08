@@ -39,6 +39,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
+        <!-- Micrometer (step 6.4): the outbox backlog as metrics. Every service already has it through Actuator, which
+             publishes it to Prometheus; version from Spring Boot's dependency management. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
 
         <!-- Tests run against a real Postgres and a real Kafka in Docker (Testcontainers) -->
         <dependency>
