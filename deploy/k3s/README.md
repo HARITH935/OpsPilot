@@ -113,8 +113,8 @@ check `k8s`, on every pull request that changes `deploy/helm/`, `deploy/k3s/` or
    and runs during every test after it (step 6.1b)
 5. `deploy/k3s/shop-up.sh`, then every chart's `helm test` (postgres, kafka, redis, opspilot), then
    `front-door-check.sh http://localhost` from the runner itself, the way a customer comes in, then the
-   NetworkPolicy and killed-pod checks, `cold-start-check.sh` (a new inventory pod's first 20 requests, each under
-   100 ms: the warm-up of step 4.8) and the autoscaling check; `obs-check.sh` last, when the shop has been busy
+   NetworkPolicy and killed-pod checks, `cold-start-check.sh` (a new inventory, order and payment pod's first 20 requests,
+   each under 100 ms: the warm-up of step 4.8) and the autoscaling check; `obs-check.sh` last, when the shop has been busy
 6. our pods must run on the workers only (the control plane keeps kind's "no ordinary pods" taint), and Pod Security
    "restricted" must be clean, in `opspilot-obs` too
 7. on failure: every pod's description and log, the events, and what ran where, as the artifact `k8s-logs` (7 days)
