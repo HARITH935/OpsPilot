@@ -13,8 +13,15 @@ image:
   repository: otel/opentelemetry-collector-k8s
 
 config:
-  # The chart's default config also listens for Jaeger, Zipkin and its own Prometheus metrics; we only take OTLP
+  # The chart's default config also listens for Jaeger, Zipkin and its own Prometheus metrics; we only take OTLP.
+  # The chart binds OTLP to the pod's IP only. kubectl port-forward (used by obs-check.sh) connects to localhost
+  # *inside* the pod, so it found nothing there (HTTP 000 in the first CI run). 0.0.0.0 = the pod's IP + its own
+  # localhost: nothing new is reachable from outside the pod.
   receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: 0.0.0.0:4317}
+        http: {endpoint: 0.0.0.0:4318}
     jaeger: null
     zipkin: null
     prometheus: null

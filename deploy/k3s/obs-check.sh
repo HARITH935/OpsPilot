@@ -6,7 +6,7 @@
 # them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS, the stack itself and — when the
 # shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); a test trace and a test log sent to the OpenTelemetry
-# Collector arrive in Jaeger and Loki (step 6.2a); Grafana answers, can query Prometheus, Loki and Jaeger, and lets in
+# Collector arrive in Jaeger and Loki (step 6.2a); Grafana answers, can query Prometheus and Loki, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
 # and no tool needed inside their images. Grafana needs a password sent along, which that proxy drops, so it gets a
@@ -69,11 +69,13 @@ r = json.load(sys.stdin)["data"]["result"]
 print(r[0]["value"][1] if r else "")
 ' 2>/dev/null || true
 }
-# Jaeger's /api/traces/<id> → how many spans the trace has (0 if Jaeger doesn't know it)
+# Jaeger's /api/v3/traces/<id> → how many spans the trace has (0 if Jaeger doesn't know it). The answer is the trace
+# in OTLP's own JSON shape: {"result": {"resourceSpans": [{"scopeSpans": [{"spans": [...]}]}]}}
 parse_span_count() {
   python3 -c '
 import json, sys
-print(sum(len(t.get("spans", [])) for t in (json.load(sys.stdin).get("data") or [])))
+result = json.load(sys.stdin).get("result") or {}
+print(sum(len(ss.get("spans", [])) for rs in result.get("resourceSpans", []) for ss in rs.get("scopeSpans", [])))
 ' 2>/dev/null || echo 0
 }
 # Loki's /loki/api/v1/query_range → "<lines> <trace_id>": how many lines matched, and the trace_id stored with them
@@ -262,7 +264,7 @@ loki=$(pod_of loki)
 logql=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' '{service_name="obs-check"} |= "'"$trace_id"'"')
 spans=0; found="0 -"
 for _ in $(seq 1 12); do
-  [[ -n $jaeger && $spans == 0 ]] && spans=$(raw "$jaeger" 16686 "/api/traces/$trace_id" | parse_span_count)
+  [[ -n $jaeger && $spans == 0 ]] && spans=$(raw "$jaeger" 16686 "/api/v3/traces/$trace_id" | parse_span_count)
   [[ -n $loki && $found == "0 -" ]] && found=$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$logql&limit=10" | parse_loki_lines)
   [[ $spans != 0 && $found != "0 -" ]] && break
   sleep 5
@@ -307,11 +309,9 @@ for _ in $(seq 1 12); do
   sleep 5
 done
 if [[ $status == OK ]]; then ok "Grafana queries Prometheus through its data source"; else bad "Grafana's Prometheus data source: '${status:-not found}'"; fi
-# Loki and Jaeger (6.2a): their uids are fixed in kube-prometheus-stack-values.yaml
-for uid in loki jaeger; do
-  status=$(curl_as "$password" "$G/api/datasources/uid/$uid/health" | field status)
-  if [[ $status == OK ]]; then ok "Grafana queries $uid through its data source"; else bad "Grafana's $uid data source: '${status:-not found}'"; fi
-done
+# Loki (6.2a): its uid is fixed in kube-prometheus-stack-values.yaml. (No Jaeger data source yet: see there.)
+status=$(curl_as "$password" "$G/api/datasources/uid/loki/health" | field status)
+if [[ $status == OK ]]; then ok "Grafana queries Loki through its data source"; else bad "Grafana's Loki data source: '${status:-not found}'"; fi
 
 # 6. What the stack costs — reported, not checked (metrics-server needs a minute before it has numbers)
 echo "memory of the stack right now, per container (pod, container, memory):"
