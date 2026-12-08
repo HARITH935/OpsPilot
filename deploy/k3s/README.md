@@ -159,7 +159,9 @@ chart switches it on (`tracing.enabled`, the Collector's address in `tracing.col
 Kafka message and Redis call becomes a span, and log lines go to Loki with their trace id. On the console the services
 log JSON (Elastic Common Schema, `trace_id` / `span_id` included). The NetworkPolicies let each service out to the
 Collector on 4318 only. `obs-check.sh` takes a real order's log line from Loki and finds its trace in Jaeger, running
-through the gateway and order-service. Across Kafka the saga is still separate traces (the outbox, step 6.3).
+through all four services: the outbox saves the trace with each event and continues it when it sends (step 6.3), so
+one order is one trace across HTTP and Kafka. The same trace id then finds that order's log lines in Loki from
+order-, inventory- and payment-service.
 
 **Our services (6.1b).** The service chart ships a ServiceMonitor (only if the cluster knows that kind), so
 Prometheus scrapes `/actuator/prometheus` of every pod of the four services; `MANAGEMENT_METRICS_DISTRIBUTION_

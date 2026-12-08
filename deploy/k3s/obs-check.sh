@@ -7,7 +7,8 @@
 # shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); a test trace and a test log sent to the OpenTelemetry
 # Collector arrive in Jaeger and Loki (step 6.2a); with the shop: Jaeger has all four services, an order's log line in
-# Loki leads to its trace through the gateway and order-service, and the services log JSON with trace_id (step 6.2c);
+# Loki leads to its trace, which runs through all four services (one order = one trace, step 6.3), that trace id finds
+# the order's logs in three services, and the services log JSON with trace_id (step 6.2c);
 # Grafana answers, can query Prometheus and Loki, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
@@ -102,6 +103,26 @@ for rs in result.get("resourceSpans", []):
             names.add(a.get("value", {}).get("stringValue", "?"))
     spans += sum(len(ss.get("spans", [])) for ss in rs.get("scopeSpans", []))
 print(spans, *sorted(names))
+' 2>/dev/null || echo 0
+}
+# Loki's /loki/api/v1/query_range → the distinct trace ids stored with the lines (newest first), space-separated
+parse_loki_trace_ids() {
+  python3 -c '
+import json, sys
+seen = []
+for s in json.load(sys.stdin)["data"]["result"]:
+    t = s["stream"].get("trace_id")
+    if t and t not in seen:
+        seen.append(t)
+print(" ".join(seen))
+' 2>/dev/null || true
+}
+# Loki's /loki/api/v1/query_range → "<lines> <service> <service> ...": how many lines, from which services
+parse_loki_services() {
+  python3 -c '
+import json, sys
+streams = json.load(sys.stdin)["data"]["result"]
+print(sum(len(s["values"]) for s in streams), *sorted({s["stream"].get("service_name", "?") for s in streams}))
 ' 2>/dev/null || echo 0
 }
 # Jaeger's /api/v3/services → the service names, space-separated
@@ -325,8 +346,8 @@ elif [[ $lines != 0 ]]; then bad "Loki's line has trace_id '$stored', expected $
 
 # 4c. Our services' own traces and logs (step 6.2c), when the shop runs with the OpenTelemetry agent switched on.
 # Proven with real traffic, not test data: (1) Jaeger knows all four services; (2) an order's "created" log line in
-# Loki carries a trace id, and that trace in Jaeger runs through the gateway and order-service — one request followed
-# across two services, found from its log line; (3) the services print JSON log lines with trace_id on the console;
+# Loki carries a trace id, and that trace in Jaeger runs through all four services (step 6.3) — and the same id finds
+# the order's log lines in Loki; (3) the services print JSON log lines with trace_id on the console;
 # (4) none of them was killed for memory (the agent needs more, step 6.2c raised the limits).
 agent=no
 kubectl get configmap order-service -n opspilot-apps -o jsonpath='{.data.JAVA_TOOL_OPTIONS}' 2>/dev/null \
@@ -343,15 +364,31 @@ if [[ $shop == yes && $agent == yes ]]; then
   if [[ -z $nothere ]]; then ok "Jaeger has traces from all four services"
   else bad "Jaeger has no traces from:$nothere (has: '${known:-none}')"; fi
 
+  # One order = one trace (step 6.3): the outbox carries the trace through Kafka, so an order's trace runs through all
+  # four services. Up to 20 recent orders are tried: one rejected for stock never reaches payment, so not every order's
+  # trace can contain all four. Then the other way round: that one trace id finds the order's log lines in several
+  # services (Phase 6: "logs searchable by trace_id").
   order_log=$(q '{service_name="order-service"} |= "created for customer"')
-  read -r lines tid <<<"$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$order_log&limit=20" | parse_loki_lines)"
-  if [[ $lines != 0 && $tid != "-" ]]; then
-    ok "Loki has order-service's 'order created' lines ($lines), with a trace id"
-    read -r spans in_trace <<<"$(raw "$jaeger" 16686 "/api/v3/traces/$tid" | parse_trace_services)"
-    if [[ " $in_trace " == *" api-gateway "* && " $in_trace " == *" order-service "* ]]; then
-      ok "that order's trace in Jaeger: $spans spans through $in_trace"
-    else bad "the trace of an 'order created' line ($tid): ${spans:-0} spans from '${in_trace:-nothing}', expected api-gateway and order-service"; fi
-  else bad "Loki: no 'order created' line with a trace id from order-service (lines: $lines)"; fi
+  tids=$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$order_log&limit=20" | parse_loki_trace_ids)
+  if [[ -n $tids ]]; then
+    ok "Loki has order-service's 'order created' lines with trace ids ($(wc -w <<<"$tids" | tr -d ' ') orders)"
+    best=""; best_n=0; whole=""
+    for tid in $tids; do
+      read -r spans in_trace <<<"$(raw "$jaeger" 16686 "/api/v3/traces/$tid" | parse_trace_services)"
+      n=$(wc -w <<<"$in_trace" | tr -d ' ')
+      (( n > best_n )) && { best_n=$n; best="$tid: $spans spans through $in_trace"; }
+      all=yes
+      for s in $SERVICES; do [[ " $in_trace " == *" $s "* ]] || all=no; done
+      [[ $all == yes ]] && { whole=$tid; break; }
+    done
+    if [[ -n $whole ]]; then
+      ok "one order = one trace in Jaeger: $spans spans through $in_trace"
+      read -r loglines in_logs <<<"$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$(q '{service_name=~".+"} | trace_id="'"$whole"'"')&limit=200" | parse_loki_services)"
+      if [[ " $in_logs " == *" order-service "* && " $in_logs " == *" inventory-service "* && " $in_logs " == *" payment-service "* ]]; then
+        ok "Loki finds that order's logs by its trace_id: $loglines lines from $in_logs"
+      else bad "Loki by trace_id $whole: ${loglines:-0} lines from '${in_logs:-nothing}', expected order, inventory and payment"; fi
+    else bad "no order's trace runs through all four services (best: ${best:-none})"; fi
+  else bad "Loki: no 'order created' line with a trace id from order-service"; fi
 
   for s in $SERVICES; do
     read -r total as_json with_trace <<<"$(kubectl logs -n opspilot-apps "deploy/$s" --tail=2000 2>/dev/null | parse_log_lines)"
