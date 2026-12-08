@@ -26,8 +26,10 @@ public class OutboxWriter {
     // with the change it describes.
     @Transactional(propagation = Propagation.MANDATORY)
     public EventEnvelope write(EventPayload payload) {
-        EventEnvelope envelope = EventEnvelope.of(payload, null);   // trace id: added with OpenTelemetry in Phase 6
-        repository.insert(envelope, EventJson.write(envelope));
+        // The trace this change is part of (the request or Kafka message being handled), saved so that OutboxPublisher
+        // can continue it when it sends the event later (step 6.3). Both null without tracing.
+        EventEnvelope envelope = EventEnvelope.of(payload, TraceContext.currentTraceId());
+        repository.insert(envelope, EventJson.write(envelope), TraceContext.currentTraceparent());
         log.debug("Saved {} {} for order {} in the outbox", envelope.eventType(), envelope.eventId(), envelope.aggregateId());
         return envelope;
     }

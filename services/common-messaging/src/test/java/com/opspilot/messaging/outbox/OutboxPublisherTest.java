@@ -3,6 +3,7 @@ package com.opspilot.messaging.outbox;
 import com.opspilot.events.EventEnvelope;
 import com.opspilot.events.EventJson;
 import com.opspilot.events.OrderConfirmed;
+import io.opentelemetry.api.trace.Span;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,8 +93,44 @@ class OutboxPublisherTest {
         verify(repository, times(2)).lockUnpublished(OutboxPublisher.BATCH_SIZE);   // a short batch ends the run
     }
 
+    @Test
+    void sendsInsideTheTraceTheEventWasWrittenIn() {
+        // Step 6.3: the row carries the trace it was written in; while Kafka's send runs, that trace must be current
+        // (the agent reads it from there to put it into the message). Recorded inside the mocked send.
+        String traceId = "0af7651916cd43dd8448eb211c80319c";
+        OutboxRow row = row("00-" + traceId + "-b7ad6b7169203331-01");
+        when(repository.lockUnpublished(OutboxPublisher.BATCH_SIZE)).thenReturn(List.of(row));
+        AtomicReference<String> traceDuringSend = new AtomicReference<>();
+        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(call -> {
+            traceDuringSend.set(Span.current().getSpanContext().getTraceId());
+            return CompletableFuture.completedFuture(null);
+        });
+
+        publisher.publishPending();
+
+        assertThat(traceDuringSend.get()).isEqualTo(traceId);
+        assertThat(Span.current().getSpanContext().isValid()).isFalse();   // and it is not left behind on the thread
+    }
+
+    @Test
+    void aRowWithoutATraceIsSentAsBefore() {
+        when(repository.lockUnpublished(OutboxPublisher.BATCH_SIZE)).thenReturn(List.of(row(null)));
+        AtomicReference<Boolean> traceDuringSend = new AtomicReference<>();
+        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(call -> {
+            traceDuringSend.set(Span.current().getSpanContext().isValid());
+            return CompletableFuture.completedFuture(null);
+        });
+
+        assertThat(publisher.publishPending()).isEqualTo(1);
+        assertThat(traceDuringSend.get()).isFalse();
+    }
+
     private static OutboxRow row() {
+        return row(null);
+    }
+
+    private static OutboxRow row(String traceparent) {
         EventEnvelope envelope = EventEnvelope.of(new OrderConfirmed(UUID.randomUUID()), null);
-        return new OutboxRow(envelope.eventId(), EventJson.write(envelope));
+        return new OutboxRow(envelope.eventId(), EventJson.write(envelope), traceparent);
     }
 }

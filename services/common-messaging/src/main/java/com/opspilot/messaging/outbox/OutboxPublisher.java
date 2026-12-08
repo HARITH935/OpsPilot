@@ -3,6 +3,7 @@ package com.opspilot.messaging.outbox;
 import com.opspilot.events.EventEnvelope;
 import com.opspilot.events.EventJson;
 import com.opspilot.events.EventType;
+import io.opentelemetry.context.Scope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
@@ -62,7 +63,9 @@ public class OutboxPublisher {
             // Postgres hands jsonb back with its keys reordered: read it and write it again in the contract's format
             EventEnvelope envelope = EventJson.read(row.payload());
             String topic = EventType.fromWireName(envelope.eventType()).topic();
-            try {
+            // Sent inside the trace the event was written in (step 6.3): the OpenTelemetry agent adds it to the Kafka
+            // message, so the service that reads it continues the same trace. Ends with the try block.
+            try (Scope ignored = TraceContext.restore(row.traceparent())) {
                 // Key = the order id: Kafka keeps all events of one order in one partition, in order
                 kafka.send(topic, envelope.aggregateId().toString(), EventJson.write(envelope))
                         .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);   // wait until Kafka has stored it

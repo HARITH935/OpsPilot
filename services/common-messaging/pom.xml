@@ -27,6 +27,13 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
+        <!-- The OpenTelemetry API (step 6.3): read the current trace when an event is saved, make it current again when
+             it is sent. Only the API: the Java agent in the image provides the implementation; without the agent every
+             call does nothing. Version from Spring Boot's dependency management. -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+        </dependency>
         <!-- JdbcClient + transactions: the outbox table is read and written with plain SQL -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -9,7 +9,8 @@ import java.util.UUID;
 
 /**
  * Reads and writes the outbox table with plain SQL. Every service has the same table (in its V1 migration):
- * id = the event id, payload = the whole envelope as JSON, published_at stays empty until Kafka has the event.
+ * id = the event id, payload = the whole envelope as JSON, published_at stays empty until Kafka has the event;
+ * traceparent (added in each service's migration of step 6.3) = the trace the event was written in.
  */
 public class OutboxRepository {
 
@@ -19,16 +20,17 @@ public class OutboxRepository {
         this.jdbc = jdbc;
     }
 
-    void insert(EventEnvelope envelope, String json) {
+    void insert(EventEnvelope envelope, String json, String traceparent) {
         jdbc.sql("""
-                        INSERT INTO outbox (id, aggregate_id, event_type, payload, created_at)
-                        VALUES (:id, :aggregateId, :eventType, CAST(:payload AS jsonb), :createdAt)
+                        INSERT INTO outbox (id, aggregate_id, event_type, payload, created_at, traceparent)
+                        VALUES (:id, :aggregateId, :eventType, CAST(:payload AS jsonb), :createdAt, :traceparent)
                         """)
                 .param("id", envelope.eventId())
                 .param("aggregateId", envelope.aggregateId())
                 .param("eventType", envelope.eventType())
                 .param("payload", json)
                 .param("createdAt", envelope.occurredAt().atOffset(ZoneOffset.UTC))   // the JDBC type for TIMESTAMPTZ
+                .param("traceparent", traceparent)   // null without tracing
                 .update();
     }
 
@@ -38,7 +40,7 @@ public class OutboxRepository {
      */
     List<OutboxRow> lockUnpublished(int limit) {
         return jdbc.sql("""
-                        SELECT id, payload::text AS payload
+                        SELECT id, payload::text AS payload, traceparent
                         FROM outbox
                         WHERE published_at IS NULL
                         ORDER BY created_at
@@ -46,7 +48,8 @@ public class OutboxRepository {
                         FOR UPDATE SKIP LOCKED
                         """)
                 .param("limit", limit)
-                .query((rs, rowNum) -> new OutboxRow(rs.getObject("id", UUID.class), rs.getString("payload")))
+                .query((rs, rowNum) -> new OutboxRow(rs.getObject("id", UUID.class), rs.getString("payload"),
+                        rs.getString("traceparent")))
                 .list();
     }
 

@@ -4,6 +4,12 @@ import com.opspilot.events.EventEnvelope;
 import com.opspilot.events.EventJson;
 import com.opspilot.events.OrderConfirmed;
 import com.opspilot.messaging.TestcontainersConfiguration;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +63,29 @@ class OutboxWriterIntegrationTest {
                 .isCloseTo(envelope.occurredAt(), within(1, ChronoUnit.MICROS));   // Postgres keeps microseconds
         assertThat(row.get("published_at")).isNull();   // not sent yet
         assertThat(EventJson.read((String) row.get("payload"))).isEqualTo(envelope);
+    }
+
+    @Test
+    void savesTheTraceTheEventIsWrittenIn() {
+        // Step 6.3: as if the OpenTelemetry agent were handling a request with this trace (a made-up span)
+        SpanContext request = SpanContext.create("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331",
+                TraceFlags.getSampled(), TraceState.getDefault());
+        EventEnvelope envelope;
+        try (Scope ignored = Context.root().with(Span.wrap(request)).makeCurrent()) {
+            envelope = transactions.execute(tx -> writer.write(new OrderConfirmed(UUID.randomUUID())));
+        }
+
+        String traceparent = jdbc.sql("SELECT traceparent FROM outbox").query(String.class).single();
+        assertThat(traceparent).isEqualTo("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+        assertThat(envelope.traceId()).isEqualTo("0af7651916cd43dd8448eb211c80319c");   // also in the event itself
+    }
+
+    @Test
+    void withoutATraceNothingIsSaved() {
+        EventEnvelope envelope = transactions.execute(tx -> writer.write(new OrderConfirmed(UUID.randomUUID())));
+
+        assertThat(jdbc.sql("SELECT traceparent IS NULL FROM outbox").query(Boolean.class).single()).isTrue();
+        assertThat(envelope.traceId()).isNull();
     }
 
     @Test
