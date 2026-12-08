@@ -2,7 +2,8 @@
 # installed with the same scripts as on the laptop (kind-up.sh, shop-up.sh), then every chart's helm test and an
 # order from outside through the front door (front-door-check.sh), the network rules (network-policy-check.sh),
 # killed pods coming back (pod-kill-check.sh, step 4.7b), the HPAs under real load (hpa-check.sh, step 4.7a) and the
-# observability stack scraping the shop (obs-up.sh before the shop, obs-check.sh at the end; steps 6.1a/b). Runs on every pull request to main and every push to main that
+# observability stack scraping the shop and taking traces and logs (obs-up.sh before the shop, obs-check.sh at the
+# end; steps 6.1, 6.2a). Runs on every pull request to main and every push to main that
 # can change what it installs (deploy/helm, deploy/k3s, deploy/k8s, loadgen, this file, the tools script). A PR can
 # only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -114,8 +115,9 @@ jobs:
         run: deploy/k3s/hpa-check.sh
       # Last on purpose: after the pod kills and the load test, Prometheus still scrapes every target (all up, the four
       # services included, with latency histograms), its alerts reach Alertmanager, and Grafana queries Prometheus and
-      # lets in exactly the password from this run's .env (and refuses a wrong one)
-      - name: Metrics are collected, alerts arrive, Grafana takes our password
+      # lets in exactly the password from this run's .env (and refuses a wrong one); a test trace and log sent to the
+      # OpenTelemetry Collector arrive in Jaeger and Loki (6.2a)
+      - name: Metrics, traces and logs are collected, alerts arrive, Grafana takes our password
         run: deploy/k3s/obs-check.sh
       - name: The pods run on the two workers, none on the control plane
         run: |

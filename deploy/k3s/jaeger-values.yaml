@@ -1,0 +1,59 @@
+# Settings for Jaeger (Helm chart 4.20.0, Jaeger 2.23.0), installed by deploy/k3s/obs-up.sh into opspilot-obs (6.2a).
+#
+# Jaeger stores traces: one trace = the path of one request through every service it touched, as a tree of "spans"
+# (one span per step, with its start and duration). It does not receive them from our services directly: they send
+# to the OpenTelemetry Collector (otel-collector-values.yaml), which forwards traces here over OTLP on port 4317.
+#
+# The chart's default is "all-in-one": one pod that receives, stores (in memory) and serves the search UI on 16686.
+# Memory storage means a restarted pod starts empty. Good enough: the cluster only lives inside a CI run (ADR 0016).
+
+jaeger:
+  # Measured as small in CI; the limit is what the in-memory store may grow to (max_traces below keeps it bounded)
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 384Mi}
+  # opspilot-obs enforces Pod Security "restricted" (ADR 0015). The chart only sets runAsUser, so the rest is ours:
+  # never root, no extra Linux capabilities, the default seccomp filter, and a read-only root filesystem (Jaeger
+  # writes nothing to disk with memory storage).
+  podSecurityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+    readOnlyRootFilesystem: true
+
+# Jaeger v2 is built on the OpenTelemetry Collector, so its configuration has the same shape: receivers → processors
+# → exporters, plus "extensions" (storage, the query UI, the health check). This is the image's built-in all-in-one
+# configuration, with one change: at most 20 000 traces in memory (the default is 100 000), so a long load test
+# fills the store up to a fixed size instead of growing until the pod is killed. Older traces are dropped first.
+userconfig:
+  service:
+    extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [batch]
+        exporters: [jaeger_storage_exporter]
+  extensions:
+    healthcheckv2:                  # the chart's liveness/readiness probes ask GET /status on 13133
+      use_v2: true
+      http: {endpoint: 0.0.0.0:13133}
+    jaeger_query:                   # the search UI and its JSON API on 16686
+      storage: {traces: memstore}
+    jaeger_storage:
+      backends:
+        memstore:
+          memory: {max_traces: 20000}
+  receivers:
+    otlp:                           # OTLP = OpenTelemetry's own protocol; 4317 is gRPC, 4318 HTTP
+      protocols:
+        grpc: {endpoint: 0.0.0.0:4317}
+        http: {endpoint: 0.0.0.0:4318}
+  processors:
+    batch: {}                       # groups spans before storing them
+  exporters:
+    jaeger_storage_exporter: {trace_storage: memstore}

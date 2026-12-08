@@ -8,8 +8,8 @@
 #   Grafana               draws the numbers (our dashboards as code follow in step 6.5)
 #   kube-state-metrics    turns Kubernetes objects into metrics (pod restarts, deployment replicas, ...)
 #
-# Not in here yet: our four services, PostgreSQL and Kafka (steps 6.1b and 6.1c), because scraping them needs
-# NetworkPolicy allows that don't exist yet.
+# Not in here: our four services, PostgreSQL and Kafka ship their own ServiceMonitor / PodMonitor (steps 6.1b, 6.1c);
+# Jaeger, Loki and the OpenTelemetry Collector are separate charts installed next to this one by obs-up.sh (6.2a).
 
 # ── What we do NOT run ────────────────────────────────────────────────────────────────────────────────────────────
 nodeExporter:
@@ -93,6 +93,19 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
+  # Besides Prometheus (added by the chart), Grafana reads logs from Loki and traces from Jaeger (6.2a). Fixed uids,
+  # so dashboards (6.5) and obs-check.sh can refer to them by name.
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy                 # Grafana's server asks Loki, not the browser
+      url: http://loki.opspilot-obs.svc.cluster.local:3100
+    - name: Jaeger
+      uid: jaeger
+      type: jaeger
+      access: proxy
+      url: http://jaeger.opspilot-obs.svc.cluster.local:16686
   # No Ingress / Gateway: Grafana is reached with `kubectl port-forward` (deploy/k3s/README.md). Who may see it from
   # the internet is Phase 5's and Phase 12's decision, not something a local cluster should open by accident.
   # 512 Mi is Grafana's own documented minimum. At 256 Mi the container was OOM-killed six times in a row ~2 s after
