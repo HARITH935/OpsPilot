@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.ResourceAccessException;
 
+import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.concurrent.TimeoutException;
@@ -91,6 +92,12 @@ public class GatewayExceptionHandler {
     // the connection in time (connect timeout, a subtype of HttpTimeoutException) means "not reachable": 503.
     public static boolean answeredTooSlowly(Throwable ex) {
         return hasCause(ex, HttpTimeoutException.class) && !hasCause(ex, HttpConnectTimeoutException.class);
+    }
+
+    // The request never reached the service: the connection was refused, or not accepted in time. An HTTP request is only
+    // sent once the connection is open, so the service can't have seen it (ADR 0017: safe to retry, even a POST).
+    public static boolean neverConnected(Throwable ex) {
+        return hasCause(ex, ConnectException.class) || hasCause(ex, HttpConnectTimeoutException.class);
     }
 
     private static boolean hasCause(Throwable ex, Class<? extends Throwable> type) {

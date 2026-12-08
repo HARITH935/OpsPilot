@@ -95,7 +95,7 @@ class ResilienceIntegrationTest {
     }
 
     @Test
-    void aPostIsNeverRetried() throws Exception {
+    void aPostTheServiceAnsweredIsNotRetried() throws Exception {   // only one that never arrived is (ADR 0017)
         orders.answerInTurn(503, 202);
 
         mockMvc.perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content("{}"))

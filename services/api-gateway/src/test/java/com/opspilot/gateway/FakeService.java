@@ -45,8 +45,13 @@ final class FakeService implements AutoCloseable {
     }
 
     static FakeService start() {
+        return start(0);   // port 0 = any free port
+    }
+
+    // On a given port, e.g. one a test kept free so that connections are refused until now
+    static FakeService start(int port) {
         try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);   // port 0 = any free port
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
             FakeService fake = new FakeService(server);
             server.createContext("/", fake::handle);
             server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());   // a slow answer doesn't block the others
