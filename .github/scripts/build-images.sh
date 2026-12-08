@@ -64,6 +64,8 @@ for service in "${SERVICES[@]}"; do
   echo "$agent_log"
   if ! grep -q "opentelemetry-javaagent - version: 2.34.0" <<<"$agent_log"; then
     echo "::error::$service: the OpenTelemetry agent did not start"
+    # What the service's user sees of the file: owner and permissions of the folder and the jar
+    docker run --rm --entrypoint ls "scan/$service:$TAG" -ld /otel /otel/opentelemetry-javaagent.jar || true
     failed+=("$service (agent)")
   fi
   echo "::endgroup::"
