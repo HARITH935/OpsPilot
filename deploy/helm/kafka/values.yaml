@@ -62,8 +62,3 @@ networkPolicy:
   clients:
     namespace: opspilot-apps
     apps: [order-service, inventory-service, payment-service]
-  # Prometheus (step 6.1c), for the Kafka Exporter's port 9404 only: the Prometheus pods of the observability stack,
-  # nothing else in that namespace. Set to null to leave the port closed.
-  prometheus:
-    namespace: opspilot-obs
-    podLabels: {app.kubernetes.io/name: prometheus}
