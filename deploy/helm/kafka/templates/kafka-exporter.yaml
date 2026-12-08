@@ -1,0 +1,21 @@
+{{- /* Prometheus and the Kafka Exporter (step 6.1c). Strimzi creates the exporter's pod (<release>-kafka-exporter) but
+       no Service for its metrics port, so a PodMonitor finds the pod directly.
+       No NetworkPolicy of our own here: Strimzi writes one for the exporter (also named <release>-kafka-exporter) that
+       opens port 9404 to every pod, and NetworkPolicies only ever add doors — a narrower one beside it closes nothing.
+       Accepted, as a known gap (docs/PROGRESS.md): behind that port are only lag numbers and topic / group names,
+       read-only. Closing it would mean switching off Strimzi's NetworkPolicy generation and writing all of Kafka's
+       policies ourselves. Rendered only where the Prometheus Operator is installed. */}}
+{{- if and .Values.kafkaExporter.podMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor") }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka-exporter
+  labels:
+    {{- include "kafka.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      strimzi.io/name: {{ .Release.Name }}-kafka-exporter   # the label Strimzi gives the exporter's pod
+  podMetricsEndpoints:
+    - port: tcp-prometheus   # Strimzi's name for port 9404
+{{- end }}

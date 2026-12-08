@@ -40,3 +40,12 @@ networkPolicy:
     apps: [order-service, inventory-service, payment-service]
   # CloudNativePG's operator (same namespace) must reach every instance on 8000 (its status API) and 5432
   operatorLabels: {app.kubernetes.io/name: cloudnative-pg}
+  # Prometheus (step 6.1c), for the metrics port 9187 only: the Prometheus pods of the observability stack, nothing
+  # else in that namespace. Set to null to leave the port closed.
+  prometheus:
+    namespace: opspilot-obs
+    podLabels: {app.kubernetes.io/name: prometheus}
+
+# Prometheus scrapes every instance's metrics exporter (step 6.1c) — only where the Prometheus Operator is installed
+metrics:
+  podMonitor: true

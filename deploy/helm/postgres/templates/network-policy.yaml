@@ -45,4 +45,18 @@ spec:
           port: 8000
         - protocol: TCP
           port: 5432
+    # Prometheus, for the metrics exporter in each instance (step 6.1c). One "from" item: that namespace AND those
+    # pods. As two items it would mean OR, and let in every pod of the namespace.
+    {{- with $np.prometheus }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9187
+    {{- end }}
 {{- end }}

@@ -149,6 +149,11 @@ without a new image. The NetworkPolicies let in exactly the Prometheus pods of `
 label), on the app port — the same port as the API, so Prometheus could also call the API; a separate management
 port would close that (a later hardening).
 
+**PostgreSQL and Kafka (6.1c).** PodMonitors (these exporters have no Service): CloudNativePG's exporter in every
+PostgreSQL instance (port 9187, opened for the Prometheus pods only) and Strimzi's Kafka Exporter (port 9404,
+`kafka_consumergroup_lag` per consumer group). Strimzi opens 9404 to every pod with its own NetworkPolicy; accepted
+as a known gap (read-only numbers), and `network-policy-check.sh` reports it.
+
 Measured in CI (6.1b, 2026-12-07): 29 scrape targets, all up (the four services: gateway 1, the others 3 pods each
 after the load test); latency histograms from all four; 26 rule groups; memory 846 Mi (Prometheus 337 Mi, Grafana
 259 Mi + its two sidecars 77 + 76 Mi, the operator 26 Mi, kube-state-metrics 23 Mi, Alertmanager 21 Mi, two

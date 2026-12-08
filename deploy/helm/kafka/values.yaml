@@ -44,6 +44,18 @@ topics:
   - opspilot.incidents
   - opspilot.timeline
 
+# Kafka Exporter (step 6.1c): consumer lag per group / topic / partition, for Prometheus
+kafkaExporter:
+  topicRegex: ".*"     # every topic
+  groupRegex: ".*"     # every consumer group (order-service, inventory-service, payment-service)
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  podMonitor: true     # Prometheus scrapes it (only where the Prometheus Operator is installed)
+
 # Network rules (step 4.6b): who may connect to port 9092. Strimzi writes its own NetworkPolicy for the broker; these
 # peers narrow it from "every pod" to the three services and this chart's helm test.
 networkPolicy:
