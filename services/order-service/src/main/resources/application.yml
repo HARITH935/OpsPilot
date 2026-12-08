@@ -30,3 +30,7 @@ order:
   saga:
     timeout: ${SAGA_TIMEOUT:30s}                          # a PENDING order older than this is cancelled (reason TIMEOUT)
     check-interval: ${SAGA_TIMEOUT_CHECK_INTERVAL:5s}     # how often the job looks; an order may wait this much longer
+  warm-up:                                   # requests to itself before reporting ready, so a new pod isn't slow (WarmUp)
+    enabled: ${WARM_UP_ENABLED:true}
+    requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
+    max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)

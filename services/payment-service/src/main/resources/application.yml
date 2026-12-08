@@ -25,8 +25,12 @@ management:
       probes:
         enabled: true   # adds /actuator/health/liveness and /readiness (used by Kubernetes probes)
 
-# The simulated payment provider (SimulatedPaymentProvider). Chaos scenarios change it through the env vars.
 payment:
+  warm-up:                                   # requests to itself before reporting ready, so a new pod isn't slow (WarmUp)
+    enabled: ${WARM_UP_ENABLED:true}
+    requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
+    max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)
+  # The simulated payment provider (SimulatedPaymentProvider). Chaos scenarios change it through the env vars.
   provider:
     failure-rate: ${PAYMENT_FAILURE_RATE:0.0}   # share of charges that fail: 0.0 = none … 1.0 = all (C12 uses 0.5)
     latency: ${PAYMENT_LATENCY_MS:100}ms        # how long every charge takes
