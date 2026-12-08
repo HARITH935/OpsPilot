@@ -123,7 +123,7 @@ The images are the ones named in `deploy/helm/opspilot/values.yaml`, exactly wha
 services' code is tested by `e2e` (Compose), and reaches Kubernetes once CI has published its images and the tag is
 bumped.
 
-## The observability stack (steps 6.1a–c, 6.2a)
+## The observability stack (steps 6.1a–c, 6.2a, 6.5)
 Prometheus, Alertmanager, Grafana, kube-state-metrics and the Prometheus Operator in `opspilot-obs`, from the upstream
 chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-values.yaml)
 ([ADR 0015](../../docs/adr/0015-observability-before-go-live.md)).
@@ -132,7 +132,8 @@ chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-valu
 deploy/k3s/obs-up.sh       # install / update (~2 min); creates the Secret grafana-admin from deploy/docker/.env
 deploy/k3s/obs-check.sh    # proves it works: pods Ready, rules loaded, every target up, alerts reach
                            # Alertmanager, a test trace / log reach Jaeger / Loki, Grafana queries
-                           # Prometheus + Loki and takes exactly the .env password
+                           # Prometheus + Loki and takes exactly the .env password; with the shop: one
+                           # order = one trace, business metrics, 429s counted, every dashboard panel has data
 ```
 
 **Run it in CI, not on the 8 GB laptop.** The stack itself is small (~850 Mi measured in CI), but it needs a cluster,
@@ -162,6 +163,16 @@ Collector on 4318 only. `obs-check.sh` takes a real order's log line from Loki a
 through all four services: the outbox saves the trace with each event and continues it when it sends (step 6.3), so
 one order is one trace across HTTP and Kafka. The same trace id then finds that order's log lines in Loki from
 order-, inventory- and payment-service.
+
+**Dashboards and SLO alerts (6.4, 6.5).** The chart [`deploy/helm/monitoring`](../helm/README.md#monitoring-dashboards-and-slo-alerts)
+adds six Grafana dashboards (folder "General", tag `opspilot`: Service Overview with the three SLOs on top, Saga
+Health, Kafka, JVM, API Gateway, Cache) and the SLO alert rules (p95 < 300 ms, 5xx < 1%, orders decided within 30 s
+> 99%). The services' business metrics feed them: `saga_orders_total`, `saga_duration_seconds` (order-service) and
+`outbox_backlog_events`, `outbox_oldest_age_seconds` (order, inventory, payment). `obs-check.sh` sends 30 quick
+anonymous requests so some are refused with 429, then runs **every panel's query through Grafana**: a query that
+fails, or has no data, fails the check — a misspelt metric looks exactly like "no data". Only panels described as
+"May be empty" (cache errors, cancellations) may have none. That each alert really fires is tested before the cluster
+starts, by promtool against made-up numbers.
 
 **Our services (6.1b).** The service chart ships a ServiceMonitor (only if the cluster knows that kind), so
 Prometheus scrapes `/actuator/prometheus` of every pod of the four services; `MANAGEMENT_METRICS_DISTRIBUTION_

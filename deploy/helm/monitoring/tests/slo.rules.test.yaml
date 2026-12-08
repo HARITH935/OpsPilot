@@ -1,0 +1,120 @@
+# promtool test rules deploy/helm/monitoring/tests/slo.rules.test.yaml — run by the k8s workflow (step 6.5) with the
+# Prometheus version the cluster runs. Made-up series, one sample per minute ("0+10x20" = 0, 10, 20, ... for 20 min:
+# a counter growing by 10 a minute). Each alert must fire on bad numbers once its 5 min wait is over, not before, and
+# never on good numbers. promtool only lists FIRING alerts: "exp_alerts: []" means none fires.
+rule_files:
+  - ../rules/slo.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ── Latency ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  # order-service: 90 of every 100 requests take over 0.5 s → p95 is above 0.3 s → alert.
+  # payment-service: every request under 0.1 s → quiet. Its slow /actuator/prometheus scrapes must not count: if they
+  # did, payment-service's p95 would be above 0.3 s too.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="order-service", uri="/api/orders", le="0.1"}'
+        values: '0+5x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="order-service", uri="/api/orders", le="0.5"}'
+        values: '0+10x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="order-service", uri="/api/orders", le="+Inf"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/api/payments", le="0.1"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/api/payments", le="0.5"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/api/payments", le="+Inf"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/actuator/prometheus", le="0.1"}'
+        values: '0+0x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/actuator/prometheus", le="0.5"}'
+        values: '0+0x20'
+      - series: 'http_server_requests_seconds_bucket{namespace="opspilot-apps", job="payment-service", uri="/actuator/prometheus", le="+Inf"}'
+        values: '0+500x20'
+    alert_rule_test:
+      - eval_time: 4m          # bad for 3 min only: still waiting ("pending"), not firing
+        alertname: LatencyP95AboveSLO
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LatencyP95AboveSLO
+        exp_alerts:
+          - exp_labels:
+              job: order-service
+              severity: warning
+              slo: latency
+            exp_annotations:
+              summary: "order-service: 95% of requests should take under 300 ms, and for 5 min they have not"
+
+  # ── Errors ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  # order-service: 5 of every 105 requests answer 500 (4.8%) → alert. payment-service: 5 of 1005 (0.5%) → quiet.
+  # inventory-service: many 429s (rate-limited) and no 5xx → quiet: a 4xx is not a failure of the service.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="order-service", uri="/api/orders", status="202"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="order-service", uri="/api/orders", status="500"}'
+        values: '0+5x20'
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="payment-service", uri="/api/payments", status="200"}'
+        values: '0+1000x20'
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="payment-service", uri="/api/payments", status="503"}'
+        values: '0+5x20'
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="inventory-service", uri="/api/products", status="200"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_count{namespace="opspilot-apps", job="inventory-service", uri="/api/products", status="429"}'
+        values: '0+50x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ErrorRateAboveSLO
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ErrorRateAboveSLO
+        exp_alerts:
+          - exp_labels:
+              job: order-service
+              severity: warning
+              slo: errors
+            exp_annotations:
+              summary: "order-service: more than 1% of requests failed with a 5xx for 5 min"
+
+  # ── Saga, too slow ──────────────────────────────────────────────────────────────────────────────────────────────
+  # Of every 100 orders, 90 confirmed within 30 s and 10 cancelled only by the timeout (> 30 s): 10% late → alert.
+  - interval: 1m
+    input_series:
+      - series: 'saga_duration_seconds_bucket{namespace="opspilot-apps", job="order-service", outcome="confirmed", le="30.0"}'
+        values: '0+90x20'
+      - series: 'saga_duration_seconds_count{namespace="opspilot-apps", job="order-service", outcome="confirmed"}'
+        values: '0+90x20'
+      - series: 'saga_duration_seconds_bucket{namespace="opspilot-apps", job="order-service", outcome="cancelled", le="30.0"}'
+        values: '0+0x20'
+      - series: 'saga_duration_seconds_count{namespace="opspilot-apps", job="order-service", outcome="cancelled"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SagaSlowerThanSLO
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SagaSlowerThanSLO
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: saga
+            exp_annotations:
+              summary: "more than 1% of orders took longer than 30 s to be confirmed or cancelled"
+
+  # ── Saga, fine ──────────────────────────────────────────────────────────────────────────────────────────────────
+  # 1000 orders decided within 30 s, 5 late (0.5%) → quiet.
+  - interval: 1m
+    input_series:
+      - series: 'saga_duration_seconds_bucket{namespace="opspilot-apps", job="order-service", outcome="confirmed", le="30.0"}'
+        values: '0+1000x20'
+      - series: 'saga_duration_seconds_count{namespace="opspilot-apps", job="order-service", outcome="confirmed"}'
+        values: '0+1000x20'
+      - series: 'saga_duration_seconds_bucket{namespace="opspilot-apps", job="order-service", outcome="cancelled", le="30.0"}'
+        values: '0+0x20'
+      - series: 'saga_duration_seconds_count{namespace="opspilot-apps", job="order-service", outcome="cancelled"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SagaSlowerThanSLO
+        exp_alerts: []

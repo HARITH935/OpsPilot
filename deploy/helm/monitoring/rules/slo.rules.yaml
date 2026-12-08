@@ -1,0 +1,48 @@
+# OpsPilot's SLO alerts (Part B §B3): p95 latency < 300 ms · error rate < 1% · orders decided within 30 s > 99%.
+# Plain Prometheus rule format: templates/slo-rules.yaml wraps it into a PrometheusRule, and promtool tests this exact
+# file (tests/slo.rules.test.yaml, run in CI). Each alert must hold for 5 min ("for") before it fires: one slow minute
+# is noise, five are a problem worth a person's attention.
+# Requests to /actuator/* (Prometheus' own scrapes, Kubernetes' probes) are left out: no customer waits for them.
+groups:
+  - name: opspilot-slo
+    rules:
+      # 95% of requests faster than 300 ms, per service. histogram_quantile reads the latency histograms (step 6.1b).
+      - alert: LatencyP95AboveSLO
+        expr: |
+          histogram_quantile(0.95,
+            sum by (job, le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps", uri!~"/actuator.*"}[5m]))
+          ) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "{{ $labels.job }}: 95% of requests should take under 300 ms, and for 5 min they have not"
+
+      # Less than 1% of requests answered with a 5xx, per service. 4xx (a bad request, 429) is the client's side.
+      - alert: ErrorRateAboveSLO
+        expr: |
+          sum by (job) (rate(http_server_requests_seconds_count{namespace="opspilot-apps", uri!~"/actuator.*", status=~"5.."}[5m]))
+            / sum by (job) (rate(http_server_requests_seconds_count{namespace="opspilot-apps", uri!~"/actuator.*"}[5m]))
+          > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          slo: errors
+        annotations:
+          summary: "{{ $labels.job }}: more than 1% of requests failed with a 5xx for 5 min"
+
+      # More than 99% of orders confirmed or cancelled within 30 s (step 6.4's histogram; its 30 s bucket is the line).
+      # Over 10 min: orders are fewer than requests, so a longer window keeps a handful of slow ones from flapping it.
+      - alert: SagaSlowerThanSLO
+        expr: |
+          1 - (
+            sum(rate(saga_duration_seconds_bucket{le="30.0"}[10m]))
+              / sum(rate(saga_duration_seconds_count[10m]))
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          slo: saga
+        annotations:
+          summary: "more than 1% of orders took longer than 30 s to be confirmed or cancelled"

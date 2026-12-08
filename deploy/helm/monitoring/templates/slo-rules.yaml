@@ -1,0 +1,13 @@
+{{- /* The SLO alert rules (Part B §B3) as a PrometheusRule: the operator hands them to Prometheus, which evaluates
+       them every 15 s and sends firing alerts to Alertmanager. The rules themselves are rules/slo.rules.yaml, in plain
+       Prometheus format, so promtool tests exactly this file (tests/slo.rules.test.yaml). Files.Get copies it as it
+       is: the $labels.job placeholders inside are for Prometheus, Helm never reads them as a template. */}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opspilot-slo
+  labels:
+    app.kubernetes.io/part-of: opspilot
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+{{ .Files.Get "rules/slo.rules.yaml" | indent 2 }}

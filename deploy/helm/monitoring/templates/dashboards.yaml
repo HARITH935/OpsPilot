@@ -1,0 +1,17 @@
+{{- /* One ConfigMap per file in dashboards/. Grafana's sidecar (kube-prometheus-stack) watches every namespace for
+       ConfigMaps labelled grafana_dashboard: "1" and loads each as a dashboard; a changed file is reloaded within
+       about a minute, no Grafana restart. */}}
+{{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-{{ base $path | trimSuffix ".json" }}
+  labels:
+    grafana_dashboard: "1"   # what the sidecar looks for
+    app.kubernetes.io/part-of: opspilot
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+data:
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
