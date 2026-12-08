@@ -152,7 +152,14 @@ yet, because Grafana's Jaeger plugin still calls the API that Jaeger 2.21+ remov
 upstream as [grafana-jaeger-datasource#87](https://github.com/grafana/grafana-jaeger-datasource/issues/87). Traces are
 seen in Jaeger's own UI: `kubectl port-forward -n opspilot-obs svc/jaeger 16686`, then <http://localhost:16686>.
 `obs-check.sh` sends one made-up trace and one log line (random ids per run) and finds both, including the trace id
-stored with the log line. Our services don't send anything yet: that is step 6.2b (the Java agent).
+stored with the log line.
+
+**Our services' traces and logs (6.2b, 6.2c).** Every image carries the OpenTelemetry Java agent (off by default); the
+chart switches it on (`tracing.enabled`, the Collector's address in `tracing.collector`), so each request, query,
+Kafka message and Redis call becomes a span, and log lines go to Loki with their trace id. On the console the services
+log JSON (Elastic Common Schema, `trace_id` / `span_id` included). The NetworkPolicies let each service out to the
+Collector on 4318 only. `obs-check.sh` takes a real order's log line from Loki and finds its trace in Jaeger, running
+through the gateway and order-service. Across Kafka the saga is still separate traces (the outbox, step 6.3).
 
 **Our services (6.1b).** The service chart ships a ServiceMonitor (only if the cluster knows that kind), so
 Prometheus scrapes `/actuator/prometheus` of every pod of the four services; `MANAGEMENT_METRICS_DISTRIBUTION_

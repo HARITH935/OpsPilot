@@ -6,7 +6,9 @@
 # them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS, the stack itself and — when the
 # shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
 # alerts reach Alertmanager (the always-firing Watchdog alert); a test trace and a test log sent to the OpenTelemetry
-# Collector arrive in Jaeger and Loki (step 6.2a); Grafana answers, can query Prometheus and Loki, and lets in
+# Collector arrive in Jaeger and Loki (step 6.2a); with the shop: Jaeger has all four services, an order's log line in
+# Loki leads to its trace through the gateway and order-service, and the services log JSON with trace_id (step 6.2c);
+# Grafana answers, can query Prometheus and Loki, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
 # and no tool needed inside their images. Grafana needs a password sent along, which that proxy drops, so it gets a
@@ -88,6 +90,53 @@ trace = next((s["stream"].get("trace_id", "") for s in streams if s["stream"].ge
 print(lines, trace)
 ' 2>/dev/null || echo "0 -"
 }
+# Jaeger's /api/v3/traces/<id> → "<spans> <service> <service> ...": how many spans, and which services they came from
+parse_trace_services() {
+  python3 -c '
+import json, sys
+result = json.load(sys.stdin).get("result") or {}
+names, spans = set(), 0
+for rs in result.get("resourceSpans", []):
+    for a in rs.get("resource", {}).get("attributes", []):
+        if a.get("key") == "service.name":
+            names.add(a.get("value", {}).get("stringValue", "?"))
+    spans += sum(len(ss.get("spans", [])) for ss in rs.get("scopeSpans", []))
+print(spans, *sorted(names))
+' 2>/dev/null || echo 0
+}
+# Jaeger's /api/v3/services → the service names, space-separated
+parse_services() {
+  python3 -c '
+import json, sys
+print(" ".join(sorted(json.load(sys.stdin).get("services") or [])))
+' 2>/dev/null || true
+}
+# A pod's log on stdin → "<lines> <JSON lines> <JSON lines with a trace_id field>" (step 6.2c). The field may sit at
+# any depth of the JSON object, so the whole object is searched.
+parse_log_lines() {
+  python3 -c '
+import json, sys
+def has_trace(v):
+    if isinstance(v, dict):
+        return any(k in ("trace_id", "trace.id") or has_trace(x) for k, x in v.items())
+    return isinstance(v, list) and any(has_trace(x) for x in v)
+total = as_json = with_trace = 0
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    total += 1
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(obj, dict):
+        as_json += 1
+        with_trace += has_trace(obj)
+print(total, as_json, with_trace)
+' 2>/dev/null || echo "0 0 0"
+}
+# URL-encodes one value for a query string
+q() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 # Grafana's /api/datasources → the uid of its Prometheus data source
 parse_prometheus_uid() {
   python3 -c '
@@ -203,7 +252,6 @@ fi
 # reports consumer lag for each service's consumer group (the group is named after the service). Lag needs a group that
 # has committed offsets: after the shop's tests and the load test, all three have.
 if [[ $data == yes ]]; then
-  q() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
   for _ in $(seq 1 12); do
     pg_up=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'min(cnpg_collector_up{cluster="postgres"})')" | parse_query_value)
     groups=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'count by (consumergroup) (kafka_consumergroup_lag)')" | parse_query_label consumergroup)
@@ -274,6 +322,57 @@ read -r lines stored <<<"$found"
 if [[ $lines != 0 ]]; then ok "Loki has the test log line"; else bad "Loki never got the test log (trace $trace_id)"; fi
 if [[ $stored == "$trace_id" ]]; then ok "Loki stored the trace id with the line (the log → trace link)"
 elif [[ $lines != 0 ]]; then bad "Loki's line has trace_id '$stored', expected $trace_id"; fi
+
+# 4c. Our services' own traces and logs (step 6.2c), when the shop runs with the OpenTelemetry agent switched on.
+# Proven with real traffic, not test data: (1) Jaeger knows all four services; (2) an order's "created" log line in
+# Loki carries a trace id, and that trace in Jaeger runs through the gateway and order-service — one request followed
+# across two services, found from its log line; (3) the services print JSON log lines with trace_id on the console;
+# (4) none of them was killed for memory (the agent needs more, step 6.2c raised the limits).
+agent=no
+kubectl get configmap order-service -n opspilot-apps -o jsonpath='{.data.JAVA_TOOL_OPTIONS}' 2>/dev/null \
+  | grep -q javaagent && agent=yes
+if [[ $shop == yes && $agent == yes ]]; then
+  known=""; nothere=""
+  for _ in $(seq 1 12); do
+    known=$(raw "$jaeger" 16686 /api/v3/services | parse_services)
+    nothere=""
+    for s in $SERVICES; do [[ " $known " == *" $s "* ]] || nothere+=" $s"; done
+    [[ -z $nothere ]] && break
+    sleep 5
+  done
+  if [[ -z $nothere ]]; then ok "Jaeger has traces from all four services"
+  else bad "Jaeger has no traces from:$nothere (has: '${known:-none}')"; fi
+
+  order_log=$(q '{service_name="order-service"} |= "created for customer"')
+  read -r lines tid <<<"$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$order_log&limit=20" | parse_loki_lines)"
+  if [[ $lines != 0 && $tid != "-" ]]; then
+    ok "Loki has order-service's 'order created' lines ($lines), with a trace id"
+    read -r spans in_trace <<<"$(raw "$jaeger" 16686 "/api/v3/traces/$tid" | parse_trace_services)"
+    if [[ " $in_trace " == *" api-gateway "* && " $in_trace " == *" order-service "* ]]; then
+      ok "that order's trace in Jaeger: $spans spans through $in_trace"
+    else bad "the trace of an 'order created' line ($tid): ${spans:-0} spans from '${in_trace:-nothing}', expected api-gateway and order-service"; fi
+  else bad "Loki: no 'order created' line with a trace id from order-service (lines: $lines)"; fi
+
+  for s in $SERVICES; do
+    read -r total as_json with_trace <<<"$(kubectl logs -n opspilot-apps "deploy/$s" --tail=2000 2>/dev/null | parse_log_lines)"
+    if [[ $as_json -gt 0 && $with_trace -gt 0 ]]; then ok "$s logs JSON ($as_json of $total lines), $with_trace with a trace_id"
+    else bad "$s console log: $as_json of $total lines JSON, $with_trace with a trace_id"; fi
+  done
+
+  oom_apps=$(kubectl get pods -n opspilot-apps -o json | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["items"]:
+    for c in p["status"].get("containerStatuses", []):
+        if ((c.get("lastState") or {}).get("terminated") or {}).get("reason") == "OOMKilled":
+            print(p["metadata"]["name"])
+')
+  if [[ -z $oom_apps ]]; then ok "no service was killed for memory with the agent on"
+  else bad "OOM-killed in opspilot-apps: $(tr '\n' ' ' <<<"$oom_apps")"; fi
+  echo "      memory of the services right now (pod, memory):"
+  kubectl top pods -n opspilot-apps --no-headers 2>/dev/null | awk '{printf "      %-48s %s\n", $1, $3}' || true
+else
+  echo "      (the shop is not installed, or runs without the agent: its traces and logs are not checked)"
+fi
 
 # 5. Grafana, through a short port-forward. The password comes from .env and goes to curl through a config "file"
 # made by printf (a bash builtin): never on a command line, so never in a process list or a log.

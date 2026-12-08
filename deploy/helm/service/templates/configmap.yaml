@@ -12,6 +12,20 @@ data:
   # variable: Spring maps it back (upper case, "_" for "." and "-" dropped)
   MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"
   {{- end }}
+  {{- if .Values.logging.json }}
+  # One JSON object per line, Elastic Common Schema: @timestamp, log.level, service.name, message, error.*, plus the
+  # logging context (MDC) — where the agent puts trace_id and span_id (step 6.2c)
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+  {{- end }}
+  {{- if .Values.tracing.enabled }}
+  # The OpenTelemetry Java agent (in the image since 6.2b) is loaded by naming it here; the JVM reads this variable
+  JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+  OTEL_SERVICE_NAME: {{ .Chart.Name | quote }}   # how the service is named in Jaeger and Loki
+  # The Collector's OTLP/HTTP address; traces go to <it>/v1/traces, logs to <it>/v1/logs
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ required "tracing.collector is required when tracing.enabled" .Values.tracing.collector | quote }}
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRICS_EXPORTER: none                    # metrics stay with Prometheus (/actuator/prometheus)
+  {{- end }}
   {{- range $name, $value := .Values.env }}
   {{ $name }}: {{ $value | quote }}
   {{- end }}
