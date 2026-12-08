@@ -1,0 +1,6 @@
+apiVersion: v2
+name: monitoring
+description: OpsPilot's Grafana dashboards and SLO alert rules, as code; picked up by kube-prometheus-stack
+type: application
+version: 0.1.0          # the chart's own version
+kubeVersion: ">=1.34.0-0"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Brings up the observability stack on the cluster made by kind-up.sh (step 6.1a, ADR 0015): Prometheus, Grafana,
 # Alertmanager, kube-state-metrics and the Prometheus Operator, all in opspilot-obs — and since 6.2a Jaeger (traces),
-# Loki (logs) and the OpenTelemetry Collector in front of both.
+# Loki (logs) and the OpenTelemetry Collector in front of both; since 6.5 our dashboards and SLO alert rules.
 #   deploy/k3s/obs-up.sh            then: deploy/k3s/obs-check.sh
 # Deliberately NOT part of kind-up.sh: the stack costs ~1 GB of memory, and on the 8 GB laptop the shop already uses
 # what there is (ADR 0009). In CI it runs next to the shop; locally, run it on its own cluster to look around.
@@ -46,5 +46,9 @@ helm upgrade --install --reset-values loki loki \
 helm upgrade --install --reset-values otel-collector opentelemetry-collector \
   --repo https://open-telemetry.github.io/opentelemetry-helm-charts --version 0.183.2 \
   --namespace opspilot-obs --values deploy/k3s/otel-collector-values.yaml --wait --timeout 5m
+
+# Our own dashboards and SLO alert rules (6.5): ConfigMaps Grafana's sidecar loads, and a PrometheusRule the operator
+# hands to Prometheus. Nothing to wait for: they are plain objects, picked up within about a minute.
+helm upgrade --install --reset-values monitoring deploy/helm/monitoring --namespace opspilot-obs
 
 kubectl get pods --namespace opspilot-obs

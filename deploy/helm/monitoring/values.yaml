@@ -1,0 +1,3 @@
+# Nothing to set on purpose (step 6.5). The dashboards are the JSON files in dashboards/, the alert rules are
+# rules/slo.rules.yaml: kept as plain files, so promtool can test the exact rules that run (tests/), and a dashboard
+# exported from Grafana's UI can replace its file as it is.

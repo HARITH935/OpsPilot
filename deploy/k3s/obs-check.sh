@@ -10,7 +10,9 @@
 # Loki leads to its trace, which runs through all four services (one order = one trace, step 6.3), that trace id finds
 # the order's logs in three services, and the services log JSON with trace_id (step 6.2c);
 # Grafana answers, can query Prometheus and Loki, and lets in
-# exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
+# exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one. Since 6.5: our SLO
+# alert rules are loaded and evaluate; the business metrics of step 6.4 exist; a burst of requests is rate-limited
+# and counted; Grafana has our six dashboards, and every panel's query returns data through Grafana.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
 # and no tool needed inside their images. Grafana needs a password sent along, which that proxy drops, so it gets a
 # short kubectl port-forward instead.
@@ -18,6 +20,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 NS=opspilot-obs
 failed=0
+forwards=""                                          # the port-forwards this script starts, stopped when it ends
+trap 'kill $forwards 2> /dev/null || true' EXIT
 ok()  { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; failed=1; }
 field() { python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1" 2>/dev/null || true; }
@@ -49,6 +53,18 @@ parse_rule_groups() {
 import json, sys
 print(len(json.load(sys.stdin)["data"]["groups"]))
 ' 2>/dev/null || true
+}
+# Prometheus' /api/v1/rules → "<rules> <health> ..." of the named group, or "0" if it isn't loaded
+parse_rule_group() {
+  python3 -c '
+import json, sys
+for g in json.load(sys.stdin)["data"]["groups"]:
+    if g["name"] == sys.argv[1]:
+        print(len(g["rules"]), *sorted({r.get("health", "?") for r in g["rules"]}))
+        break
+else:
+    print(0)
+' "$1" 2>/dev/null || echo 0
 }
 # Prometheus' /api/v1/query answer → the "job" label of each result, space-separated
 parse_query_jobs() {
@@ -214,6 +230,16 @@ prom=$(pod_of prometheus)
 [[ -n $prom ]] || { bad "no Prometheus pod"; exit 1; }
 groups=$(raw "$prom" 9090 /api/v1/rules | parse_rule_groups)
 if [[ ${groups:-0} -gt 0 ]]; then ok "Prometheus loaded $groups rule groups"; else bad "Prometheus has no rules"; fi
+# Our SLO alerts (step 6.5, chart deploy/helm/monitoring): loaded, and each rule evaluates without an error — "ok";
+# a typo in a query would be "err". Waits up to 1 min: a new rule is "unknown" until its first evaluation (15 s).
+# That they really fire on bad numbers, and only then, is proven by promtool in the k8s workflow.
+for _ in $(seq 1 12); do
+  read -r slo_rules slo_health <<<"$(raw "$prom" 9090 /api/v1/rules | parse_rule_group opspilot-slo)"
+  [[ $slo_rules == 3 && $slo_health == ok ]] && break
+  sleep 5
+done
+if [[ $slo_rules == 3 && $slo_health == ok ]]; then ok "Prometheus evaluates our 3 SLO alert rules (group opspilot-slo, health ok)"
+else bad "SLO rules (group opspilot-slo): ${slo_rules:-0} rules, health '${slo_health:-}', expected 3, ok"; fi
 
 # 3. Every target is scraped and up. Waits up to 3 min: a new target is "unknown" until its first scrape (every 15 s).
 # The job names are fixed by the chart: these are the ones a kind cluster must have (node-exporter, the scheduler,
@@ -291,6 +317,40 @@ else
   echo "      (PostgreSQL / Kafka are not installed: their targets are not checked)"
 fi
 
+# 3d. Business metrics (step 6.4) and rate limiting made visible (step 6.5), when the shop runs. After the shop's tests
+# and the load test, orders have been confirmed, and order, inventory and payment each report their outbox backlog.
+if [[ $shop == yes ]]; then
+  confirmed=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'sum(saga_orders_total{outcome="confirmed"})')" | parse_query_value)
+  if awk -v v="${confirmed:-0}" 'BEGIN { exit !(v > 0) }'; then ok "saga metrics: $confirmed orders confirmed so far (saga_orders_total)"
+  else bad "saga metrics: no confirmed order in saga_orders_total ('${confirmed:-no data}')"; fi
+  with=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'count by (job) (outbox_backlog_events)')" | parse_query_jobs)
+  nobacklog=""
+  for s in order-service inventory-service payment-service; do [[ " $with " == *" $s "* ]] || nobacklog+=" $s"; done
+  if [[ -z $nobacklog ]]; then ok "outbox backlog reported by order, inventory and payment (outbox_backlog_events)"
+  else bad "no outbox_backlog_events from:$nobacklog (have: '${with:-none}')"; fi
+  backlog=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'sum(outbox_backlog_events)')" | parse_query_value)
+  echo "      events waiting in the outboxes now, all services together: ${backlog:-?}"
+
+  # Phase 6 asks for "rate-limited requests visible in Grafana", so make some: 30 anonymous requests, 10 at a time,
+  # straight to the gateway. That is more than the anonymous budget (10 a second per IP, step 2.9a), so some must be
+  # refused with 429. Each is sent once: curl's --retry would retry a 429 and hide it.
+  kubectl port-forward -n opspilot-apps service/api-gateway 18080:8080 > /dev/null 2>&1 &
+  forwards+=" $!"
+  curl -s -o /dev/null -m 5 --retry 30 --retry-delay 1 --retry-connrefused http://localhost:18080/actuator/health || true
+  limited=$(seq 30 | xargs -P 10 -I{} curl -s -o /dev/null -m 5 -w '%{http_code}\n' http://localhost:18080/api/products \
+    | grep -c '^429$' || true)
+  if [[ ${limited:-0} -gt 0 ]]; then ok "the gateway refused $limited of 30 quick anonymous requests with 429"
+  else bad "30 quick anonymous requests: none refused with 429"; fi
+  # Prometheus scrapes every 15 s, and rate() needs two scrapes of the counter: wait for it (up to 1 min)
+  for _ in $(seq 1 12); do
+    rejected=$(raw "$prom" 9090 "/api/v1/query?query=$(q 'sum(rate(gateway_ratelimit_rejected_total[5m]))')" | parse_query_value)
+    [[ -n $rejected ]] && break
+    sleep 5
+  done
+  if [[ -n $rejected ]]; then ok "Prometheus counts the rate-limited requests (gateway_ratelimit_rejected_total)"
+  else bad "Prometheus has no rate of gateway_ratelimit_rejected_total"; fi
+fi
+
 # 4. Prometheus' alerts reach Alertmanager. The chart's Watchdog alert fires all the time on purpose, exactly to prove
 # this path works. Waits up to 2 min: the rule is checked every 15 s, then sent on.
 am=$(pod_of alertmanager)
@@ -306,8 +366,6 @@ if [[ " $alerts " == *" Watchdog "* ]]; then ok "Alertmanager receives Prometheu
 # a service will, and find both where the Collector forwards them: the trace in Jaeger, the log in Loki — with the
 # trace's id stored next to the line, which is what lets a log line link to its trace. The ids are random per run, so
 # a leftover from an earlier run can't make this pass.
-forwards=""
-trap 'kill $forwards 2> /dev/null || true' EXIT
 kubectl port-forward -n "$NS" service/otel-collector 14318:4318 > /dev/null 2>&1 &
 forwards+=" $!"
 trace_id=$(python3 -c 'import secrets; print(secrets.token_hex(16))')    # 16 bytes = 32 hex characters
@@ -452,6 +510,63 @@ if [[ $status == OK ]]; then ok "Grafana queries Prometheus through its data sou
 # Loki (6.2a): its uid is fixed in kube-prometheus-stack-values.yaml. (No Jaeger data source yet: see there.)
 status=$(curl_as "$password" "$G/api/datasources/uid/loki/health" | field status)
 if [[ $status == OK ]]; then ok "Grafana queries Loki through its data source"; else bad "Grafana's Loki data source: '${status:-not found}'"; fi
+
+# 5b. Our dashboards (step 6.5, chart deploy/helm/monitoring). Grafana's sidecar loads them from ConfigMaps: wait for
+# all six (up to 90 s). Then every panel's query is run THROUGH GRAFANA, as the dashboard would run it: a query that
+# errors fails, and so does one without data — a misspelt metric name looks exactly like "no data", so this is what
+# catches it. Only panels whose description says "May be empty" may have none (e.g. cache errors while Redis is fine).
+# The password goes to Python on stdin, never on a command line.
+DASHBOARDS="opspilot-overview opspilot-saga opspilot-kafka opspilot-jvm opspilot-gateway opspilot-cache"
+for _ in $(seq 1 18); do
+  loaded=$(curl_as "$password" "$G/api/search?tag=opspilot&type=dash-db" \
+    | python3 -c 'import json, sys; print(" ".join(sorted(d["uid"] for d in json.load(sys.stdin))))' 2>/dev/null || true)
+  missing=""
+  for d in $DASHBOARDS; do [[ " $loaded " == *" $d "* ]] || missing+=" $d"; done
+  [[ -z $missing ]] && break
+  sleep 5
+done
+if [[ -z $missing ]]; then ok "Grafana has our 6 dashboards"; else bad "dashboards missing in Grafana:$missing"; fi
+if [[ $shop == yes && -z $missing ]]; then
+  while IFS=$'\t' read -r verdict line; do
+    if [[ $verdict == ok ]]; then ok "$line"; else bad "$line"; fi
+  done < <(printf '%s' "$password" | python3 -c '
+import base64, json, sys, urllib.error, urllib.request
+grafana, uids = sys.argv[1], sys.argv[2].split()
+auth = "Basic " + base64.b64encode(("admin:" + sys.stdin.read()).encode()).decode()
+
+def call(path, body=None):
+    request = urllib.request.Request(grafana + path, data=json.dumps(body).encode() if body else None,
+                                     headers={"Authorization": auth, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as e:   # a bad query: Grafana answers 400 with the error inside
+        return json.load(e)
+
+for uid in uids:
+    dashboard = call("/api/dashboards/uid/" + uid)["dashboard"]
+    queries, with_data, allowed, problems = 0, 0, 0, []
+    for panel in dashboard.get("panels", []):
+        title = panel.get("title", "?")
+        for t in panel.get("targets", []):
+            queries += 1
+            result = call("/api/ds/query", {"from": "now-5m", "to": "now", "queries": [
+                {"refId": "A", "datasource": t["datasource"], "expr": t["expr"], "instant": True, "range": False}]})
+            a = result.get("results", {}).get("A", {})
+            error = a.get("error") or result.get("message")
+            if error:
+                problems.append(title + ": " + error[:120])
+            elif any(v for f in a.get("frames", []) for v in f.get("data", {}).get("values", [])):
+                with_data += 1   # NaN (e.g. a ratio with no traffic) still counts: the series exists
+            elif "May be empty" in panel.get("description", ""):
+                allowed += 1
+            else:
+                problems.append(title + ": no data")
+    summary = dashboard.get("title", uid) + f": {with_data} of {queries} queries with data"
+    summary += f" ({allowed} may be empty and are)" if allowed else ""
+    print("ok" if not problems else "FAIL", summary + ("" if not problems else " — " + "; ".join(problems)), sep="\t")
+' "$G" "$DASHBOARDS")
+fi
 
 # 6. What the stack costs — reported, not checked (metrics-server needs a minute before it has numbers)
 echo "memory of the stack right now, per container (pod, container, memory):"

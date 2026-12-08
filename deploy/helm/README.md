@@ -12,6 +12,7 @@ templates and applies them as one **release**, which can be upgraded, tested and
 | [`kafka`](kafka/) | Kafka 4.2.2 (one KRaft node) and the 8 topics, run by the Strimzi operator ([ADR 0011](../../docs/adr/0011-kafka-on-kubernetes.md)) | 4.3 |
 | [`service`](service/) | one Spring Boot service: Deployment, Service, ConfigMap, PodDisruptionBudget; a building block, not installed alone | 4.4 |
 | [`opspilot`](opspilot/) | the umbrella: the four services, each a copy of `service` ([ADR 0012](../../docs/adr/0012-one-generic-service-chart.md)) | 4.4 |
+| [`monitoring`](monitoring/) | our six Grafana dashboards and three SLO alert rules, as code; read by kube-prometheus-stack | 6.5 |
 
 ## postgres
 Needs the CloudNativePG operator and the logins' Secrets in the namespace: on the local cluster both come from
@@ -122,3 +123,22 @@ curl http://localhost/api/products                      # through the front door
 Passwords appear only as references to Secrets (`secretEnv`, `secretFiles`): `orders-db` / `inventory-db` /
 `payments-db`, `redis`, `gateway-demo-users`, and the gateway's key pair `gateway-jwt`, all from
 [`deploy/k3s/secrets-from-env.sh`](../k3s/secrets-from-env.sh).
+
+## monitoring (dashboards and SLO alerts)
+Installed by [`deploy/k3s/obs-up.sh`](../k3s/obs-up.sh) into `opspilot-obs`, after kube-prometheus-stack (it needs that
+chart's `PrometheusRule` type and Grafana). Nothing to configure: the dashboards and rules are plain files.
+
+```bash
+helm upgrade --install monitoring deploy/helm/monitoring -n opspilot-obs
+docker run --rm --entrypoint promtool -v "$PWD/deploy/helm/monitoring:/m:ro" quay.io/prometheus/prometheus:v3.15.1 \
+  test rules /m/tests/slo.rules.test.yaml               # the rules against made-up numbers (CI does this)
+```
+
+| File | What it is |
+|---|---|
+| [`dashboards/*.json`](monitoring/dashboards/) | six Grafana dashboards: Service Overview (with the three SLOs on top), Saga Health, Kafka, JVM, API Gateway (rate limiting, breakers, retries), Cache. Plain Grafana JSON: a dashboard changed in Grafana's UI can be exported and saved over its file |
+| [`templates/dashboards.yaml`](monitoring/templates/dashboards.yaml) | one ConfigMap per JSON file, labelled `grafana_dashboard: "1"`: Grafana's sidecar loads every such ConfigMap as a dashboard |
+| [`rules/slo.rules.yaml`](monitoring/rules/slo.rules.yaml) | the SLO alerts (Part B §B3): p95 latency > 300 ms, 5xx > 1% per service, fewer than 99% of orders decided within 30 s — each only after 5 min |
+| [`templates/slo-rules.yaml`](monitoring/templates/slo-rules.yaml) | wraps the rules file into a `PrometheusRule`, which the Prometheus Operator hands to Prometheus |
+| [`tests/slo.rules.test.yaml`](monitoring/tests/slo.rules.test.yaml) | promtool unit tests: each alert fires on bad made-up numbers after its 5 min, not before, never on good ones; `/actuator` requests and 4xx don't count |
+
