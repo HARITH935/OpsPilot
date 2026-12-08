@@ -6,7 +6,8 @@ CREATE TABLE outbox (
     event_type   VARCHAR(64)   NOT NULL,
     payload      JSONB         NOT NULL,
     created_at   TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    published_at TIMESTAMPTZ
+    published_at TIMESTAMPTZ,
+    traceparent  TEXT                                   -- added by each service's migration of step 6.3
 );
 CREATE INDEX idx_outbox_unpublished ON outbox (created_at) WHERE published_at IS NULL;
 CREATE TABLE processed_events (
