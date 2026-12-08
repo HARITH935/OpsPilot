@@ -5,7 +5,8 @@
 # killed for memory; Prometheus has its alert rules and scrapes its targets, and every one of
 # them is "up" (the Kubernetes API server, the kubelets, kube-state-metrics, CoreDNS, the stack itself and — when the
 # shop is installed — our four services, each with latency histograms, step 6.1b); Prometheus'
-# alerts reach Alertmanager (the always-firing Watchdog alert); Grafana answers, can query Prometheus, and lets in
+# alerts reach Alertmanager (the always-firing Watchdog alert); a test trace and a test log sent to the OpenTelemetry
+# Collector arrive in Jaeger and Loki (step 6.2a); Grafana answers, can query Prometheus and Loki, and lets in
 # exactly the password from .env (through the Secret grafana-admin) — and refuses a wrong one.
 # Prometheus and Alertmanager are asked through the Kubernetes API server's proxy (kubectl get --raw): no port to open
 # and no tool needed inside their images. Grafana needs a password sent along, which that proxy drops, so it gets a
@@ -68,6 +69,25 @@ r = json.load(sys.stdin)["data"]["result"]
 print(r[0]["value"][1] if r else "")
 ' 2>/dev/null || true
 }
+# Jaeger's /api/v3/traces/<id> → how many spans the trace has (0 if Jaeger doesn't know it). The answer is the trace
+# in OTLP's own JSON shape: {"result": {"resourceSpans": [{"scopeSpans": [{"spans": [...]}]}]}}
+parse_span_count() {
+  python3 -c '
+import json, sys
+result = json.load(sys.stdin).get("result") or {}
+print(sum(len(ss.get("spans", [])) for rs in result.get("resourceSpans", []) for ss in rs.get("scopeSpans", [])))
+' 2>/dev/null || echo 0
+}
+# Loki's /loki/api/v1/query_range → "<lines> <trace_id>": how many lines matched, and the trace_id stored with them
+parse_loki_lines() {
+  python3 -c '
+import json, sys
+streams = json.load(sys.stdin)["data"]["result"]
+lines = sum(len(s["values"]) for s in streams)
+trace = next((s["stream"].get("trace_id", "") for s in streams if s["stream"].get("trace_id")), "-")
+print(lines, trace)
+' 2>/dev/null || echo "0 -"
+}
 # Grafana's /api/datasources → the uid of its Prometheus data source
 parse_prometheus_uid() {
   python3 -c '
@@ -91,7 +111,7 @@ for p in json.load(sys.stdin)["items"]:
 ')
 not_ready=$(grep -v ' Ready$' <<<"$pods" || true)
 if [[ -z $not_ready ]]; then ok "all $(grep -c . <<<"$pods") pods in $NS Ready"; else bad "pods not Ready: $(tr '\n' ' ' <<<"$not_ready")"; fi
-for part in '^prometheus-' '^alertmanager-' 'grafana' 'kube-state-metrics' 'operator'; do
+for part in '^prometheus-' '^alertmanager-' 'grafana' 'kube-state-metrics' 'operator' '^jaeger-' '^loki-' '^otel-collector-'; do
   grep -qE "$part" <<<"$pods" || bad "no pod matching '$part' in $NS"
 done
 
@@ -213,6 +233,48 @@ for _ in $(seq 1 24); do
 done
 if [[ " $alerts " == *" Watchdog "* ]]; then ok "Alertmanager receives Prometheus' alerts (now: $alerts)"; else bad "no Watchdog alert in Alertmanager (has: '${alerts:-nothing}')"; fi
 
+# 4b. Traces and logs (step 6.2a): send one made-up trace and one log line to the Collector over OTLP/HTTP, exactly as
+# a service will, and find both where the Collector forwards them: the trace in Jaeger, the log in Loki — with the
+# trace's id stored next to the line, which is what lets a log line link to its trace. The ids are random per run, so
+# a leftover from an earlier run can't make this pass.
+forwards=""
+trap 'kill $forwards 2> /dev/null || true' EXIT
+kubectl port-forward -n "$NS" service/otel-collector 14318:4318 > /dev/null 2>&1 &
+forwards+=" $!"
+trace_id=$(python3 -c 'import secrets; print(secrets.token_hex(16))')    # 16 bytes = 32 hex characters
+span_id=$(python3 -c 'import secrets; print(secrets.token_hex(8))')
+now=$(python3 -c 'import time; print(time.time_ns())')
+resource='{"attributes": [{"key": "service.name", "value": {"stringValue": "obs-check"}}]}'
+span='{"traceId": "'$trace_id'", "spanId": "'$span_id'", "name": "obs-check", "kind": 2,
+       "startTimeUnixNano": "'$((now - 5000000))'", "endTimeUnixNano": "'$now'"}'
+log='{"timeUnixNano": "'$now'", "severityText": "INFO", "body": {"stringValue": "obs-check test log '$trace_id'"},
+      "traceId": "'$trace_id'", "spanId": "'$span_id'"}'
+post() {   # post <path> <json> → the HTTP status of sending it to the Collector (waits up to 30 s for the port-forward)
+  curl -s -m 5 --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null -w '%{http_code}' \
+    -H 'Content-Type: application/json' --data "$2" "http://localhost:14318$1" || true
+}
+code_t=$(post /v1/traces '{"resourceSpans": [{"resource": '"$resource"', "scopeSpans": [{"spans": ['"$span"']}]}]}')
+code_l=$(post /v1/logs '{"resourceLogs": [{"resource": '"$resource"', "scopeLogs": [{"logRecords": ['"$log"']}]}]}')
+if [[ $code_t == 200 && $code_l == 200 ]]; then ok "the Collector accepts a trace and a log over OTLP/HTTP"
+else bad "the Collector answered HTTP $code_t (trace) and $code_l (log), expected 200"; fi
+
+# The Collector batches for up to a few seconds before it forwards, so both are looked for for up to 60 s
+jaeger=$(pod_of jaeger)
+loki=$(pod_of loki)
+logql=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' '{service_name="obs-check"} |= "'"$trace_id"'"')
+spans=0; found="0 -"
+for _ in $(seq 1 12); do
+  [[ -n $jaeger && $spans == 0 ]] && spans=$(raw "$jaeger" 16686 "/api/v3/traces/$trace_id" | parse_span_count)
+  [[ -n $loki && $found == "0 -" ]] && found=$(raw "$loki" 3100 "/loki/api/v1/query_range?query=$logql&limit=10" | parse_loki_lines)
+  [[ $spans != 0 && $found != "0 -" ]] && break
+  sleep 5
+done
+if [[ $spans != 0 ]]; then ok "Jaeger has the test trace ($spans span)"; else bad "Jaeger never got trace $trace_id"; fi
+read -r lines stored <<<"$found"
+if [[ $lines != 0 ]]; then ok "Loki has the test log line"; else bad "Loki never got the test log (trace $trace_id)"; fi
+if [[ $stored == "$trace_id" ]]; then ok "Loki stored the trace id with the line (the log → trace link)"
+elif [[ $lines != 0 ]]; then bad "Loki's line has trace_id '$stored', expected $trace_id"; fi
+
 # 5. Grafana, through a short port-forward. The password comes from .env and goes to curl through a config "file"
 # made by printf (a bash builtin): never on a command line, so never in a process list or a log.
 password=$(grep '^GRAFANA_ADMIN_PASSWORD=' deploy/docker/.env 2>/dev/null | tail -n 1 | cut -d= -f2-) || true
@@ -225,8 +287,7 @@ curl_as() {   # curl_as <password> <curl args...>   — as Grafana's admin
 graf=$(pod_of grafana)
 [[ -n $graf ]] || { bad "no Grafana pod"; exit 1; }
 kubectl port-forward -n "$NS" "pod/$graf" 13000:3000 > /dev/null 2>&1 &
-forward=$!
-trap 'kill "$forward" 2> /dev/null || true' EXIT
+forwards+=" $!"
 G=http://localhost:13000
 
 database=$(curl -s -m 5 --retry 30 --retry-delay 1 --retry-connrefused "$G/api/health" | field database)
@@ -248,6 +309,9 @@ for _ in $(seq 1 12); do
   sleep 5
 done
 if [[ $status == OK ]]; then ok "Grafana queries Prometheus through its data source"; else bad "Grafana's Prometheus data source: '${status:-not found}'"; fi
+# Loki (6.2a): its uid is fixed in kube-prometheus-stack-values.yaml. (No Jaeger data source yet: see there.)
+status=$(curl_as "$password" "$G/api/datasources/uid/loki/health" | field status)
+if [[ $status == OK ]]; then ok "Grafana queries Loki through its data source"; else bad "Grafana's Loki data source: '${status:-not found}'"; fi
 
 # 6. What the stack costs — reported, not checked (metrics-server needs a minute before it has numbers)
 echo "memory of the stack right now, per container (pod, container, memory):"

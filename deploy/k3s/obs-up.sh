@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Brings up the observability stack on the cluster made by kind-up.sh (step 6.1a, ADR 0015): Prometheus, Grafana,
-# Alertmanager, kube-state-metrics and the Prometheus Operator, all in opspilot-obs.
+# Alertmanager, kube-state-metrics and the Prometheus Operator, all in opspilot-obs — and since 6.2a Jaeger (traces),
+# Loki (logs) and the OpenTelemetry Collector in front of both.
 #   deploy/k3s/obs-up.sh            then: deploy/k3s/obs-check.sh
 # Deliberately NOT part of kind-up.sh: the stack costs ~1 GB of memory, and on the 8 GB laptop the shop already uses
 # what there is (ADR 0009). In CI it runs next to the shop; locally, run it on its own cluster to look around.
@@ -32,5 +33,18 @@ wait_for() {
 }
 wait_for Prometheus   app.kubernetes.io/name=prometheus
 wait_for Alertmanager app.kubernetes.io/name=alertmanager
+
+# Traces and logs (6.2a): the two stores first, then the Collector that forwards to them. Each chart at a fixed
+# version that is at least two weeks old; the settings and the reasons are in the values files.
+helm upgrade --install --reset-values jaeger jaeger \
+  --repo https://jaegertracing.github.io/helm-charts --version 4.20.0 \
+  --namespace opspilot-obs --values deploy/k3s/jaeger-values.yaml --wait --timeout 5m
+# Loki's chart moved to the grafana-community repository (Grafana's own repo stopped publishing it)
+helm upgrade --install --reset-values loki loki \
+  --repo https://grafana-community.github.io/helm-charts --version 21.6.0 \
+  --namespace opspilot-obs --values deploy/k3s/loki-values.yaml --wait --timeout 5m
+helm upgrade --install --reset-values otel-collector opentelemetry-collector \
+  --repo https://open-telemetry.github.io/opentelemetry-helm-charts --version 0.183.2 \
+  --namespace opspilot-obs --values deploy/k3s/otel-collector-values.yaml --wait --timeout 5m
 
 kubectl get pods --namespace opspilot-obs

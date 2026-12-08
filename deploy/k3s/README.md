@@ -123,7 +123,7 @@ The images are the ones named in `deploy/helm/opspilot/values.yaml`, exactly wha
 services' code is tested by `e2e` (Compose), and reaches Kubernetes once CI has published its images and the tag is
 bumped.
 
-## The observability stack (steps 6.1a, 6.1b)
+## The observability stack (steps 6.1a–c, 6.2a)
 Prometheus, Alertmanager, Grafana, kube-state-metrics and the Prometheus Operator in `opspilot-obs`, from the upstream
 chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-values.yaml)
 ([ADR 0015](../../docs/adr/0015-observability-before-go-live.md)).
@@ -131,7 +131,8 @@ chart kube-prometheus-stack 92.16.1 with [our values](kube-prometheus-stack-valu
 ```bash
 deploy/k3s/obs-up.sh       # install / update (~2 min); creates the Secret grafana-admin from deploy/docker/.env
 deploy/k3s/obs-check.sh    # proves it works: pods Ready, rules loaded, every target up, alerts reach
-                           # Alertmanager, Grafana queries Prometheus and takes exactly the .env password
+                           # Alertmanager, a test trace / log reach Jaeger / Loki, Grafana queries
+                           # Prometheus + Loki and takes exactly the .env password
 ```
 
 **Run it in CI, not on the 8 GB laptop.** The stack itself is small (~850 Mi measured in CI), but it needs a cluster,
@@ -141,6 +142,17 @@ and the idle local cluster alone takes ~2.3 GB and two cores — enough to freez
 
 Grafana has no route from outside on purpose. To open it: `kubectl port-forward -n opspilot-obs svc/obs-grafana
 3000:80`, then <http://localhost:3000>, user `admin`, the password from `.env`.
+
+**Traces and logs (6.2a).** Three more upstream charts, each at a fixed version: Jaeger 4.20.0 (one all-in-one pod,
+traces in memory, at most 20 000), Loki 21.6.0 (one pod, logs on an emptyDir) and the OpenTelemetry Collector 0.183.2
+in front of both — the one OTLP address (`otel-collector.opspilot-obs:4317` gRPC / `:4318` HTTP) that services send
+to; it forwards traces to Jaeger and logs to Loki. Settings and reasons: [jaeger](jaeger-values.yaml),
+[loki](loki-values.yaml), [collector](otel-collector-values.yaml). Grafana gets Loki as a data source; Jaeger not
+yet, because Grafana's Jaeger plugin still calls the API that Jaeger 2.21+ removed (only `/api/v3` is left) — open
+upstream as [grafana-jaeger-datasource#87](https://github.com/grafana/grafana-jaeger-datasource/issues/87). Traces are
+seen in Jaeger's own UI: `kubectl port-forward -n opspilot-obs svc/jaeger 16686`, then <http://localhost:16686>.
+`obs-check.sh` sends one made-up trace and one log line (random ids per run) and finds both, including the trace id
+stored with the log line. Our services don't send anything yet: that is step 6.2b (the Java agent).
 
 **Our services (6.1b).** The service chart ships a ServiceMonitor (only if the cluster knows that kind), so
 Prometheus scrapes `/actuator/prometheus` of every pod of the four services; `MANAGEMENT_METRICS_DISTRIBUTION_

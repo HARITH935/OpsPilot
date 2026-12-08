@@ -1,0 +1,63 @@
+# Settings for the OpenTelemetry Collector (Helm chart 0.183.2, Collector 0.165.0), installed by deploy/k3s/obs-up.sh
+# into opspilot-obs (6.2a).
+#
+# The Collector is the one address our services send their telemetry to (OTLP: 4317 gRPC, 4318 HTTP). It forwards
+# traces to Jaeger and logs to Loki. Why not send to Jaeger and Loki directly: the services then know one address
+# instead of two, a backend can be swapped without touching them, and the Collector batches and protects itself
+# from overload in one place (memory_limiter). Metrics stay as they are: Prometheus pulls them from /actuator/prometheus.
+
+mode: deployment                    # one central Collector (not one per node: the services send to it by name)
+fullnameOverride: otel-collector    # Service name otel-collector instead of the chart's "<release>-opentelemetry-collector"
+image:
+  # The "k8s" build: the Collector with the components meant for Kubernetes. The chart requires choosing one.
+  repository: otel/opentelemetry-collector-k8s
+
+config:
+  # The chart's default config also listens for Jaeger, Zipkin and its own Prometheus metrics; we only take OTLP.
+  # The chart binds OTLP to the pod's IP only. kubectl port-forward (used by obs-check.sh) connects to localhost
+  # *inside* the pod, so it found nothing there (HTTP 000 in the first CI run). 0.0.0.0 = the pod's IP + its own
+  # localhost: nothing new is reachable from outside the pod.
+  receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: 0.0.0.0:4317}
+        http: {endpoint: 0.0.0.0:4318}
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  exporters:
+    otlp/jaeger:                    # traces to Jaeger over OTLP gRPC; plain text inside the cluster
+      endpoint: jaeger.opspilot-obs.svc.cluster.local:4317
+      tls:
+        insecure: true
+    otlphttp/loki:                  # logs to Loki's OTLP endpoint
+      endpoint: http://loki.opspilot-obs.svc.cluster.local:3100/otlp
+  service:
+    pipelines:                      # the chart adds its memory_limiter and batch processors to each
+      traces:
+        receivers: [otlp]
+        exporters: [otlp/jaeger]
+      logs:
+        receivers: [otlp]
+        exporters: [otlphttp/loki]
+      metrics: null
+
+# Ports the Service opens: only OTLP (4317, 4318) stays
+ports:
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 256Mi}           # the chart sets GOMEMLIMIT from it, and memory_limiter refuses data before it
+
+# Pod Security "restricted" in opspilot-obs (ADR 0015); the image already runs as user 10001
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+  readOnlyRootFilesystem: true

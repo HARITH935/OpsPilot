@@ -1,0 +1,56 @@
+# Settings for Loki (Helm chart 21.6.0 from grafana-community, Loki 3.7.10), installed by deploy/k3s/obs-up.sh into
+# opspilot-obs (6.2a).
+#
+# Loki stores logs. Unlike a full-text search engine it only indexes a few labels per log stream (service, namespace,
+# ...) and keeps the lines themselves compressed, which is what makes it small. Our services' logs reach it through
+# the OpenTelemetry Collector (otel-collector-values.yaml), which sends them to Loki's OTLP endpoint /otlp on 3100.
+#
+# The chart can run Loki as many separate parts for big installations; here it is one pod ("Monolithic", one binary),
+# with its data in an emptyDir: a restarted pod starts empty, fine for a cluster that only lives in a CI run (ADR 0016).
+
+deploymentMode: Monolithic
+
+loki:
+  auth_enabled: false               # one tenant; Loki is only reachable inside the cluster
+  commonConfig:
+    replication_factor: 1           # one copy of each log: there is one pod
+  storage:
+    type: filesystem                # the pod's own disk (the emptyDir), not an object store such as S3
+  # How logs are stored on disk. Required by the chart; v13 + tsdb is what current Loki versions expect.
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    # OTLP logs carry trace_id / span_id as "structured metadata" next to the line: kept, not indexed. That is how a
+    # log line links to its trace in Jaeger (6.2b) without making every trace id a label (which would bloat the index).
+    allow_structured_metadata: true
+    volume_enabled: true            # lets Grafana show how many logs each service writes
+  pattern_ingester:
+    enabled: false                  # detects recurring log patterns; not needed, saves memory
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: false                  # emptyDir instead of a PersistentVolume
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
+
+# The parts used only when Loki runs split up, or in bigger setups: all off
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}
+gateway: {enabled: false}           # an nginx in front of Loki; with one pod we talk to it directly
+chunksCache: {enabled: false}       # two memcached instances, ~1 GB each by default
+resultsCache: {enabled: false}
+lokiCanary: {enabled: false}        # writes test logs on every node; obs-check.sh sends its own test log instead
+test: {enabled: false}              # the chart's helm test needs the canary
+sidecar:
+  rules:
+    enabled: false                  # loads alert rules from ConfigMaps; our alerts live in Prometheus
