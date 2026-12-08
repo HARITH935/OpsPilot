@@ -8,10 +8,11 @@
 # Memory storage means a restarted pod starts empty. Good enough: the cluster only lives inside a CI run (ADR 0016).
 
 jaeger:
-  # Measured as small in CI; the limit is what the in-memory store may grow to (max_traces below keeps it bounded)
+  # 18 Mi with only obs-check's test trace (6.2a). Since 6.2c every request of the shop is traced (~14 000 in the load
+  # test, plus Kafka and scheduled jobs), so the limit leaves room for the in-memory store (bounded by max_traces below)
   resources:
-    requests: {cpu: 20m, memory: 64Mi}
-    limits: {memory: 384Mi}
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 768Mi}
   # opspilot-obs enforces Pod Security "restricted" (ADR 0015). The chart only sets runAsUser, so the rest is ours:
   # never root, no extra Linux capabilities, the default seccomp filter, and a read-only root filesystem (Jaeger
   # writes nothing to disk with memory storage).

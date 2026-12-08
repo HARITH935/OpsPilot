@@ -1,12 +1,13 @@
 {{- /* Network rules for the four services (step 4.6b, ADR 0014). deploy/k8s/network-policies.yaml closes the
        namespace (nothing in, nothing out but DNS); each policy here opens exactly what one service needs:
-         api-gateway        ← Traefik, helm test, Prometheus   → order / inventory / payment, Redis
-         order, payment     ← api-gateway, Prometheus          → PostgreSQL, Kafka
-         inventory-service  ← api-gateway, Prometheus          → PostgreSQL, Kafka, Redis
+         api-gateway        ← Traefik, helm test, Prometheus   → order / inventory / payment, Redis, Collector
+         order, payment     ← api-gateway, Prometheus          → PostgreSQL, Kafka, Collector
+         inventory-service  ← api-gateway, Prometheus          → PostgreSQL, Kafka, Redis, Collector
          helm test          → api-gateway
        A rule's "to" / "from" picks pods by their labels (and namespace); "ports" are the destination's ports.
        Prometheus (step 6.1b): only its own pods in opspilot-obs, not the whole namespace — proven by an intruder pod
-       there in deploy/k3s/network-policy-check.sh. */}}
+       there in deploy/k3s/network-policy-check.sh.
+       The Collector (step 6.2c): every service sends its traces and logs out to it, on 4318 (OTLP/HTTP) only. */}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
 {{- $gateway := index .Values "api-gateway" }}
@@ -58,6 +59,7 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $np.redis.port }}
+    {{- include "opspilot.collectorEgress" $np | nindent 4 }}
 {{- range $backends }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -105,6 +107,7 @@ spec:
         - protocol: TCP
           port: {{ $np.redis.port }}
     {{- end }}
+    {{- include "opspilot.collectorEgress" $np | nindent 4 }}
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -125,4 +128,21 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $gateway.port }}
+{{- end }}
+
+{{- /* Out to the OpenTelemetry Collector (step 6.2c), shared by all four policies above. Nothing if networkPolicy.collector
+       is not set. */}}
+{{- define "opspilot.collectorEgress" }}
+{{- with .collector }}
+- to:   # the OpenTelemetry Collector: traces and logs (step 6.2c)
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ .namespace }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .podLabels | nindent 10 }}
+  ports:
+    - protocol: TCP
+      port: {{ .port }}
+{{- end }}
 {{- end }}

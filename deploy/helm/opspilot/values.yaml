@@ -6,7 +6,14 @@ global:
   image:
     registry: ghcr.io/harith935
     # The images CI published from main (images.yml): the same tag for all four. Phase 5's CI bumps it.
-    tag: sha-a6013de   # main after PR #64: inventory, order and payment warm up before they report ready (4.8)
+    tag: sha-fa2f2e8   # main after PR #69: the OpenTelemetry agent in the images (6.2b) + the gateway retries requests that never arrived (4.9, PR #67)
+
+# Traces and logs (step 6.2c): every service runs the OpenTelemetry agent and sends to the Collector in opspilot-obs
+# (deploy/k3s/otel-collector-values.yaml). Written once here with a YAML anchor (&tracing), used by each service below
+# (*tracing) — the same trick as in docker-compose.yml. Helm ignores this top-level key itself.
+tracingDefaults: &tracing
+  enabled: true
+  collector: http://otel-collector.opspilot-obs.svc.cluster.local:4318   # OTLP/HTTP
 
 # order-service, inventory-service and payment-service autoscale (step 4.7, Part A §8); api-gateway stays at its
 # fixed replicas below. maxReplicas 3 everywhere: each Kafka topic has 3 partitions (step 2.1), so a 4th consumer
@@ -14,6 +21,7 @@ global:
 order-service:
   image:
     name: opspilot-order-service
+  tracing: *tracing
   port: 8081
   env:
     DB_URL: jdbc:postgresql://postgres-rw.opspilot-data.svc:5432/orders   # CloudNativePG's Service of the primary
@@ -27,6 +35,7 @@ order-service:
 inventory-service:
   image:
     name: opspilot-inventory-service
+  tracing: *tracing
   port: 8083
   env:
     DB_URL: jdbc:postgresql://postgres-rw.opspilot-data.svc:5432/inventory
@@ -42,6 +51,7 @@ inventory-service:
 payment-service:
   image:
     name: opspilot-payment-service
+  tracing: *tracing
   port: 8082
   env:
     DB_URL: jdbc:postgresql://postgres-rw.opspilot-data.svc:5432/payments
@@ -57,6 +67,7 @@ payment-service:
 api-gateway:
   image:
     name: opspilot-api-gateway
+  tracing: *tracing
   port: 8080
   env:
     ORDER_SERVICE_URL: http://order-service:8081        # the Services of the other three, in this namespace
@@ -87,7 +98,7 @@ api-gateway:
     requests:
       memory: 256Mi
     limits:
-      memory: 384Mi   # the lightest of the four (no database), as in Compose
+      memory: 512Mi   # the lightest of the four (no database): Compose's 384 Mi + room for the OpenTelemetry agent (6.2c)
 
 # The front door (Gateway API, served by Traefik in kube-system; templates/front-door.yaml, step 4.6a)
 frontDoor:
@@ -120,3 +131,7 @@ networkPolicy:
     namespace: opspilot-data
     podLabels: {strimzi.io/cluster: kafka, strimzi.io/name: kafka-kafka}
     port: 9092
+  collector:                  # the OpenTelemetry Collector (step 6.2c): traces and logs go out to it, over OTLP/HTTP only
+    namespace: opspilot-obs
+    podLabels: {app.kubernetes.io/name: opentelemetry-collector, app.kubernetes.io/instance: otel-collector}
+    port: 4318

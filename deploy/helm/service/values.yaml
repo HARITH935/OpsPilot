@@ -31,6 +31,17 @@ metrics:
   path: /actuator/prometheus
   latencyHistograms: true
 
+# Traces and logs (step 6.2c). tracing.enabled switches on the OpenTelemetry Java agent that is in every image (6.2b):
+# it records a span for each request, database query, Kafka message and Redis call, and sends spans and log lines to
+# the OpenTelemetry Collector at tracing.collector over OTLP/HTTP. Metrics are NOT sent: Prometheus pulls them (above).
+# logging.json: one JSON object per log line (Elastic Common Schema) instead of plain text, with trace_id / span_id
+# when the agent is on — so a log line can be matched to its trace, and tools can read the fields without guessing.
+tracing:
+  enabled: false
+  collector: ""       # e.g. http://otel-collector.opspilot-obs.svc.cluster.local:4318
+logging:
+  json: true
+
 # Plain settings → a ConfigMap, handed to the container as environment variables
 env: {}
 # Settings from Secrets → environment variables. NAME: {secret: <Secret name>, key: <key in it>}
@@ -48,4 +59,7 @@ resources:
     cpu: 100m         # the HPA (step 4.7) compares the CPU use with this
     memory: 320Mi     # what a service uses after start (240-330 MB measured in Compose)
   limits:
-    memory: 512Mi     # like Compose; the JVM takes up to half as heap (MaxRAMPercentage=50 in the Dockerfile)
+    # The JVM takes up to half as heap (MaxRAMPercentage=50 in the Dockerfile). 640 Mi, up from 512 (Compose's) for
+    # the OpenTelemetry agent (6.2c): its own classes and the instrumented copies of ours live outside the heap
+    # (typically 50-100 MB more). The request above stays: it is what the scheduler reserves.
+    memory: 640Mi

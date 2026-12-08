@@ -84,5 +84,13 @@ expect open   order-service     "kafka-kafka-bootstrap.$DATA" 9092
 expect closed payment-service   "redis.$APPS"                 6379   # payment doesn't use Redis
 expect closed payment-service   "order-service.$APPS"         8081   # the services talk via Kafka, not directly
 expect closed order-service     "inventory-service.$APPS"     8083
+# The OpenTelemetry Collector (step 6.2c): every service sends to it on 4318 (OTLP/HTTP), nothing else in opspilot-obs
+OBS=opspilot-obs.svc.cluster.local
+if kubectl get service otel-collector -n opspilot-obs > /dev/null 2>&1; then
+  expect open   order-service     "otel-collector.$OBS"         4318
+  expect open   api-gateway       "otel-collector.$OBS"         4318
+  expect closed payment-service   "otel-collector.$OBS"         4317   # its gRPC port: not needed, not open
+  expect closed inventory-service "obs-grafana.$OBS"            80     # the rest of opspilot-obs stays closed
+fi
 
 exit $failed
