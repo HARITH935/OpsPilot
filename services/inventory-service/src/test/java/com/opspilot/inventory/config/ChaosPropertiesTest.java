@@ -25,6 +25,14 @@ class ChaosPropertiesTest {
                         .isEqualTo(Duration.ofMillis(millis)));
     }
 
+    @Test
+    void theLeakyCacheIsOffUnlessSwitchedOn() {
+        contextRunner.withPropertyValues("chaos.consumer-delay=0ms")
+                .run(context -> assertThat(context.getBean(ChaosProperties.class).leakyCache()).isFalse());
+        contextRunner.withPropertyValues("chaos.consumer-delay=0ms", "chaos.leaky-cache=true")
+                .run(context -> assertThat(context.getBean(ChaosProperties.class).leakyCache()).isTrue());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"-1ms", "11s", "slow"})   // negative, longer than Kafka allows, not a time
     void invalidDelaysStopTheStartup(String delay) {

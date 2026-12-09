@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
+import java.util.Optional;
+
 @Service
 public class ProductService {
 
@@ -24,12 +26,14 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final TransactionOperations transactions;
     private final ProductCache productCache;
+    private final LocalProductCache localCache;   // stores nothing unless chaos flag CHAOS_LEAKY_CACHE is on (C02)
 
     public ProductService(ProductRepository productRepository, TransactionOperations transactions,
-                          ProductCache productCache) {
+                          ProductCache productCache, LocalProductCache localCache) {
         this.productRepository = productRepository;
         this.transactions = transactions;   // Spring Boot provides a TransactionTemplate: "run this block in a transaction"
         this.productCache = productCache;
+        this.localCache = localCache;
     }
 
     @Transactional(readOnly = true)
@@ -46,13 +50,19 @@ public class ProductService {
      * An unknown SKU is not cached: it answers 404 from Postgres every time.
      */
     public ProductResponse getProduct(String sku) {
-        return productCache.get(sku).orElseGet(() -> {
-            ProductResponse product = productRepository.findById(sku)
+        Optional<ProductResponse> local = localCache.get(sku);
+        if (local.isPresent()) {
+            return local.get();
+        }
+        ProductResponse product = productCache.get(sku).orElseGet(() -> {
+            ProductResponse fromDb = productRepository.findById(sku)
                     .map(ProductResponse::from)
                     .orElseThrow(() -> new ProductNotFoundException(sku));
-            productCache.put(product);
-            return product;
+            productCache.put(fromDb);
+            return fromDb;
         });
+        localCache.put(product);
+        return product;
     }
 
     /**
