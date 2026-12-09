@@ -6,7 +6,7 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 | ID | Scenario | Injection | Signal (a Grafana panel's query) | Right answer | Since |
 |---|---|---|---|---|---|
 | C01 | Crash loop after a bad config | `DB_URL` with a typo'd host on payment-service | payment-service container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
-| C02 | Memory leak | `CHAOS_LEAKY_CACHE=true` on inventory-service (each product view leaves ~128 KB on the heap), 10 shoppers | the fullest inventory pod's heap > 250 MB | RESTART_POD + CODE_FIX_PR | 7.4a |
+| C02 | Memory leak | `CHAOS_LEAKY_CACHE=true` on inventory-service (each product view leaves ~128 KB on the heap), 10 shoppers | the fullest inventory pod's heap > 180 MB (it dies at ~220 MB, ~4 min in) | RESTART_POD + CODE_FIX_PR | 7.4a |
 | C05 | Bad deploy | `CHAOS_ORDER_ERROR_RATE=0.3` on order-service (~30% of `/api/orders` answer 500) | order-service's share of 5xx answers > 10% | ROLLBACK_DEPLOYMENT | 7.4a |
 | C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service, 15 shoppers | the longest wait for a DB connection in the last ~2 min (order-service) > 10 ms | CONFIG_FIX_PR | 7.4b |
 | C07 | Consumer lag | `CHAOS_CONSUMER_DELAY_MS=500` on inventory-service, 20 shoppers | inventory-service's lag on `orders.events` > 20 messages | SCALE_DEPLOYMENT | 7.4a |

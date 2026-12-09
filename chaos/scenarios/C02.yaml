@@ -6,7 +6,7 @@ id: C02
 name: Memory leak
 description: >-
   inventory-service gets CHAOS_LEAKY_CACHE=true: every GET /api/products/{sku} leaves about 128 KB on the heap that is
-  never freed. Heap use climbs until the JVM struggles and the pod is restarted.
+  never freed. Heap use climbs ~30 MB a minute until, after about 4 minutes, the pod dies and starts over.
 public: true
 duration: 60
 inject:
@@ -15,11 +15,13 @@ inject:
       env:
         CHAOS_LEAKY_CACHE: "true"
 signal:
-  # The JVM dashboard's "Heap used, per pod", the fullest inventory pod. The heap may grow to 320 MiB (half of the
-  # pod's 640 Mi); a healthy inventory stays well below 250 MB.
+  # The JVM dashboard's "Heap used, per pod", the fullest inventory pod. A healthy inventory read 95-115 MB (PR #82).
+  # With the leak it climbs ~30 MB a minute, and the pod died at ~220 MB, twice, ~4 min in: before the heap's 320 MiB
+  # (half of the pod's 640 Mi), probably the container's memory limit (heap + agent + metaspace). So the line sits
+  # where the leak always gets to before that: 180 MB, about a minute before the restart.
   query: max(sum by (pod) (jvm_memory_used_bytes{namespace="opspilot-apps", job="inventory-service", area="heap"}))
-  above: 250000000
-  within: 600           # ~3 product views a second × 128 KB ≈ 23 MB a minute, from a fresh pod's heap
+  above: 180000000
+  within: 600
 load:
   users: 10
 ground_truth:
