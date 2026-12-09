@@ -170,6 +170,7 @@ curl -s localhost:8083/actuator/prometheus | grep ^cache_
 | `REDIS_PASSWORD` | empty | Redis password (`REDIS_PASSWORD` in `deploy/docker/.env`). Wrong or missing → no caching, Postgres answers |
 | `PRODUCT_CACHE_ENABLED` | `true` | `false`: never use Redis, read every product from Postgres |
 | `PRODUCT_CACHE_TTL` | `60s` | How long a copy is kept (1 s … 1 h); also the longest a copy can be out of date. A wrong value stops the start |
+| `CHAOS_CONSUMER_DELAY_MS` | `0` | **Chaos flag** (scenario C07, ADR 0018): each `orders.events` message waits this long before it is handled, so the consumer lag grows (0 … 10000; a WARN at start when on). Set only by `chaos/run.py` |
 
 ## Database
 Migrations in `src/main/resources/db/migration/`:

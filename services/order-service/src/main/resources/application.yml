@@ -34,3 +34,7 @@ order:
     enabled: ${WARM_UP_ENABLED:true}
     requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
     max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)
+
+# Fault flags for the chaos lab (ADR 0018), off by default. Only chaos/run.py sets them, as env vars on the Deployment.
+chaos:
+  order-error-rate: ${CHAOS_ORDER_ERROR_RATE:0.0}   # share of /api/orders requests answered 500 (C05: 0.3); 0 … 1
