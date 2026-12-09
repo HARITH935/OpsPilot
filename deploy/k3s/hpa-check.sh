@@ -30,19 +30,26 @@ log=$(mktemp)
     --headless -u 60 -r 10 -t 4m --host http://localhost --only-summary ) > "$log" 2>&1 &
 locust_pid=$!
 
-# 3. While it runs: every 15 s, how many replicas each HPA is at and why (its current vs. target CPU%). The
-#    highest replica count seen per service decides check 4 below.
-declare -A max_replicas
-for svc in "${SERVICES[@]}"; do max_replicas[$svc]=1; done
+# 3. While it runs: every 15 s, how many replicas each HPA is at and why: its pods' average CPU, in millicores and
+#    as a share of the request, against its target. The highest replica count seen per service decides check 4 below;
+#    the highest CPU share is printed with it, to show how close a service that didn't scale came.
+#    Read by JSONPath, not from `kubectl get hpa`'s columns: its TARGETS column is "cpu: 7%/70%", with a space, which
+#    shifted every column after it (the loop printed maxReplicas as the replica count, and "cpu:" as the reading).
+declare -A max_replicas max_cpu
+for svc in "${SERVICES[@]}"; do max_replicas[$svc]=1; max_cpu[$svc]=0; done
 while kill -0 "$locust_pid" 2>/dev/null; do
   sleep 15
   echo "--- $(date +%T) ---"
-  kubectl get hpa --namespace opspilot-apps --no-headers | while read -r name _ targets _ _ replicas _; do
-    echo "  $name: $replicas replicas, $targets"
-  done
   for svc in "${SERVICES[@]}"; do
-    replicas=$(kubectl get "hpa/$svc" --namespace opspilot-apps -o jsonpath='{.status.currentReplicas}')
-    (( replicas > max_replicas[$svc] )) && max_replicas[$svc]=$replicas
+    # "|" between the fields, so an empty one (no reading yet) stays in its place; "|| true": the output has no
+    # newline at its end, so read reports "end of input" although it filled the variables, and set -e would stop here
+    IFS='|' read -r replicas cpu share target < <(kubectl get "hpa/$svc" --namespace opspilot-apps -o jsonpath=\
+'{.status.currentReplicas}|{.status.currentMetrics[0].resource.current.averageValue}|'\
+'{.status.currentMetrics[0].resource.current.averageUtilization}|{.spec.metrics[0].resource.target.averageUtilization}') \
+      || true
+    echo "  $svc: ${replicas:-?} replicas, cpu ${cpu:-?} per pod = ${share:-?}% of its request (scales above ${target:-?}%)"
+    (( ${replicas:-0} > max_replicas[$svc] )) && max_replicas[$svc]=$replicas
+    (( ${share:-0} > max_cpu[$svc] )) && max_cpu[$svc]=$share
   done
 done
 echo "--- load finished, kubectl top pods ---"
@@ -57,7 +64,7 @@ echo "--- Locust log ---"; cat "$log"; rm -f "$log"
 #    requiring all three avoids a flaky check if, say, payment-service (little traffic by design) never crosses 70%.
 scaled_any=0
 for svc in "${SERVICES[@]}"; do
-  echo "  max replicas seen for $svc: ${max_replicas[$svc]}"
+  echo "  max replicas seen for $svc: ${max_replicas[$svc]} (highest cpu: ${max_cpu[$svc]}% of its request)"
   (( max_replicas[$svc] >= 2 )) && scaled_any=1
 done
 [ "$scaled_any" = 1 ] && ok "at least one HPA scaled above 1 replica" || bad "no HPA went above 1 replica under load"

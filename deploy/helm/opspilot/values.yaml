@@ -6,7 +6,7 @@ global:
   image:
     registry: ghcr.io/harith935
     # The images CI published from main (images.yml): the same tag for all four. Phase 5's CI bumps it.
-    tag: sha-97f766f   # main after PR #73: saga + outbox backlog metrics (6.4a); also the trace through the outbox (6.3a), the agent (6.2b), 4.9's retry
+    tag: sha-d65c0f2   # main after PR #81: the fault flags CHAOS_ORDER_ERROR_RATE, CHAOS_CONSUMER_DELAY_MS (7.3a) and CHAOS_LEAKY_CACHE (7.3b), all off by default
 
 # Traces and logs (step 6.2c): every service runs the OpenTelemetry agent and sends to the Collector in opspilot-obs
 # (deploy/k3s/otel-collector-values.yaml). Written once here with a YAML anchor (&tracing), used by each service below
@@ -29,6 +29,13 @@ order-service:
   secretEnv:
     DB_USERNAME: {secret: orders-db, key: username}
     DB_PASSWORD: {secret: orders-db, key: password}
+  resources:
+    requests:
+      # What the HPA measures against (it adds a pod above ~77% of this, with Kubernetes' 10% tolerance: ~92m).
+      # Measured (ADR 0019): 15-27m when quiet, 70-150m under the k8s check's 60 shoppers; the chaos lab's 5-20
+      # shoppers need much less. So 1 pod during a scenario, more under real load. (300m was too high: 60 shoppers
+      # didn't reliably reach it.)
+      cpu: 120m
   autoscaling:
     enabled: true
 
@@ -45,6 +52,9 @@ inventory-service:
     DB_USERNAME: {secret: inventory-db, key: username}
     DB_PASSWORD: {secret: inventory-db, key: password}
     REDIS_PASSWORD: {secret: redis, key: password}
+  resources:
+    requests:
+      cpu: 120m   # as order-service's
   autoscaling:
     enabled: true
 
@@ -61,6 +71,9 @@ payment-service:
   secretEnv:
     DB_USERNAME: {secret: payments-db, key: username}
     DB_PASSWORD: {secret: payments-db, key: password}
+  resources:
+    requests:
+      cpu: 120m   # as order-service's
   autoscaling:
     enabled: true
 

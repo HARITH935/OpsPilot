@@ -21,6 +21,8 @@ start Locust shoppers (load.users)  →  the signal must be quiet (≤ above), e
 
 While it waits, the runner logs the signal every 30 s; while the fault stays on, it notes the signal every 30 s
 (`signal_during` in the result). So the CI log shows how a signal behaved, not just whether it crossed its line.
+Just before the fault it also logs how many pods each touched Deployment has (`pods_before`): with the HPA at 3
+pods, a leak is spread over 3 heaps and a slow Kafka reader has 2 helpers (ADR 0019).
 
 A scenario passes only if all of that happened. The result (times, signal values, errors) is printed, and with
 `--results DIR` written as `DIR/Cxx.json`.
