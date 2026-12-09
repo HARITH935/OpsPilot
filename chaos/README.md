@@ -19,6 +19,9 @@ start Locust shoppers (load.users)  →  the signal must be quiet (≤ above), e
 → stop the shoppers, rest (--cooldown)
 ```
 
+While it waits, the runner logs the signal every 30 s; while the fault stays on, it notes the signal every 30 s
+(`signal_during` in the result). So the CI log shows how a signal behaved, not just whether it crossed its line.
+
 A scenario passes only if all of that happened. The result (times, signal values, errors) is printed, and with
 `--results DIR` written as `DIR/Cxx.json`.
 

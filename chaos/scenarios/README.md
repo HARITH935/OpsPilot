@@ -6,7 +6,7 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 | ID | Scenario | Injection | Signal (a Grafana panel's query) | Right answer | Since |
 |---|---|---|---|---|---|
 | C01 | Crash loop after a bad config | `DB_URL` with a typo'd host on payment-service | payment-service container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
-| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service, 15 shoppers | order-service threads waiting for a DB connection (max in 1 min) > 0 | CONFIG_FIX_PR | 7.4b |
+| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service, 15 shoppers | the longest wait for a DB connection in the last ~2 min (order-service) > 10 ms | CONFIG_FIX_PR | 7.4b |
 | C09 | Redis outage | StatefulSet `redis` scaled to 0 | failed Redis calls per second (gateway rate limiter + inventory cache) > 0 | SCALE_DEPLOYMENT / RESTART_POD | 7.4b |
 | C10 | Gateway key misconfiguration | `JWT_PUBLIC_KEY_FILE` → the private key file, on api-gateway | api-gateway container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
 | C11 | Pod kill | PodChaos `pod-kill`, one order-service pod | order-service unavailable replicas > 0 | NO_ACTION (self-healed) | 7.2 |
