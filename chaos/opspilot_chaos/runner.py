@@ -26,6 +26,7 @@ from opspilot_chaos.scenario import Action, Scenario
 from opspilot_chaos.traffic import Traffic
 
 POLL = 5  # seconds between two looks at the signal or the rollout
+SAMPLE = 30  # seconds between two logged signal values, while waiting and while the fault is on
 
 
 class Result(BaseModel):
@@ -38,6 +39,7 @@ class Result(BaseModel):
     signal_before: float | None = None
     signal_value: float | None = None
     seconds_to_signal: float | None = None
+    signal_during: list[float | None] = []  # every SAMPLE s while the fault stays on: does it hold, or was it a spike?
     reverted_at: str | None = None
     seconds_to_recover: float | None = None
     order_after: str | None = None
@@ -46,6 +48,10 @@ class Result(BaseModel):
 
 def _utc() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _shown(value: float | None) -> str:
+    return "no data" if value is None else f"{value:g}"
 
 
 class Runner:
@@ -90,7 +96,9 @@ class Runner:
 
     def _break_and_revert(self, scenario: Scenario, result: Result) -> None:
         signal = scenario.signal
-        result.signal_before = self._wait_for(lambda v: v is None or v <= signal.above, signal.query, self.quiet_wait)
+        result.signal_before = self._wait_for(
+            lambda v: v is None or v <= signal.above, signal.query, self.quiet_wait, "before the fault"
+        )
         if result.signal_before is not None and result.signal_before > signal.above:
             result.errors.append(f"signal already above {signal.above} before the fault: {result.signal_before}")
             return
@@ -100,12 +108,14 @@ class Runner:
                 undo.append(self._apply(scenario.id, number, action))
             result.injected_at = _utc()
             start = self.now()
-            value = self._wait_for(lambda v: v is not None and v > signal.above, signal.query, signal.within)
+            value = self._wait_for(
+                lambda v: v is not None and v > signal.above, signal.query, signal.within, "fault in"
+            )
             if value is not None and value > signal.above:
                 result.signal_value = value
                 result.seconds_to_signal = round(self.now() - start, 1)
                 self.log(f"      signal {value:g} > {signal.above:g} after {result.seconds_to_signal:g} s")
-                self.sleep(scenario.duration)
+                self._hold(scenario, result)
             else:
                 result.signal_value = value
                 result.errors.append(f"signal never above {signal.above} within {signal.within} s (last: {value})")
@@ -145,14 +155,32 @@ class Runner:
 
     # ── helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    def _wait_for(self, done: Callable[[float | None], bool], query: str, seconds: float) -> float | None:
-        """Asks Prometheus every POLL seconds until `done(value)` or the time is up; returns the last value."""
+    def _wait_for(self, done: Callable[[float | None], bool], query: str, seconds: float, what: str) -> float | None:
+        """Asks Prometheus every POLL seconds until `done(value)` or the time is up; returns the last value. Logs the
+        value every SAMPLE seconds, so a slow or missing signal can be read from the CI log (and a line calibrated)."""
         start = self.now()
+        next_log = SAMPLE
         while True:
             value = self.prometheus.value(query)
-            if done(value) or self.now() - start >= seconds:
+            waited = self.now() - start
+            if done(value) or waited >= seconds:
                 return value
+            if waited >= next_log:
+                self.log(f"      {what}: signal {_shown(value)} after {waited:g} s")
+                next_log += SAMPLE
             self.sleep(POLL)
+
+    def _hold(self, scenario: Scenario, result: Result) -> None:
+        """Leaves the fault on for `duration` seconds, noting the signal every SAMPLE seconds: a real fault keeps it
+        up, a one-off spike (e.g. a new pod's slow start) doesn't."""
+        held = 0.0
+        while held < scenario.duration:
+            step = min(SAMPLE, scenario.duration - held)
+            self.sleep(step)
+            held += step
+            value = self.prometheus.value(scenario.signal.query)
+            result.signal_during.append(value)
+            self.log(f"      signal {_shown(value)} after {held:g} s of the fault")
 
     def _apply(self, scenario_id: str, number: int, action: Action) -> Callable[[], None]:
         """Does one action and returns how to undo exactly it."""

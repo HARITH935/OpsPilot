@@ -1,0 +1,31 @@
+# C06 (Part B §B6): order-service's database connection pool is cut to 2 (Spring Boot's default for Hikari is 10).
+# Under load, requests, Kafka listeners and the outbox publisher queue for those 2 connections. The right answer is
+# to fix the setting (a config PR), not to roll back code. Checked by chaos/opspilot_chaos/scenario.py; run with
+# chaos/run.py (ADR 0018).
+id: C06
+name: Connection pool exhaustion
+description: >-
+  order-service gets SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2. Under more traffic than usual, threads wait for a free
+  database connection: orders get slower, and with enough load requests time out.
+public: false
+duration: 150           # longer than the 2-min window of the signal: the values logged meanwhile show whether
+                        # the waiting goes on (a real shortage) or was a new pod's one slow start
+inject:
+  - set_env:
+      deployment: order-service
+      env:
+        SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "2"   # Spring's relaxed binding: spring.datasource.hikari.maximum-pool-size
+signal:
+  # The longest any thread waited for a database connection, over the last ~2 min (Micrometer keeps a timer's max for
+  # that long), in seconds. Normally well under 1 ms. Not "threads waiting" (hikaricp_connections_pending): that is a
+  # snapshot every 15 s and missed every wait in the first run (PR #80: 0 for 300 s at 15 shoppers), as the waits
+  # last milliseconds.
+  query: max(hikaricp_connections_acquire_seconds_max{namespace="opspilot-apps", job="order-service"})
+  above: 0.01
+  within: 300
+load:
+  users: 15             # "under load": three times the usual shoppers, so the 2 connections are really contended
+ground_truth:
+  root_service: order-service
+  category: misconfigured_pool
+  remediation: [CONFIG_FIX_PR]

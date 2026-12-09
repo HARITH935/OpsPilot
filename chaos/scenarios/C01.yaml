@@ -1,0 +1,28 @@
+# C01 (Part B §B6): payment-service is released with a wrong database address. The new pods can't start (Flyway
+# needs the database first), so they crash again and again; the old pods keep serving, because Kubernetes only
+# replaces a pod once its successor is ready. The right answer is to roll back. Checked by
+# chaos/opspilot_chaos/scenario.py; run with chaos/run.py (ADR 0018).
+id: C01
+name: Crash loop after a bad config
+description: >-
+  payment-service gets a new revision whose DB_URL points at a host that doesn't exist (a typo). Its new pod crashes
+  at start and keeps restarting (CrashLoopBackOff); the rollout is stuck, while the old pod still takes payments.
+public: true
+duration: 60
+inject:
+  - set_env:
+      deployment: payment-service
+      env:
+        DB_URL: jdbc:postgresql://postgres-rw-typo.opspilot-data.svc:5432/payments   # the chart's ConfigMap: postgres-rw
+signal:
+  # The Service Overview dashboard's "Container restarts": the new payment-service pod restarts. Not "unavailable
+  # replicas": the old pod stays up until a new one is ready (the default rolling update), so that stays at 0.
+  query: sum(increase(kube_pod_container_status_restarts_total{namespace="opspilot-apps", container="payment-service"}[2m]))
+  above: 0
+  within: 240           # the first crash comes after the JVM has started and the connection failed (~20-60 s)
+load:
+  users: 5
+ground_truth:
+  root_service: payment-service
+  category: config_error
+  remediation: [ROLLBACK_DEPLOYMENT]

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from opspilot_chaos.runner import Runner
+from opspilot_chaos.runner import SAMPLE, Runner
 from opspilot_chaos.scenario import Scenario
 from tests.fakes import FakeClock, FakeCluster, FakePrometheus, FakeTraffic
 
@@ -108,8 +108,8 @@ def test_ctrl_c_while_broken_reverts_and_stops_the_traffic() -> None:
     clock, traffic = FakeClock(), FakeTraffic()
 
     def sleep(seconds: float) -> None:
-        if "PAYMENT_FAILURE_RATE" in cluster.env["payment-service"] and seconds == 60:
-            raise KeyboardInterrupt  # pressed during the 60 s the fault stays on
+        if "PAYMENT_FAILURE_RATE" in cluster.env["payment-service"] and seconds == SAMPLE:
+            raise KeyboardInterrupt  # pressed while the fault stays on (it is held in steps of SAMPLE seconds)
         clock.sleep(seconds)
 
     runner = Runner(
@@ -222,3 +222,39 @@ def test_recovery_waits_for_the_rollout() -> None:
 
     assert result.passed, result.errors
     assert result.seconds_to_recover == 15  # three rounds of 5 s
+
+
+def test_the_signal_is_noted_while_the_fault_stays_on() -> None:
+    cluster = FakeCluster()
+    runner, _, _ = make(cluster, failing_while_set(cluster))
+
+    result = runner.run(scenario(duration=75))
+
+    assert result.passed
+    assert result.signal_during == [3.0, 3.0, 3.0]  # after 30, 60 and 75 s of the fault
+
+
+def test_a_slow_signal_is_logged_every_30_seconds() -> None:
+    cluster = FakeCluster()
+    lines: list[str] = []
+    clock, traffic = FakeClock(), FakeTraffic()
+    runner = Runner(
+        cluster,
+        FakePrometheus(lambda: 0.0),  # never rises
+        traffic,
+        lambda: "CONFIRMED",
+        cooldown=0,
+        log=lines.append,
+        sleep=clock.sleep,
+        now=clock.now,
+    )
+
+    result = runner.run(scenario(signal={"query": "q", "above": 0, "within": 100}))
+
+    assert not result.passed
+    waiting = [line.strip() for line in lines if line.strip().startswith("fault in:")]
+    assert waiting == [
+        "fault in: signal 0 after 30 s",
+        "fault in: signal 0 after 60 s",
+        "fault in: signal 0 after 90 s",
+    ]
