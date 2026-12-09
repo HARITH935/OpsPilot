@@ -1,0 +1,27 @@
+# C07 (Part B §B6): inventory's consumer of orders.events slows down to 500 ms per message. Orders arrive faster than
+# they are read, so the consumer lag grows and orders wait for their stock (some until the 30 s saga timeout). More
+# consumers (scaling out, up to the 3 partitions) is the right answer. Injected with the fault flag
+# CHAOS_CONSUMER_DELAY_MS (step 7.3a). Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py.
+id: C07
+name: Consumer lag
+description: >-
+  inventory-service gets CHAOS_CONSUMER_DELAY_MS=500: each orders.events message waits half a second before it is
+  handled. One consumer then reads at most 2 messages a second, fewer than the shop sends under load.
+public: true
+duration: 60
+inject:
+  - set_env:
+      deployment: inventory-service
+      env:
+        CHAOS_CONSUMER_DELAY_MS: "500"
+signal:
+  # The Kafka dashboard's "Consumer lag, by group and topic": messages waiting for inventory on orders.events
+  query: sum(kafka_consumergroup_lag{consumergroup="inventory-service", topic="orders.events"})
+  above: 20
+  within: 300
+load:
+  users: 20             # ~3 orders.events messages a second (an order makes 2), more than one slowed consumer reads
+ground_truth:
+  root_service: inventory-service
+  category: slow_consumer
+  remediation: [SCALE_DEPLOYMENT]

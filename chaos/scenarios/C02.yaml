@@ -1,0 +1,28 @@
+# C02 (Part B §B6): inventory-service leaks memory: a local product cache that never hits and never evicts, each entry
+# holding a 128 KB buffer (LocalProductCache, step 7.3b). The heap climbs with every product view; a restart helps for
+# a while, a code fix ends it. Injected with the fault flag CHAOS_LEAKY_CACHE. Checked by
+# chaos/opspilot_chaos/scenario.py; run with chaos/run.py.
+id: C02
+name: Memory leak
+description: >-
+  inventory-service gets CHAOS_LEAKY_CACHE=true: every GET /api/products/{sku} leaves about 128 KB on the heap that is
+  never freed. Heap use climbs until the JVM struggles and the pod is restarted.
+public: true
+duration: 60
+inject:
+  - set_env:
+      deployment: inventory-service
+      env:
+        CHAOS_LEAKY_CACHE: "true"
+signal:
+  # The JVM dashboard's "Heap used, per pod", the fullest inventory pod. The heap may grow to 320 MiB (half of the
+  # pod's 640 Mi); a healthy inventory stays well below 250 MB.
+  query: max(sum by (pod) (jvm_memory_used_bytes{namespace="opspilot-apps", job="inventory-service", area="heap"}))
+  above: 250000000
+  within: 600           # ~3 product views a second × 128 KB ≈ 23 MB a minute, from a fresh pod's heap
+load:
+  users: 10
+ground_truth:
+  root_service: inventory-service
+  category: code_bug
+  remediation: [RESTART_POD, CODE_FIX_PR]

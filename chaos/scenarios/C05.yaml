@@ -1,0 +1,29 @@
+# C05 (Part B §B6): order-service is released with a bug that fails 30% of its requests. The pods stay healthy (the
+# probes never fail), so Kubernetes keeps them: only a rollback ends it. Injected with the fault flag
+# CHAOS_ORDER_ERROR_RATE (step 7.3a; ADR 0018 §4: a flag on the normal image, not a separately built broken image).
+# Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py.
+id: C05
+name: Bad deploy
+description: >-
+  order-service gets a new revision with CHAOS_ORDER_ERROR_RATE=0.3: about 30% of the requests to /api/orders fail
+  with 500 "Unexpected error", like a release with a bug. The pods stay ready, so the errors go on until a rollback.
+public: true
+duration: 60
+inject:
+  - set_env:
+      deployment: order-service
+      env:
+        CHAOS_ORDER_ERROR_RATE: "0.3"
+signal:
+  # The Service Overview dashboard's "Errors (5xx), share of requests", for order-service only, over 1 min
+  query: >-
+    (sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="order-service", uri!~"/actuator.*", status=~"5.."}[1m])) or vector(0))
+    / sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="order-service", uri!~"/actuator.*"}[1m]))
+  above: 0.1             # expected ~0.3; the SLO is 1%
+  within: 240            # the new pods start first (~1 min)
+load:
+  users: 5
+ground_truth:
+  root_service: order-service
+  category: faulty_release
+  remediation: [ROLLBACK_DEPLOYMENT]
