@@ -29,7 +29,8 @@ normal use has no headroom, in a chaos lab or in production.
    - under the HPA test: order-service 119m and 150m, inventory 68–97m, payment ~50m;
    - the same load gave up to 2× different numbers on two runs (runners differ).
    The chaos lab's 5–20 shoppers send a third or less of that load, an estimated ~60m at most. So the line sits
-   between the two: 1 pod for the scenarios, and the HPA test still crosses it by ~30%.
+   between the two: usually 1 pod for the scenarios (not always, see Consequences), and the HPA test still
+   crosses it by ~30%.
    - **300m was tried first**, from an estimate of "≳ 140m at 10–20 shoppers" (3 pods staying up during C02). That
      estimate counted 3 idling JVMs and C02's garbage collection. With 300m (line 210m) the HPA test passed once,
      only because a new pod's warm-up crossed the line, and failed once: nothing scaled.
@@ -46,6 +47,14 @@ normal use has no headroom, in a chaos lab or in production.
 - The HPA reacts 2 minutes later to a real surge. In exchange it no longer triples a service for every restart.
 - 120m rests on two runs whose numbers differed up to 2×. `hpa-check.sh` now prints each HPA's CPU every 15 s and the
   highest share it reached, and the chaos log the pod counts, so later runs show how much margin is left.
+- **Measured with 120m** (PR #82's last run):
+  - The HPA test: order-service 126–250m and inventory 120–475m per pod, both scaled to 2 after the 2-minute
+    window. The run before, the same load measured 97–119m: CI's machines differ that much.
+  - The chaos lab: C02 started on 1 inventory pod, but C05 and C11 on 2 order pods and C07 on 2 inventory pods.
+    Each scenario's revert starts a new pod, and the next scenario's shoppers arrive while it warms up: sometimes
+    that lasts past the window. All four passed anyway (C07: lag 26 after 40 s with 2 readers).
+  - So "1 pod" is the usual case, not a guarantee. A scenario that needs it (C02 grows one heap; C07 needs fewer
+    readers than partitions) must pass with 2 pods too, and the log's pod count explains its numbers.
 
 ## Alternatives considered
 - **Pin inventory to 1 pod during C02/C07** (an extra step setting the HPA's max to 1, undone afterwards). Small,

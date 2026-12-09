@@ -1,0 +1,40 @@
+# C08 (Part B §B6): inventory-service's pods run short of CPU. Nothing is wrong in the code; the service needs more
+# room, so the right answer is more pods. Its HPA (step 4.7) may start adding them during the run: that is the right
+# answer done automatically, and the stressed pod stays busy meanwhile. Checked by chaos/opspilot_chaos/scenario.py;
+# run with chaos/run.py (ADR 0018).
+id: C08
+name: CPU stress
+description: >-
+  Chaos Mesh starts a CPU-burning process inside each inventory-service pod. The pods are busy with it, so product
+  pages and stock reservations get slower.
+public: true
+duration: 60
+inject:
+  - chaos_mesh:
+      kind: StressChaos
+      spec:
+        mode: all       # every inventory-service pod running when the fault starts
+        selector:
+          namespaces: [opspilot-apps]
+          labelSelectors:
+            app.kubernetes.io/name: inventory-service
+            app.kubernetes.io/instance: opspilot
+        containerNames: [inventory-service]
+        stressors:
+          cpu:
+            workers: 1  # one busy thread at 100%: a whole core, ~10× what inventory needs. Not more: CI's 4 cores
+            load: 100   # carry all three kind nodes, and slowing everything would blur the root cause
+signal:
+  # CPU of the busiest inventory pod, in cores (the kubelet's cAdvisor). Chaos Mesh puts its stress process into the
+  # container's own cgroup, so it counts as the container's CPU, like a runaway thread of our own would.
+  query: >-
+    max(sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="opspilot-apps",
+    container="inventory-service"}[1m])))
+  above: 0.5
+  within: 180
+load:
+  users: 5
+ground_truth:
+  root_service: inventory-service
+  category: resource_saturation
+  remediation: [SCALE_DEPLOYMENT]
