@@ -1,0 +1,17 @@
+# Grafana's data sources for the local shop (step 6.6), set up at start ("provisioning"). The uids are the cluster's
+# (kube-prometheus-stack: "prometheus"; our Loki: "loki"), because the dashboards refer to them by uid.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy                 # Grafana's server asks Prometheus, not the browser
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s           # the scrape interval
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100

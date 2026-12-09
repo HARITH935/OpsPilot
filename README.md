@@ -155,6 +155,17 @@ Non-root, layered (a code change replaces ~100 kB), for amd64 and arm64. Details
   [ADR 0012](docs/adr/0012-one-generic-service-chart.md), [ADR 0013](docs/adr/0013-traefik-and-gateway-api.md),
   [ADR 0014](docs/adr/0014-network-policies.md).
 
+**Observability (Phase 6):** the shop with Prometheus, Grafana, Loki, Jaeger and the OpenTelemetry Collector, on
+your machine (about 1 GB more than the shop alone):
+```bash
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+  --profile apps --profile obs up -d --build --wait
+deploy/docker/obs-check.sh     # then Grafana http://localhost:3000 (admin + GRAFANA_ADMIN_PASSWORD) · Jaeger http://localhost:16686
+```
+The same dashboards and SLO alert rules as on the cluster ([deploy/helm/monitoring](deploy/helm/README.md)), read from
+the same files. Details: [deploy/docker](deploy/docker/README.md#observability-profile-obs-step-66),
+[ADR 0015](docs/adr/0015-observability-before-go-live.md).
+
 ## What Phase 2 can do
 | | Shown by | Result (real runs, 2026-11-04) |
 |---|---|---|
@@ -185,6 +196,18 @@ All in CI, on a three-node kind cluster built from nothing on every run (`k8s`, 
 | Killed pods come back | [`pod-kill-check.sh`](deploy/k3s/pod-kill-check.sh) | all 8 service pods killed at once: new ones Ready in 46–48 s, orders `CONFIRMED` again after 54 s; PostgreSQL + Kafka + Redis killed at once: back in 196 / 26 / 5 s, orders again after 199 s |
 | The checks can fail | throwaway PRs, closed unmerged | every payment failing (#46), no `/api` route (#49), no trusted-proxy list (#50), a service that never comes back (#56): each turned `k8s` red |
 
+## What Phase 6 can do
+Proven in CI on the three-node cluster (`k8s`) and, for the laptop version, in Docker Compose (`e2e`):
+| | Shown by | Result (real runs, 2026-12-08) |
+|---|---|---|
+| One order = one trace, across Kafka | [`obs-check.sh`](deploy/k3s/obs-check.sh), Jaeger | 79 spans through api-gateway, order, inventory and payment in one trace (the outbox carries the trace, step 6.3) |
+| Logs searchable by `trace_id` | Loki | that trace id found 6 log lines from order, inventory and payment |
+| Business metrics | Prometheus | `saga_orders_total` counted 955 confirmed orders; outbox backlog reported by all three services |
+| Dashboards as code, all live | Grafana, [6 dashboards](deploy/helm/monitoring/dashboards) | 48 of 48 panel queries returned data |
+| SLO alerts that fire when they should, and only then | promtool unit tests ([rules](deploy/helm/monitoring/rules/slo.rules.yaml)) | 4 of 4: p95 > 300 ms, errors > 1%, slow sagas fire after 5 min; health checks, 429s and a 0.5% slow tail don't |
+| Rate-limited requests visible in Grafana | a burst of 30 requests | 20 refused with 429, counted in `gateway_ratelimit_rejected_total` |
+| The same stack on the laptop | [`deploy/docker/obs-check.sh`](deploy/docker/obs-check.sh) in `e2e` | an order followed through metrics, trace and logs; Grafana's dashboards and Kafka numbers |
+
 ## Checks on every pull request (CI)
 GitHub Actions runs these on every PR to `main` and every push to `main`; a PR can only be merged when they pass:
 | Check | Runs | When |
@@ -193,8 +216,8 @@ GitHub Actions runs these on every PR to `main` and every push to `main`; a PR c
 | `python-loadgen` ([ci-python.yml](.github/workflows/ci-python.yml)) | `ruff check`, `ruff format --check`, `pytest` in `loadgen/` | `loadgen/` changed |
 | `python-e2e` ([ci-python.yml](.github/workflows/ci-python.yml)) | `ruff check`, `ruff format --check` in `e2e/` | `e2e/` changed |
 | `images` ([images.yml](.github/workflows/images.yml)) | the four images for amd64 + arm64, scanned by Trivy (HIGH / CRITICAL fail) | `services/` changed |
-| `e2e` ([e2e.yml](.github/workflows/e2e.yml)) | the whole shop in Docker Compose on the runner, then the 6 [end-to-end tests](e2e/README.md) | `services/`, `e2e/` or `deploy/docker/` changed |
-| `k8s` ([k8s.yml](.github/workflows/k8s.yml)) | a **three-node** kind cluster on the runner, the whole shop installed with [`kind-up.sh` + `shop-up.sh`](deploy/k3s/README.md), every chart's `helm test`, an order through the front door, the network rules, killed pods coming back, the HPAs under Locust load, pods only on the workers, Pod Security "restricted" clean | `deploy/helm/`, `deploy/k3s/`, `deploy/k8s/` or `loadgen/` changed |
+| `e2e` ([e2e.yml](.github/workflows/e2e.yml)) | the whole shop in Docker Compose on the runner, then the 6 [end-to-end tests](e2e/README.md), then the shop again with the observability stack ([`obs-check.sh`](deploy/docker/obs-check.sh)) | `services/`, `e2e/`, `deploy/docker/` or `deploy/helm/monitoring/` changed |
+| `k8s` ([k8s.yml](.github/workflows/k8s.yml)) | a **three-node** kind cluster on the runner, the whole shop installed with [`kind-up.sh` + `shop-up.sh`](deploy/k3s/README.md), every chart's `helm test`, an order through the front door, the network rules, killed pods coming back, the HPAs under Locust load, pods only on the workers, Pod Security "restricted" clean; the SLO alert rules' unit tests (promtool); the observability stack: metrics, one order's trace and logs, every dashboard panel with data | `deploy/helm/`, `deploy/k3s/`, `deploy/k8s/` or `loadgen/` changed |
 
 On `main`, the job `publish` builds and scans the same way and then pushes the images to GHCR (public):
 `ghcr.io/harith935/opspilot-<service>:sha-<short commit>` ([details](services/README.md#container-images)).

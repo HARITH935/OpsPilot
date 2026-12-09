@@ -1,0 +1,10 @@
+# Grafana loads every dashboard file in /etc/grafana/dashboards at start (step 6.6). docker-compose.obs.yml mounts
+# deploy/helm/monitoring/dashboards there: the same six files as in the cluster, not copies.
+apiVersion: 1
+providers:
+  - name: opspilot
+    type: file
+    folder: ""                    # the "General" folder, as in the cluster
+    allowUiUpdates: false         # the files are the truth; change a dashboard by changing its file
+    options:
+      path: /etc/grafana/dashboards

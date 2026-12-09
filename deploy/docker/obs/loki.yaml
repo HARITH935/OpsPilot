@@ -1,0 +1,35 @@
+# Loki 3.7 for the local shop (step 6.6), one process ("monolithic") with its data on a volume: the same choices as
+# in the cluster (deploy/k3s/loki-values.yaml), written as Loki's own config file.
+auth_enabled: false              # one tenant; Loki is only reachable on this machine
+
+server:
+  http_listen_port: 3100
+
+common:
+  path_prefix: /loki
+  instance_addr: 127.0.0.1       # one instance: it only has to find itself
+  replication_factor: 1          # one copy of each log line
+  ring:
+    kvstore: {store: inmemory}
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: "2026-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index: {prefix: index_, period: 24h}
+
+limits_config:
+  allow_structured_metadata: true   # trace_id / span_id stored next to each line: the log → trace link
+  volume_enabled: true
+
+pattern_ingester:
+  enabled: false                    # recurring-pattern detection: not needed, saves memory
+
+analytics:
+  reporting_enabled: false          # no usage reports to Grafana Labs

@@ -1,0 +1,168 @@
+# The observability stack for the local shop (step 6.6, ADR 0015): Prometheus, Grafana, Loki, Jaeger, the
+# OpenTelemetry Collector and a Kafka Exporter, at the versions the cluster runs, with the cluster's dashboards and
+# SLO rules (deploy/helm/monitoring) mounted as they are. Added on top of docker-compose.yml:
+#   docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.obs.yml \
+#     --profile apps --profile obs up -d --build --wait
+#   Grafana http://localhost:3000 (admin + GRAFANA_ADMIN_PASSWORD from .env) · Jaeger http://localhost:16686
+#   Prometheus http://localhost:9090 · stop: the same command with `down` (add -v to also drop the stored data)
+# Costs about 1 GB more than the shop alone. Kubernetes-only panels (CPU / memory per container, pods, restarts) stay
+# empty here: there is no kube-state-metrics or cAdvisor in Compose. The Kafka panels are filled by a Kafka Exporter.
+
+# Shared by the six tools: only with --profile obs, no Linux capabilities, no gaining rights, ports on 127.0.0.1 only
+x-obs: &obs
+  profiles: ["obs"]
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+# The four services with the OpenTelemetry agent switched on (it is in every image, off by default — step 6.2b) and
+# JSON logs: the same settings the Helm chart's ConfigMap sets in the cluster (step 6.2c). Merged into the services of
+# docker-compose.yml: these keys are added to theirs.
+x-traced: &traced
+  JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRICS_EXPORTER: none                  # metrics stay Prometheus' job (it scrapes /actuator/prometheus)
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs       # JSON logs with trace_id / span_id
+  MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"   # latency histograms (p95)
+
+services:
+  order-service:
+    environment:
+      <<: *traced
+      OTEL_SERVICE_NAME: order-service
+    deploy:
+      resources:
+        limits:
+          memory: 640M   # the agent costs ~150–250 MB (measured in the cluster, step 6.2c)
+  inventory-service:
+    environment:
+      <<: *traced
+      OTEL_SERVICE_NAME: inventory-service
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+  payment-service:
+    environment:
+      <<: *traced
+      OTEL_SERVICE_NAME: payment-service
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+  api-gateway:
+    environment:
+      <<: *traced
+      OTEL_SERVICE_NAME: api-gateway
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ── The tools ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  prometheus:
+    <<: *obs
+    image: quay.io/prometheus/prometheus:v3.15.1   # = kube-prometheus-stack 92.16.1 in the cluster
+    container_name: opspilot-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d          # as in the cluster
+    volumes:
+      - ./obs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../helm/monitoring/rules:/etc/prometheus/rules:ro   # the SLO rules, the same file as in the cluster
+      - promdata:/prometheus                      # kept across restarts (Phase 8 wants hours of data)
+    ports:
+      - "127.0.0.1:9090:9090"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  grafana:
+    <<: *obs
+    image: grafana/grafana:13.3.0                 # = the cluster's Grafana (kube-prometheus-stack 92.16.1)
+    container_name: opspilot-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/docker/.env}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"     # no usage reports, no update checks: nothing leaves this machine
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./obs/grafana:/etc/grafana/provisioning:ro                  # data sources + where the dashboards are
+      - ../helm/monitoring/dashboards:/etc/grafana/dashboards:ro     # the cluster's six dashboards, as they are
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus, loki]
+    deploy:
+      resources:
+        limits:
+          memory: 512M   # Grafana's documented minimum (at 256 MB it was killed on start in the cluster, PR #60)
+
+  loki:
+    <<: *obs
+    image: grafana/loki:3.7.10                    # = Loki chart 21.6.0 in the cluster
+    container_name: opspilot-loki
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./obs/loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    ports:
+      - "127.0.0.1:3100:3100"                     # for obs-check.sh and LogQL from the shell
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  jaeger:
+    <<: *obs
+    image: jaegertracing/jaeger:2.23.0            # = Jaeger chart 4.20.0 in the cluster
+    container_name: opspilot-jaeger
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes:
+      - ./obs/jaeger.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "127.0.0.1:16686:16686"                   # the UI and its API
+    deploy:
+      resources:
+        limits:
+          memory: 768M   # traces live in memory (at most 20 000), as in the cluster
+
+  otel-collector:
+    <<: *obs
+    image: otel/opentelemetry-collector-k8s:0.165.0   # = the cluster's Collector (chart 0.183.2)
+    container_name: opspilot-otel-collector
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./obs/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on: [jaeger, loki]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # Consumer lag, messages per topic, dead letters: the Kafka dashboard's numbers. In the cluster Strimzi runs this same
+  # exporter (step 6.1c); here it is its own container. Pinned by digest as well as tag: a one-person project, not a
+  # vendor image, so the exact bytes are fixed (as with promtool in the k8s workflow).
+  kafka-exporter:
+    <<: *obs
+    image: danielqsj/kafka-exporter:v1.11.0@sha256:54d4296c5b8ce01232f6762e06cbc3eec25887c0b5c5940ccb9e891ac7fc51d8
+    container_name: opspilot-kafka-exporter
+    command:
+      - --kafka.server=kafka:19092                # the DOCKER listener: the address other containers use
+      - --kafka.version=4.2.0                     # the protocol to speak; its default (2.0.0) is older than Kafka 4 accepts
+    depends_on:
+      kafka:
+        condition: service_healthy                # it gives up at start if Kafka doesn't answer yet
+    deploy:
+      resources:
+        limits:
+          memory: 128M                            # as in the cluster
+
+volumes:
+  promdata:
+  lokidata:

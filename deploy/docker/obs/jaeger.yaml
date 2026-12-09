@@ -1,0 +1,28 @@
+# Jaeger v2 for the local shop (step 6.6): the same configuration as in the cluster (deploy/k3s/jaeger-values.yaml,
+# "userconfig"). Jaeger v2 is built on the OpenTelemetry Collector, so its config has the Collector's shape.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http: {endpoint: 0.0.0.0:13133}
+  jaeger_query:                     # the search UI and its JSON API on 16686
+    storage: {traces: memstore}
+  jaeger_storage:
+    backends:
+      memstore:
+        memory: {max_traces: 20000}  # in memory: gone when the container stops
+receivers:
+  otlp:
+    protocols:
+      grpc: {endpoint: 0.0.0.0:4317}
+      http: {endpoint: 0.0.0.0:4318}
+processors:
+  batch: {}
+exporters:
+  jaeger_storage_exporter: {trace_storage: memstore}

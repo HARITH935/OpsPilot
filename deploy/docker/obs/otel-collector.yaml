@@ -1,0 +1,32 @@
+# The OpenTelemetry Collector for the local shop (step 6.6): the same pipeline as in the cluster
+# (deploy/k3s/otel-collector-values.yaml). The services send OTLP here; traces go on to Jaeger, logs to Loki.
+receivers:
+  otlp:                                       # OTLP = OpenTelemetry's own protocol; 4317 is gRPC, 4318 HTTP
+    protocols:
+      grpc: {endpoint: 0.0.0.0:4317}
+      http: {endpoint: 0.0.0.0:4318}
+
+processors:
+  batch: {}                                   # sends in groups instead of one by one
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317                     # Jaeger takes OTLP itself
+    tls: {insecure: true}                     # plain gRPC inside Compose's network
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp           # Loki's OTLP endpoint; service.name becomes the label service_name
+
+extensions:
+  health_check: {endpoint: 0.0.0.0:13133}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/jaeger]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/loki]
