@@ -37,6 +37,7 @@ class Result(BaseModel):
     started_at: str
     injected_at: str | None = None
     signal_before: float | None = None
+    pods_before: dict[str, int] = {}  # replicas of the touched Deployments when the fault starts (HPA)
     signal_value: float | None = None
     seconds_to_signal: float | None = None
     signal_during: list[float | None] = []  # every SAMPLE s while the fault stays on: does it hold, or was it a spike?
@@ -44,6 +45,22 @@ class Result(BaseModel):
     seconds_to_recover: float | None = None
     order_after: str | None = None
     errors: list[str] = []
+
+
+def _deployments(scenario: Scenario) -> list[str]:
+    """The Deployments a scenario changes: set_env and scale targets, and Chaos Mesh's app.kubernetes.io/name."""
+    names: list[str] = []
+    for action in scenario.inject:
+        if action.set_env is not None:
+            names.append(action.set_env.deployment)
+        elif action.scale is not None and action.scale.kind == "Deployment":
+            names.append(action.scale.name)
+        elif action.chaos_mesh is not None:
+            selector = action.chaos_mesh.spec.get("selector") or {}
+            name = (selector.get("labelSelectors") or {}).get("app.kubernetes.io/name")
+            if isinstance(name, str):
+                names.append(name)
+    return list(dict.fromkeys(names))  # each once, in order
 
 
 def _utc() -> str:
@@ -102,6 +119,9 @@ class Runner:
         if result.signal_before is not None and result.signal_before > signal.above:
             result.errors.append(f"signal already above {signal.above} before the fault: {result.signal_before}")
             return
+        result.pods_before = self._pods(scenario)
+        if result.pods_before:
+            self.log("      pods before the fault: " + ", ".join(f"{n} {r}" for n, r in result.pods_before.items()))
         undo: list[Callable[[], None]] = []
         try:
             for number, action in enumerate(scenario.inject, start=1):
@@ -169,6 +189,18 @@ class Runner:
                 self.log(f"      {what}: signal {_shown(value)} after {waited:g} s")
                 next_log += SAMPLE
             self.sleep(POLL)
+
+    def _pods(self, scenario: Scenario) -> dict[str, int]:
+        """How many pods each Deployment the scenario touches has right now. Several pods can hide a fault (a leak
+        split over 3 heaps, 3 Kafka readers instead of 1), so the log says how many there were. Only for the log: a
+        failed read is skipped, never fatal."""
+        pods: dict[str, int] = {}
+        for name in _deployments(scenario):
+            try:
+                pods[name] = self.cluster.replicas("Deployment", name)
+            except Exception:  # noqa: BLE001, S112 (a diagnostic only: the run goes on without it)
+                continue
+        return pods
 
     def _hold(self, scenario: Scenario, result: Result) -> None:
         """Leaves the fault on for `duration` seconds, noting the signal every SAMPLE seconds: a real fault keeps it

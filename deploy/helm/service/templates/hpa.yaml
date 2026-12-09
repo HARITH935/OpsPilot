@@ -23,4 +23,10 @@ spec:
         target:
           type: Utilization
           averageUtilization: {{ .Values.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleUp:
+      # Add pods only when every recommendation of the last N seconds asked for more. A new pod's JVM burns CPU for a
+      # while as it warms up; without this window, inventory went to maxReplicas right after a rollout (ADR 0019).
+      # Real load lasts longer than that, so it still scales. (Scaling down keeps Kubernetes' default 5 min.)
+      stabilizationWindowSeconds: {{ .Values.autoscaling.scaleUpStabilizationSeconds }}
 {{- end }}

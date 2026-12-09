@@ -19,6 +19,7 @@ autoscaling:
   minReplicas: 1
   maxReplicas: 3
   targetCPUUtilizationPercentage: 70
+  scaleUpStabilizationSeconds: 120   # ignore CPU spikes shorter than this (a new pod's warm-up); 0 = react at once
 
 # Prometheus (step 6.1b). serviceMonitor: a ServiceMonitor asks Prometheus to scrape this service's metrics. It is only
 # created when the cluster knows that type, i.e. the monitoring stack (deploy/k3s/obs-up.sh) was installed first;

@@ -29,6 +29,12 @@ order-service:
   secretEnv:
     DB_USERNAME: {secret: orders-db, key: username}
     DB_PASSWORD: {secret: orders-db, key: password}
+  resources:
+    requests:
+      # What the HPA measures against (its line: 70% of this). 100m (the chart's default) is far below what a JVM
+      # service uses under steady traffic (inventory: ~140m at 10-20 shoppers in the chaos lab), so the quiet shop
+      # already ran 3 pods and a scale-out had no room left (ADR 0019). 300m: 1 pod when quiet, more under real load.
+      cpu: 300m
   autoscaling:
     enabled: true
 
@@ -45,6 +51,9 @@ inventory-service:
     DB_USERNAME: {secret: inventory-db, key: username}
     DB_PASSWORD: {secret: inventory-db, key: password}
     REDIS_PASSWORD: {secret: redis, key: password}
+  resources:
+    requests:
+      cpu: 300m   # as order-service's
   autoscaling:
     enabled: true
 
@@ -61,6 +70,9 @@ payment-service:
   secretEnv:
     DB_USERNAME: {secret: payments-db, key: username}
     DB_PASSWORD: {secret: payments-db, key: password}
+  resources:
+    requests:
+      cpu: 300m   # as order-service's
   autoscaling:
     enabled: true
 

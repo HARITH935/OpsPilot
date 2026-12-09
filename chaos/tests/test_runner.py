@@ -258,3 +258,60 @@ def test_a_slow_signal_is_logged_every_30_seconds() -> None:
         "fault in: signal 0 after 60 s",
         "fault in: signal 0 after 90 s",
     ]
+
+
+def test_the_pods_of_the_touched_deployments_are_noted_before_the_fault() -> None:
+    cluster = FakeCluster()
+    cluster.replica_counts[("Deployment", "payment-service")] = 3  # e.g. the HPA already scaled out
+    lines: list[str] = []
+    clock, traffic = FakeClock(), FakeTraffic()
+    runner = Runner(
+        cluster,
+        FakePrometheus(failing_while_set(cluster)),
+        traffic,
+        lambda: "CONFIRMED",
+        cooldown=0,
+        log=lines.append,
+        sleep=clock.sleep,
+        now=clock.now,
+    )
+
+    result = runner.run(scenario())
+
+    assert result.passed, result.errors
+    assert result.pods_before == {"payment-service": 3}
+    assert "      pods before the fault: payment-service 3" in lines
+
+
+def test_pods_that_cannot_be_read_are_left_out_without_failing() -> None:
+    cluster = FakeCluster()  # knows no Deployment replicas: replicas() raises
+    runner, _, _ = make(cluster, failing_while_set(cluster))
+
+    result = runner.run(scenario())
+
+    assert result.passed, result.errors
+    assert result.pods_before == {}
+
+
+def test_a_chaos_mesh_step_counts_the_pods_it_selects() -> None:
+    cluster = FakeCluster()
+    cluster.replica_counts[("Deployment", "order-service")] = 1
+    pod_kill = {
+        "chaos_mesh": {
+            "kind": "PodChaos",
+            "spec": {
+                "action": "pod-kill",
+                "mode": "one",
+                "selector": {
+                    "namespaces": ["opspilot-apps"],
+                    "labelSelectors": {"app.kubernetes.io/name": "order-service"},
+                },
+            },
+        }
+    }
+    runner, _, _ = make(cluster, lambda: 1.0 if cluster.chaos else 0.0)
+
+    result = runner.run(scenario(inject=[pod_kill]))
+
+    assert result.passed, result.errors
+    assert result.pods_before == {"order-service": 1}

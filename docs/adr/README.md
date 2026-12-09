@@ -23,3 +23,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0016](0016-publish-without-a-cloud-vm.md) | No card: Phase 5 publishes from CI and GitHub Pages instead of a cloud VM | 2026-12-07 |
 | [0017](0017-retry-requests-that-never-arrived.md) | The gateway retries a request that never reached the service, POST included | 2026-12-08 |
 | [0018](0018-phase7-foundations.md) | Phase 7 foundations: Chaos Mesh in CI, scenarios as data, a fault is a new revision | 2026-12-09 |
+| [0019](0019-a-calmer-hpa.md) | A calmer, realistic HPA: CPU requests that match use (300m), a 2-min scale-up window | 2026-12-09 |
