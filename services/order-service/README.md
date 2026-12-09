@@ -125,6 +125,8 @@ common-messaging (also in inventory and payment).
 | `SAGA_TIMEOUT` | `30s` | A `PENDING` order older than this is cancelled (`TIMEOUT`); at least `1s` |
 | `SAGA_TIMEOUT_CHECK_INTERVAL` | `5s` | How often the timeout job looks; an order can wait up to this much longer |
 | `CHAOS_ORDER_ERROR_RATE` | `0.0` | **Chaos flag** (scenario C05, ADR 0018): that share of `/api/orders` requests fails with 500, like a bad release (0 … 1; a WARN at start when on). Never `/actuator`, so the probes stay green. Set only by `chaos/run.py` |
+| `CHAOS_MISSING_INDEX` | `false` | **Chaos flag** (scenario C03, ADR 0020): at startup the repeatable migration `R__chaos_missing_index.sql` drops `idx_orders_status_created_at`; back to `false` (a rollback) it creates it again (a WARN at start when on). Set only by `chaos/run.py` |
+| `ORDER_HISTORY_SEED` | `0` | Old, finished orders added at startup by `R__order_history_seed.sql` (0 … 1000000; customer `history-seed`, no items), so the chaos lab's table is as big as a real shop's (ADR 0020). A new number replaces the old seed; 0 removes it. Only the chaos cluster sets it |
 
 ## Database
 Migrations in `src/main/resources/db/migration/`:
@@ -132,6 +134,13 @@ Migrations in `src/main/resources/db/migration/`:
 - `V2__add_request_fingerprint.sql`: `orders.request_fingerprint` + CHECK (key and fingerprint always together)
 
 Never edit a merged migration — add the next `V<n>__...sql`.
+
+Two repeatable migrations (`R__`, ADR 0020) run again whenever their text changes, and their text includes a setting,
+so they run again whenever that setting changes:
+- `R__chaos_missing_index.sql`: drops or re-creates `idx_orders_status_created_at` (`CHAOS_MISSING_INDEX`, C03)
+- `R__order_history_seed.sql`: adds `ORDER_HISTORY_SEED` old orders, or removes them, then `ANALYZE orders` so the planner knows the new size at once (not a minute later, when autovacuum looks)
+
+Editing one of these files makes Flyway run it once more on every database, so keep them safe to repeat.
 
 ## Packages
 `controller` → `service` → `repository` → database. `dto` = API shapes, `model` = JPA entities,

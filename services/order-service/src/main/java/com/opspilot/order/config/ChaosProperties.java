@@ -14,6 +14,9 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 public record ChaosProperties(
         // Share of /api/orders requests answered with 500 (scenario C05 uses 0.3). 0 = off.
-        @DecimalMin("0.0") @DecimalMax("1.0") double orderErrorRate
+        @DecimalMin("0.0") @DecimalMax("1.0") double orderErrorRate,
+        // Scenario C03: the repeatable migration R__chaos_missing_index drops idx_orders_status_created_at (ADR 0020).
+        // Flyway reads the same setting (spring.flyway.placeholders); this copy is here to be checked and logged.
+        boolean missingIndex
 ) {
 }

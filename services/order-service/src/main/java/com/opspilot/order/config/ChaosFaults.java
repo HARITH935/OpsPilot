@@ -18,6 +18,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * - the metrics keep the route (uri="/api/orders/{id}"), so dashboards show where the errors are;
  * - /actuator is never touched, so the probes stay green and Kubernetes keeps the faulty pods running, which is what
  *   makes this a rollback case and not a crash loop.
+ *
+ * CHAOS_MISSING_INDEX (scenario C03, "a migration drops an index"): the work is done by Flyway at startup
+ * (R__chaos_missing_index.sql, ADR 0020); here it is only announced, so the log says why the database got slow.
  */
 @Configuration
 @EnableConfigurationProperties(ChaosProperties.class)   // also in @WebMvcTest slices, which skip the properties scan
@@ -29,6 +32,9 @@ class ChaosFaults implements WebMvcConfigurer {
 
     ChaosFaults(ChaosProperties chaos) {
         this.chaos = chaos;
+        if (chaos.missingIndex()) {
+            log.warn("CHAOS: the index idx_orders_status_created_at is dropped (CHAOS_MISSING_INDEX=true)");
+        }
     }
 
     @Override

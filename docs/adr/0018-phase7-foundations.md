@@ -18,7 +18,7 @@ Facts that shape it:
 | Chaos Mesh object | C04 network latency, C08 CPU stress, C11 pod kill | `NetworkChaos`, `StressChaos`, `PodChaos` |
 | A changed setting | C01 bad `DB_URL`, C06 pool of 2, C10 wrong JWT key, C12 failing payments | an env var on the Deployment |
 | A fault in our code, behind a flag | C02 memory leak, C05 30% errors, C07 slow consumer | an env var switches it on |
-| Scale / data | C09 Redis to 0, C03 missing index | scale the StatefulSet; C03 decided in its step |
+| Scale / data | C09 Redis to 0, C03 missing index | scale the StatefulSet; C03: a repeatable migration behind a flag ([ADR 0020](0020-faults-in-the-schema.md)) |
 
 - **Running all 12 one after another takes about an hour** (inject, let it show, revert, recover, cool down), plus
   ~10 minutes to build the cluster. The `k8s` check already takes ~25 minutes per PR.
@@ -59,7 +59,7 @@ Facts that shape it:
   one aimed at `opspilot-data` does nothing.
 - 7.2 `chaos/run.py` + the scenario schema + unit tests; C11 and C12 as the first scenarios, run in CI.
 - 7.3 The three code flags (C02, C05, C07), with tests; new images.
-- 7.4a The new images + C02, C05, C07 · 7.4b C01, C06, C09, C10 · 7.4c C03 (its mechanism chosen then).
+- 7.4a The new images + C02, C05, C07 · 7.4b C01, C06, C09, C10 · 7.4c C03 (its mechanism chosen then: ADR 0020, with 7.4d).
 - 7.5 C04 (`NetworkChaos`) and C08 (`StressChaos`).
 - 7.6 A runbook per scenario in `docs/runbooks/`; Grafana annotations when chaos starts and ends; all 12 green on
   `main`; wrap-up.
