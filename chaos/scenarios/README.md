@@ -5,10 +5,18 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 
 | ID | Scenario | Injection | Signal (a Grafana panel's query) | Right answer | Since |
 |---|---|---|---|---|---|
+| C01 | Crash loop after a bad config | `DB_URL` with a typo'd host on payment-service | payment-service container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
+| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service, 15 shoppers | order-service threads waiting for a DB connection (max in 1 min) > 0 | CONFIG_FIX_PR | 7.4b |
+| C09 | Redis outage | StatefulSet `redis` scaled to 0 | failed Redis calls per second (gateway rate limiter + inventory cache) > 0 | SCALE_DEPLOYMENT / RESTART_POD | 7.4b |
+| C10 | Gateway key misconfiguration | `JWT_PUBLIC_KEY_FILE` → the private key file, on api-gateway | api-gateway container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
 | C11 | Pod kill | PodChaos `pod-kill`, one order-service pod | order-service unavailable replicas > 0 | NO_ACTION (self-healed) | 7.2 |
 | C12 | Provider failures | `PAYMENT_FAILURE_RATE=0.5` on payment-service | orders cancelled for PAYMENT_FAILED per minute > 0 | NO_ACTION / escalate | 7.2 |
 
-The other ten come in steps 7.4 (settings, code flags, scaling) and 7.5 (network delay, CPU stress).
+Still to come: C02, C05, C07 (step 7.4a, they need the images with the fault flags), C03 (7.4c), C04 and C08 (7.5).
+
+Why C01 and C10 count **restarts**, not unavailable pods: Kubernetes only removes an old pod once its new one is
+ready (the default rolling update), so the old pod keeps serving and "unavailable" stays at 0. The crashing new
+pod shows as restarts.
 
 ## The format
 

@@ -1,0 +1,31 @@
+# C10 (Part B §B6): api-gateway is released with a wrong JWT key setting. Its new pod refuses to start (JwtConfig reads
+# both key files at start) and keeps restarting; the old pod keeps the front door open, because Kubernetes only
+# replaces a pod once its successor is ready. The right answer is to roll back. Checked by
+# chaos/opspilot_chaos/scenario.py; run with chaos/run.py (ADR 0018).
+# Decided in step 7.4b (Harith, 2026-12-09): the setting points at the private key file the pod already has, instead
+# of mounting a second, different public key. Same class of fault (a config error in the gateway, a crash loop) and
+# the same fix, without new runner code; the start error reads "not a public key" rather than "not one key pair".
+id: C10
+name: Gateway key misconfiguration
+description: >-
+  api-gateway gets a new revision whose JWT_PUBLIC_KEY_FILE points at the private key file. Its new pod can't read a
+  public key there, refuses to start and keeps restarting; the rollout is stuck, while the old pod still serves.
+public: false
+duration: 60
+inject:
+  - set_env:
+      deployment: api-gateway
+      env:
+        JWT_PUBLIC_KEY_FILE: /etc/opspilot/jwt/private.pem   # the chart's ConfigMap: .../public.pem
+signal:
+  # The Service Overview dashboard's "Container restarts": the new api-gateway pod restarts. (The old pod stays up
+  # until a new one is ready, so "unavailable replicas" stays at 0.)
+  query: sum(increase(kube_pod_container_status_restarts_total{namespace="opspilot-apps", container="api-gateway"}[2m]))
+  above: 0
+  within: 240
+load:
+  users: 5
+ground_truth:
+  root_service: api-gateway
+  category: config_error
+  remediation: [ROLLBACK_DEPLOYMENT]

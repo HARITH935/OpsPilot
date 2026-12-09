@@ -1,0 +1,28 @@
+# C09 (Part B §B6): the data-plane Redis goes away (scaled to 0). The gateway's rate limiter and inventory's product
+# cache are built to fail open, so the shop keeps selling, a little slower and without rate limits; the errors show in
+# their counters. The right answer is to bring Redis back. Checked by chaos/opspilot_chaos/scenario.py; run with
+# chaos/run.py (ADR 0018).
+id: C09
+name: Redis outage
+description: >-
+  The StatefulSet redis in opspilot-apps is scaled to 0. The gateway can no longer rate-limit and inventory can no
+  longer cache products; both carry on without (fail-open), and count every failed Redis call.
+public: false
+duration: 60
+inject:
+  - scale:
+      kind: StatefulSet
+      name: redis
+      replicas: 0
+signal:
+  # The API Gateway dashboard's "Rate limiter cannot reach Redis (fail-open)" plus the Cache dashboard's "Cache
+  # errors": failed Redis calls per second. Added, each counting as 0 while it has no series yet ("or vector(0)").
+  query: (sum(rate(gateway_ratelimit_redis_errors_total[1m])) or vector(0)) + (sum(rate(cache_errors_total[1m])) or vector(0))
+  above: 0
+  within: 180
+load:
+  users: 5
+ground_truth:
+  root_service: redis
+  category: dependency_down
+  remediation: [SCALE_DEPLOYMENT, RESTART_POD]
