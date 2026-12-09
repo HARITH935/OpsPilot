@@ -1,0 +1,118 @@
+"""Phase 7's failure lab from the command line (ADR 0018). From the chaos/ folder:
+
+  uv run python run.py --list                                    # the scenarios and their right answers
+  uv run python run.py --dry-run --scenario C12                  # checks it and prints what it would do; no cluster
+  uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --shop http://localhost
+  uv run python run.py --all ...                                 # every scenario, in id order
+
+A real run needs the cluster in kubectl's current context with Chaos Mesh (deploy/k3s/chaos-up.sh), Prometheus at
+--prometheus, the front door at --shop, and DEMO_USERS_PASSWORD in the environment for Locust's logged-in shoppers.
+In CI that is the chaos workflow. Exit code 0 only if every scenario passed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import signal
+import sys
+from pathlib import Path
+from types import FrameType
+
+from opspilot_chaos import safety, scenario
+from opspilot_chaos.runner import Result, Runner
+
+HERE = Path(__file__).resolve().parent
+
+
+def _interrupt(signum: int, frame: FrameType | None) -> None:
+    """SIGTERM (a cancelled CI job, `kill`) would end Python without running any `finally`, so the fault would stay
+    in. Raised as Ctrl+C instead, the runner reverts first."""
+    raise KeyboardInterrupt
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Inject a chaos scenario, check that it shows, always revert it.")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--list", action="store_true", help="list the scenarios")
+    which.add_argument("--scenario", nargs="+", metavar="CXX", help="scenarios to run, e.g. C11 C12")
+    which.add_argument("--all", action="store_true", help="every scenario, in id order")
+    parser.add_argument("--dry-run", action="store_true", help="check and print the plan; touch nothing")
+    parser.add_argument("--prometheus", help="Prometheus URL, e.g. http://localhost:9090")
+    parser.add_argument("--shop", help="the front door, e.g. http://localhost")
+    parser.add_argument("--cooldown", type=float, default=60, help="seconds of rest after each scenario (default 60)")
+    parser.add_argument("--results", type=Path, help="a folder for one JSON result per scenario")
+    args = parser.parse_args(argv)
+
+    scenarios = scenario.load_all()
+    if args.list:
+        for s in scenarios.values():
+            truth = s.ground_truth
+            print(
+                f"{s.id}  {'public ' if s.public else 'private'}  {s.name:<34} root: {truth.root_service} "
+                f"({truth.category}) → {' + '.join(truth.remediation)}"
+            )
+        return 0
+
+    ids = list(scenarios) if args.all else [i.upper() for i in args.scenario]
+    unknown = [i for i in ids if i not in scenarios]
+    if unknown:
+        parser.error(f"unknown scenario(s): {', '.join(unknown)} (known: {', '.join(scenarios)})")
+    chosen = [scenarios[i] for i in ids]
+
+    if args.dry_run:
+        failed = False
+        for s in chosen:
+            try:
+                safety.check(s)
+            except safety.NotAllowed as e:
+                print(f"FAIL  {s.id}: refused: {e}")
+                failed = True
+                continue
+            print(f"ok    {s.id} {s.name} (load: {s.load.users} shoppers)")
+            for number, action in enumerate(s.inject, start=1):
+                print(f"        {number}. {action.describe()}")
+            print(
+                f"        then: signal `{s.signal.query}` > {s.signal.above:g} within {s.signal.within} s, "
+                f"keep {s.duration} s, revert, wait for the shop"
+            )
+        return 1 if failed else 0
+
+    if not args.prometheus or not args.shop:
+        parser.error("a real run needs --prometheus and --shop")
+    signal.signal(signal.SIGTERM, _interrupt)
+    # Imported only for a real run: --list and --dry-run work without a cluster
+    from opspilot_chaos.cluster import KubeCluster
+    from opspilot_chaos.prom import HttpPrometheus
+    from opspilot_chaos.shop import order_once
+    from opspilot_chaos.traffic import LocustTraffic
+
+    runner = Runner(
+        KubeCluster(),
+        HttpPrometheus(args.prometheus),
+        LocustTraffic(HERE.parent / "loadgen", args.shop),
+        lambda: order_once(args.shop),
+        cooldown=args.cooldown,
+        log=lambda line: print(line, flush=True),
+    )
+    results: list[Result] = []
+    for s in chosen:
+        result = runner.run(s)
+        results.append(result)
+        if args.results:
+            args.results.mkdir(parents=True, exist_ok=True)
+            (args.results / f"{s.id}.json").write_text(result.model_dump_json(indent=2))
+        if result.passed:
+            print(
+                f"ok    {s.id}: signal {result.signal_value:g} after {result.seconds_to_signal:g} s, reverted, "
+                f"recovered in {result.seconds_to_recover:g} s (order {result.order_after})",
+                flush=True,
+            )
+        else:
+            print(f"FAIL  {s.id}: {'; '.join(result.errors)}", flush=True)
+    passed = sum(r.passed for r in results)
+    print(f"chaos: {passed} of {len(results)} scenario(s) passed")
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

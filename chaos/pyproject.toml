@@ -1,0 +1,27 @@
+[project]
+name = "opspilot-chaos"
+version = "0.1.0"
+description = "Phase 7's failure lab (ADR 0018): inject a scenario, check that it shows, always revert it"
+requires-python = ">=3.11"
+dependencies = [
+    "kubernetes>=37.0.3,<38",   # the official Kubernetes client: patch Deployments, scale, create Chaos Mesh objects
+    "pydantic>=2.14,<3",        # the scenario files are checked against a model
+    "pyyaml>=6.0,<7",           # the scenario files are YAML (already a dependency of the kubernetes client)
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2,<10", "ruff>=0.17,<0.18"]
+
+[tool.uv]
+package = false   # a runner and its scenarios, not a library to install
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]   # pycodestyle, pyflakes, import order, modern syntax, likely bugs
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]   # so the tests can import opspilot_chaos from this folder

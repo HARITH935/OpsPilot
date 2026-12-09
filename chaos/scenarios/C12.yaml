@@ -1,0 +1,26 @@
+# C12 (Part B §B6): the payment provider fails half of all payments. Our code works as designed (the orders are
+# cancelled, their stock released); the provider is the problem, so the right answer is to watch and escalate, not
+# to roll back. Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py (ADR 0018).
+id: C12
+name: Payment provider failures
+description: >-
+  The simulated payment provider rejects half of all payments (PAYMENT_FAILURE_RATE=0.5 set on payment-service, which
+  rolls out a new revision). Orders whose payment failed are cancelled and their stock is released.
+public: true
+duration: 60
+inject:
+  - set_env:
+      deployment: payment-service
+      env:
+        PAYMENT_FAILURE_RATE: "0.5"   # the chart's ConfigMap says 0.0; an env var on the Deployment wins
+signal:
+  # The Saga Health dashboard's "Cancelled per minute, by reason": the PAYMENT_FAILED line rises
+  query: sum(rate(saga_orders_total{outcome="cancelled", reason="PAYMENT_FAILED"}[1m])) * 60
+  above: 0
+  within: 240           # the new payment pod has to start first (~1 min), then orders have to fail
+load:
+  users: 5
+ground_truth:
+  root_service: payment-service
+  category: external_dependency
+  remediation: [NO_ACTION]

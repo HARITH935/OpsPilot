@@ -1,0 +1,105 @@
+"""Every scenario file is valid and inside the fence; the model refuses the mistakes it is there to catch."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from opspilot_chaos import safety, scenario
+from opspilot_chaos.prom import parse
+
+GOOD = """
+id: C99
+name: Test
+description: a test scenario
+public: false
+duration: 10
+inject:
+  - set_env: {deployment: order-service, env: {X: "1"}}
+signal: {query: up, above: 0}
+ground_truth: {root_service: order-service, category: code_bug, remediation: [ROLLBACK_DEPLOYMENT]}
+"""
+
+
+def write(tmp_path: Path, name: str, text: str) -> Path:
+    path = tmp_path / name
+    path.write_text(text)
+    return path
+
+
+def test_every_scenario_file_loads_and_is_inside_the_fence() -> None:
+    scenarios = scenario.load_all()
+    assert {"C11", "C12"} <= set(scenarios)
+    for s in scenarios.values():
+        safety.check(s)
+
+
+def test_a_good_file_loads(tmp_path: Path) -> None:
+    s = scenario.load(write(tmp_path, "C99.yaml", GOOD))
+    assert s.id == "C99" and s.load.users == 5 and s.revert == "auto" and s.signal.within == 180
+
+
+def test_the_file_name_must_be_the_id(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="must be named C99.yaml"):
+        scenario.load(write(tmp_path, "C98.yaml", GOOD))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (("duration: 10", "duraton: 10"), "duraton"),  # a typo is an error, not silently ignored
+        (("category: code_bug", "category: gremlins"), "category"),
+        (("[ROLLBACK_DEPLOYMENT]", "[REBOOT_EVERYTHING]"), "remediation"),
+        (("id: C99", "id: X1"), "id"),
+        # two valid actions in one list item: only the "exactly one" rule can catch it
+        (("  - set_env:", "  - scale: {kind: StatefulSet, name: redis, replicas: 0}\n    set_env:"), "exactly one"),
+    ],
+)
+def test_mistakes_are_refused(tmp_path: Path, change: tuple[str, str], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        scenario.load(write(tmp_path, "C99.yaml", GOOD.replace(*change)))
+
+
+def chaos(spec: dict[str, object]) -> scenario.Scenario:
+    data = scenario.Scenario.model_validate(
+        {
+            "id": "C99",
+            "name": "t",
+            "description": "t",
+            "public": False,
+            "duration": 1,
+            "inject": [{"chaos_mesh": {"kind": "NetworkChaos", "spec": spec}}],
+            "signal": {"query": "up", "above": 0},
+            "ground_truth": {"root_service": "x", "category": "network_latency", "remediation": ["NO_ACTION"]},
+        }
+    )
+    return data
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"selector": {"namespaces": ["opspilot-data"]}},
+        {"selector": {"namespaces": ["opspilot-apps", "kube-system"]}},
+        {"selector": {"labelSelectors": {"app": "x"}}},  # no namespaces: would default to chaos-mesh's own
+        {"action": "delay"},  # no selector at all
+        {"selector": {"namespaces": ["opspilot-apps"]}, "target": {"selector": {"namespaces": ["opspilot-data"]}}},
+    ],
+)
+def test_the_fence_refuses(spec: dict[str, object]) -> None:
+    with pytest.raises(safety.NotAllowed):
+        safety.check(chaos(spec))
+
+
+def test_the_fence_allows_the_shop() -> None:
+    safety.check(chaos({"selector": {"namespaces": ["opspilot-apps"]}, "externalTargets": ["kafka.example"]}))
+
+
+def test_prometheus_answers_are_read() -> None:
+    vector = {"data": {"resultType": "vector", "result": [{"value": [0, "2"]}, {"value": [0, "1.5"]}]}}
+    assert parse(vector) == 3.5
+    assert parse({"data": {"resultType": "vector", "result": []}}) is None
+    assert parse({"data": {"resultType": "vector", "result": [{"value": [0, "NaN"]}]}}) is None
+    assert parse({"data": {"resultType": "scalar", "result": [0, "4"]}}) == 4.0

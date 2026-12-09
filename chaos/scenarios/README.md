@@ -1,5 +1,50 @@
-# Chaos Scenarios
+# Chaos scenarios
 
-`C01.yaml`–`C12.yaml`: injection, revert, duration, ground truth, `public` flag. Built in Phase 7.
+One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds `id: C12`). Every file is checked by
+`../opspilot_chaos/scenario.py`. An unknown key, a wrong category or a target outside `opspilot-apps` is refused.
 
-> Placeholder — created in Phase 0.
+| ID | Scenario | Injection | Signal (a Grafana panel's query) | Right answer | Since |
+|---|---|---|---|---|---|
+| C11 | Pod kill | PodChaos `pod-kill`, one order-service pod | order-service unavailable replicas > 0 | NO_ACTION (self-healed) | 7.2 |
+| C12 | Provider failures | `PAYMENT_FAILURE_RATE=0.5` on payment-service | orders cancelled for PAYMENT_FAILED per minute > 0 | NO_ACTION / escalate | 7.2 |
+
+The other ten come in steps 7.4 (settings, code flags, scaling) and 7.5 (network delay, CPU stress).
+
+## The format
+
+```yaml
+id: C12                         # C + two digits, the same as the file name
+name: Payment provider failures
+description: >-                 # what breaks and what a customer sees (for the dashboard's Chaos Lab)
+  ...
+public: true                    # may a visitor trigger it with "Break it yourself" (CLAUDE.md §9)
+duration: 60                    # seconds the fault stays on after its signal showed (1–900)
+inject:                         # one or more steps, applied in order and reverted in reverse order
+  - set_env:                    # env vars on a Deployment → a new revision
+      deployment: payment-service
+      container: payment-service   # optional; the default is the Deployment's name (our chart names it so)
+      env: {PAYMENT_FAILURE_RATE: "0.5"}
+  # - scale: {kind: StatefulSet, name: redis, replicas: 0}
+  # - chaos_mesh: {kind: PodChaos, spec: {...}}   # PodChaos | NetworkChaos | StressChaos; its spec as in Chaos Mesh's docs
+revert: auto                    # the only choice: the runner undoes exactly what it did
+signal:
+  query: sum(rate(saga_orders_total{outcome="cancelled", reason="PAYMENT_FAILED"}[1m])) * 60
+  above: 0                      # quiet before (≤ above), must rise above it after the injection
+  within: 240                   # seconds it may take to show (≤ 900; default 180)
+load:
+  users: 5                      # Locust shoppers during the run (0–60; default 5)
+ground_truth:                   # the right answer, for grading the detector and the agents
+  root_service: payment-service
+  category: external_dependency # config_error, code_bug, missing_index, network_latency, faulty_release,
+                                # misconfigured_pool, slow_consumer, resource_saturation, dependency_down,
+                                # transient, external_dependency
+  remediation: [NO_ACTION]      # ROLLBACK_DEPLOYMENT, RESTART_POD, SCALE_DEPLOYMENT, CODE_FIX_PR, CONFIG_FIX_PR, NO_ACTION
+```
+
+A Chaos Mesh `spec` must have a `selector` with `namespaces: [opspilot-apps]`. A NetworkChaos `target` selector counts too.
+
+## Adding one
+
+1. Write `Cxx.yaml`. Use as the signal a query that a Grafana panel already shows (`deploy/helm/monitoring/dashboards/`).
+2. `uv run python run.py --dry-run --scenario Cxx` (from `chaos/`) must print `ok`.
+3. Open a PR. The `chaos` workflow runs C11 plus every scenario file the PR changes, on a real cluster.

@@ -212,3 +212,5 @@ deploy/k3s/chaos-check.sh    # it kills an order pod and the shop recovers; it c
 - **No web UI** (`dashboard.create: false`): it could start any experiment, with no login of ours in front of it.
   No DNS server either (no DNS faults), one controller instead of three, no profiling endpoints.
 - Its admission webhooks only check Chaos Mesh's own objects (`chaos-mesh.org`), never ordinary pods.
+- **The scenarios** (step 7.2) are run by [`chaos/run.py`](../../chaos/README.md), in the same workflow after `chaos-check.sh`. It
+  needs the observability stack too (`obs-up.sh` before `shop-up.sh`): every scenario's signal is a Prometheus query.
