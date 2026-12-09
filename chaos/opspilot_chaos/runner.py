@@ -100,7 +100,7 @@ class Runner:
             result.errors.append(f"refused: {e}")
             return result
         self.log(f"{scenario.id} {scenario.name}: {'; '.join(a.describe() for a in scenario.inject)}")
-        self.traffic.start(scenario.load.users)
+        self.traffic.start(scenario.load)
         try:
             self._break_and_revert(scenario, result)
             self._recover(result)

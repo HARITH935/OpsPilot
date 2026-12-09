@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from opspilot_chaos.scenario import Load
+
 
 class FakeClock:
     """Time only moves when the runner sleeps: a 3-minute wait takes no real time."""
@@ -88,11 +90,13 @@ class FakePrometheus:
 
 class FakeTraffic:
     def __init__(self) -> None:
-        self.started: list[int] = []
+        self.started: list[int] = []  # the number of shoppers of each start
+        self.loads: list[Load] = []
         self.stopped = 0
 
-    def start(self, users: int) -> None:
-        self.started.append(users)
+    def start(self, load: Load) -> None:
+        self.started.append(load.users)
+        self.loads.append(load)
 
     def stop(self) -> None:
         self.stopped += 1

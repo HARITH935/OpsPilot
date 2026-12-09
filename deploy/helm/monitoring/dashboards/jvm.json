@@ -348,6 +348,52 @@
         "w": 12,
         "h": 8
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "Average wait for a database connection, per service",
+      "description": "How long a thread waited for a free connection (Hikari), on average over 5 min. Microseconds when the pool is big enough; milliseconds = a pool too small for the load (chaos scenario C06).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\"opspilot-apps\"}[5m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\"opspilot-apps\"}[5m]))",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      }
     }
   ]
 }

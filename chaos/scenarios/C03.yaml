@@ -1,0 +1,35 @@
+# C03 (Part B §B6): a migration drops the index orders(status, created_at). Injected with the flag CHAOS_MISSING_INDEX
+# (step 7.4c, ADR 0020): order-service's repeatable migration drops the index when it is on, and re-creates it when it
+# is off, so a rollback repairs it too. It only shows on a big table, on the queries that use the index: the lab's
+# history of 300k orders (deploy/helm/opspilot/values-chaos.yaml) and the order list by status. Checked by
+# chaos/opspilot_chaos/scenario.py; run with chaos/run.py.
+id: C03
+name: Slow query
+description: >-
+  order-service gets a new revision with CHAOS_MISSING_INDEX=true, and its migration drops the index on
+  orders(status, created_at) at startup. Listing the pending orders now reads the whole table (~300k orders) instead
+  of a few index entries, so the order list gets many times slower.
+public: false
+duration: 60
+inject:
+  - set_env:
+      deployment: order-service
+      env:
+        CHAOS_MISSING_INDEX: "true"
+signal:
+  # The Service Overview's p95 latency, for order-service's order list only, over 1 min, in seconds. With the index
+  # it finds the few PENDING orders at once (a few ms with HTTP and JSON). Without it, Postgres reads every row: an
+  # estimated 20-40 ms for 300k, on CI's shared cores. A first guess between the two, calibrated by the first run.
+  query: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps",
+    job="order-service", method="GET", uri="/api/orders"}[1m])))
+  above: 0.03
+  within: 240           # the new pod starts first (~1 min), then a minute of the slow list
+load:
+  users: 10
+  order_lists: 3        # ~2 order lists a second next to the usual shopping
+  order_list_status: PENDING   # the few orders the index finds at once; the many CONFIRMED ones are C06's load
+ground_truth:
+  root_service: order-service
+  category: missing_index
+  remediation: [CODE_FIX_PR]   # a migration that creates the index again (a rollback also repairs it: ADR 0020)

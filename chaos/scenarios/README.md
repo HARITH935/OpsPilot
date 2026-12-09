@@ -7,9 +7,10 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 |---|---|---|---|---|---|
 | C01 | Crash loop after a bad config | `DB_URL` with a typo'd host on payment-service | payment-service container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
 | C02 | Memory leak | `CHAOS_LEAKY_CACHE=true` on inventory-service (each product view leaves ~128 KB on the heap), 10 shoppers | the fullest inventory pod's heap > 180 MB (it dies at ~220 MB, ~4 min in) | RESTART_POD + CODE_FIX_PR | 7.4a |
+| C03 | Slow query | `CHAOS_MISSING_INDEX=true` on order-service: its migration drops `orders(status, created_at)`; on the lab's 300k old orders, 10 shoppers + the PENDING order list | p95 of order-service's `GET /api/orders` (last minute) > 30 ms | CODE_FIX_PR | 7.4d |
 | C04 | Network latency | NetworkChaos `delay` 800 ms on payment-service's packets to Kafka (`externalTargets`) | p95 order created → confirmed (last minute) > 2.5 s | NO_ACTION / escalate | 7.5 |
 | C05 | Bad deploy | `CHAOS_ORDER_ERROR_RATE=0.3` on order-service (~30% of `/api/orders` answer 500) | order-service's share of 5xx answers > 10% | ROLLBACK_DEPLOYMENT | 7.4a |
-| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service, 15 shoppers | the longest wait for a DB connection in the last ~2 min (order-service) > 10 ms | CONFIG_FIX_PR | 7.4b |
+| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service; 60 shoppers, 2 in 3 requests listing the ~270k CONFIRMED orders | the average wait for a DB connection (order-service, last minute) > 1 ms | CONFIG_FIX_PR | 7.4b, 7.4d |
 | C07 | Consumer lag | `CHAOS_CONSUMER_DELAY_MS=500` on inventory-service, 20 shoppers | inventory-service's lag on `orders.events` > 20 messages | SCALE_DEPLOYMENT | 7.4a |
 | C08 | CPU stress | StressChaos: one CPU worker at 100% inside each inventory-service pod | the busiest inventory pod's CPU > 0.5 cores | SCALE_DEPLOYMENT | 7.5 |
 | C09 | Redis outage | StatefulSet `redis` scaled to 0 | failed Redis calls per second (gateway rate limiter + inventory cache) > 0 | SCALE_DEPLOYMENT / RESTART_POD | 7.4b |
@@ -17,7 +18,8 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 | C11 | Pod kill | PodChaos `pod-kill`, one order-service pod | order-service unavailable replicas > 0 | NO_ACTION (self-healed) | 7.2 |
 | C12 | Provider failures | `PAYMENT_FAILURE_RATE=0.5` on payment-service | orders cancelled for PAYMENT_FAILED per minute > 0 | NO_ACTION / escalate | 7.2 |
 
-Still to come: C03 (7.4c).
+All 12 scenarios of Part B §B6 are here. C03 and C06 need the lab's history of old orders (ADR 0020): the chaos
+workflow installs the shop with [`values-chaos.yaml`](../../deploy/helm/opspilot/values-chaos.yaml).
 
 Why C01 and C10 count **restarts**, not unavailable pods: Kubernetes only removes an old pod once its new one is
 ready (the default rolling update), so the old pod keeps serving and "unavailable" stays at 0. The crashing new
@@ -46,6 +48,8 @@ signal:
   within: 240                   # seconds it may take to show (≤ 900; default 180)
 load:
   users: 5                      # Locust shoppers during the run (0–60; default 5)
+  order_lists: 0                # weight of the order list next to the usual 5 : 5 : 1 : 2 (0–100; default 0 = none)
+  order_list_status: PENDING    # which orders it lists: PENDING (default), CONFIRMED or CANCELLED
 ground_truth:                   # the right answer, for grading the detector and the agents
   root_service: payment-service
   category: external_dependency # config_error, code_bug, missing_index, network_latency, faulty_release,

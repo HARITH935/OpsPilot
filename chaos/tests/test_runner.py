@@ -64,6 +64,16 @@ def test_happy_path_injects_sees_the_signal_and_restores_exactly() -> None:
     assert clock.t >= 60  # the fault stayed on for its duration
 
 
+def test_the_scenarios_load_reaches_the_traffic() -> None:
+    cluster = FakeCluster()
+    runner, _, traffic = make(cluster, failing_while_set(cluster))
+    load = {"users": 40, "order_lists": 30, "order_list_status": "CONFIRMED"}
+
+    runner.run(scenario(load=load))
+
+    assert traffic.loads[0].model_dump() == load  # all of it, not only the number of shoppers
+
+
 def test_a_value_that_was_there_before_is_put_back() -> None:
     cluster = FakeCluster()
     runner, _, _ = make(cluster, lambda: 1.0 if cluster.env["order-service"]["EXTRA"] == "changed" else 0.0)

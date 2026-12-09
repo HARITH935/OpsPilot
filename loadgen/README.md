@@ -26,6 +26,14 @@ The logged-in shoppers **log in once** when the test starts (viewer, engineer, a
 as a real client keeps its token instead of logging in again. So a run uses 3 of the 10 logins per minute; after 3
 quick runs in a row, wait a minute. Locust starts both kinds half and half.
 
+**The order list** (`GET /api/orders?status=…&size=20`) is a staff view, not something shoppers do, so it is off
+by default. Two settings turn it on, read when Locust starts. The chaos lab uses them (C03, C06; ADR 0020):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LOADGEN_ORDER_LIST_WEIGHT` | `0` | its weight next to the other four (5 : 5 : 1 : 2); 0 = never |
+| `LOADGEN_ORDER_LIST_STATUS` | `PENDING` | which orders it lists: `PENDING`, `CONFIRMED` or `CANCELLED` |
+
 ## Run it
 ```bash
 # Gentle: 4 shoppers for 30 s, under every limit, so no 429s

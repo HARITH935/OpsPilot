@@ -21,8 +21,11 @@ kubectl wait kafkatopic --all --namespace opspilot-data --for=condition=Ready --
 
 # The four services: the umbrella chart, with the generic service chart packed into it first.
 # --wait: until every Deployment's pods are ready (their readiness probes pass).
+# SHOP_VALUES (optional): one more values file on top of the chart's own, for one environment (e.g. the chaos lab's
+# deploy/helm/opspilot/values-chaos.yaml). Written ${X:+...} so that it adds nothing at all when not set.
 helm dependency build deploy/helm/opspilot
-helm upgrade --install --reset-values opspilot deploy/helm/opspilot --namespace opspilot-apps --wait --timeout 10m
+helm upgrade --install --reset-values opspilot deploy/helm/opspilot --namespace opspilot-apps \
+  ${SHOP_VALUES:+--values "$SHOP_VALUES"} --wait --timeout 10m
 # The front door: Traefik has taken the Gateway ("Programmed") and the route (step 4.6a)
 kubectl wait gateway/opspilot --namespace opspilot-apps --for=condition=Programmed --timeout=3m
 

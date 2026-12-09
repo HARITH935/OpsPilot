@@ -2,29 +2,38 @@
 # Under load, requests, Kafka listeners and the outbox publisher queue for those 2 connections. The right answer is
 # to fix the setting (a config PR), not to roll back code. Checked by chaos/opspilot_chaos/scenario.py; run with
 # chaos/run.py (ADR 0018).
+# "Under load" needs requests that hold a connection for a while (ADR 0020): the usual shopping takes a few ms per
+# transaction, and 2 connections were plenty (PR #80). Listing CONFIRMED orders counts ~270k of the lab's history each
+# time (deploy/helm/opspilot/values-chaos.yaml), tens of ms per page, so 2 connections queue and 10 don't.
 id: C06
 name: Connection pool exhaustion
 description: >-
-  order-service gets SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2. Under more traffic than usual, threads wait for a free
-  database connection: orders get slower, and with enough load requests time out.
+  order-service gets SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2. Under a busy order list (staff paging through the
+  confirmed orders), threads wait for a free database connection: every request that needs the database gets slower.
 public: false
-duration: 150           # longer than the 2-min window of the signal: the values logged meanwhile show whether
-                        # the waiting goes on (a real shortage) or was a new pod's one slow start
+duration: 120           # two signal windows: the values logged meanwhile show that the waiting goes on
 inject:
   - set_env:
       deployment: order-service
       env:
         SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "2"   # Spring's relaxed binding: spring.datasource.hikari.maximum-pool-size
 signal:
-  # The longest any thread waited for a database connection, over the last ~2 min (Micrometer keeps a timer's max for
-  # that long), in seconds. Normally well under 1 ms. Not "threads waiting" (hikaricp_connections_pending): that is a
-  # snapshot every 15 s and missed every wait in the first run (PR #80: 0 for 300 s at 15 shoppers), as the waits
-  # last milliseconds.
-  query: max(hikaricp_connections_acquire_seconds_max{namespace="opspilot-apps", job="order-service"})
-  above: 0.01
+  # The average wait for a database connection over the last minute, in seconds: Hikari's acquire timer, its total
+  # time / its count, all order-service pods. With 10 connections it is microseconds. Not the timer's max (PR #80,
+  # #82): one slow wait of a new pod passed it, and it stayed frozen for 150 s. Not "threads waiting"
+  # (hikaricp_connections_pending): a snapshot every 15 s, it missed waits of milliseconds. 1 ms: a first guess,
+  # calibrated by the first run (estimated 1-20 ms with 2 connections, depending on how long a count takes on CI).
+  query: >-
+    sum(rate(hikaricp_connections_acquire_seconds_sum{namespace="opspilot-apps", job="order-service"}[1m]))
+    / sum(rate(hikaricp_connections_acquire_seconds_count{namespace="opspilot-apps", job="order-service"}[1m]))
+  above: 0.001
   within: 300
 load:
-  users: 15             # "under load": three times the usual shoppers, so the 2 connections are really contended
+  users: 60             # the most the schema allows. The logged-in half gets 20 requests/s per demo user and route at
+                        # the gateway, the anonymous half shares 10/s. order-service's HPA may add pods under this
+                        # load before the fault (each one also gets 2 connections): the log's "pods before" shows it.
+  order_lists: 40       # ~2 in 3 requests are an order list: ~25-30 a second reach order-service
+  order_list_status: CONFIRMED   # ~270k matching orders, counted for every page
 ground_truth:
   root_service: order-service
   category: misconfigured_pool

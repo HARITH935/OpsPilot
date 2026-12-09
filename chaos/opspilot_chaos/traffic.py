@@ -13,9 +13,11 @@ import subprocess
 from pathlib import Path
 from typing import IO, Protocol
 
+from opspilot_chaos.scenario import Load
+
 
 class Traffic(Protocol):
-    def start(self, users: int) -> None: ...
+    def start(self, load: Load) -> None: ...
 
     def stop(self) -> None: ...
 
@@ -33,15 +35,23 @@ class LocustTraffic:
         command = ["uv", "run", "locust", "--headless", "-u", str(users), "-r", str(users), "-t", "60m"]
         return command + ["--host", self._host, "--only-summary"]
 
-    def start(self, users: int) -> None:
-        if users == 0 or self._process is not None:
+    @staticmethod
+    def environment(load: Load) -> dict[str, str]:
+        # This environment (logged-in shoppers need DEMO_USERS_PASSWORD, loadgen/README.md), plus the scenario's
+        # order list, which loadgen/locustfile.py reads at its start
+        return os.environ | {
+            "LOADGEN_ORDER_LIST_WEIGHT": str(load.order_lists),
+            "LOADGEN_ORDER_LIST_STATUS": load.order_list_status,
+        }
+
+    def start(self, load: Load) -> None:
+        if load.users == 0 or self._process is not None:
             return
-        # Logged-in shoppers need DEMO_USERS_PASSWORD (loadgen/README.md); it is passed on from this environment.
         # Its own process group (start_new_session): `uv run` starts Locust as a child, and stop() must end both.
         self._process = subprocess.Popen(  # noqa: S603 (a fixed command, no shell)
-            self.command(users),
+            self.command(load.users),
             cwd=self._dir,
-            env=os.environ.copy(),
+            env=self.environment(load),
             stdout=self._log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
@@ -61,6 +71,8 @@ class LocustTraffic:
             pass  # already ended by itself
         try:
             os.killpg(group, signal.SIGKILL)  # anything of the group still left (e.g. Locust, if uv ended first)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # Nothing left. macOS says "not permitted" instead when the group's only members are already ending
+            # (zombies, not yet collected): seen as a flaky test_traffic.py, about 1 run in 10.
             pass
         self._process = None

@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL  {s.id}: refused: {e}")
                 failed = True
                 continue
-            print(f"ok    {s.id} {s.name} (load: {s.load.users} shoppers)")
+            print(f"ok    {s.id} {s.name} (load: {s.load.describe()})")
             for number, action in enumerate(s.inject, start=1):
                 print(f"        {number}. {action.describe()}")
             print(
