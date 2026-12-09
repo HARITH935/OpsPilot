@@ -1,0 +1,44 @@
+# Chaos Mesh 2.8.8 (step 7.1, ADR 0018): breaks things on purpose, on the CI cluster only (the chaos workflow).
+# Installed by deploy/k3s/chaos-up.sh into the namespace chaos-mesh (deploy/k8s/namespaces.yaml, the one "privileged"
+# namespace). Only what differs from the chart's defaults is set here.
+
+enableProfiling: false            # no pprof debug endpoints in the controller and the daemons
+
+controllerManager:
+  replicaCount: 1                 # the default 3 is for high availability; one is enough on a test cluster
+  # The fence: Chaos Mesh only selects pods in namespaces annotated chaos-mesh.org/inject=enabled. Only opspilot-apps
+  # has it, so the database, Kafka, monitoring and Kubernetes itself can't be hit, even by a wrong experiment
+  # (chaos-check.sh proves it with one aimed at PostgreSQL).
+  enableFilterNamespace: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  podChaos:
+    podFailure:
+      # Only used by the "pod-failure" action (none of our scenarios): a pinned image instead of gcr.io's :latest
+      pauseImage: registry.k8s.io/pause:3.10
+
+chaosDaemon:
+  # One per node. It reaches into other containers through the container runtime: kind's nodes run containerd, not
+  # Docker (the chart's default), and this is where its socket is on a kind node.
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+  # privileged: true stays (the chart's default): tc for network delays and stress processes need it
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Chaos Mesh's web UI can start any experiment and has no login of ours in front of it. Not installed: experiments are
+# YAML in Git (chaos/scenarios, from step 7.2), and the public "Break it yourself" is our own API (Phase 12).
+dashboard:
+  create: false
+
+# Only needed for DNS faults (DNSChaos); no scenario uses them
+dnsServer:
+  create: false

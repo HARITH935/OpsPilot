@@ -1,0 +1,98 @@
+# Phase 7's failure lab (ADR 0018): a three-node kind cluster with the whole shop, as in the k8s workflow, plus Chaos
+# Mesh. Step 7.1: Chaos Mesh is installed (chaos-up.sh) and proven (chaos-check.sh): it kills an order-service pod and
+# the shop recovers, and it can't touch anything outside opspilot-apps. The scenarios (chaos/, from step 7.2) run
+# here too. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take about an hour.
+# Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, this file,
+# the tools script), and by hand (Actions → chaos → Run workflow).
+name: chaos
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:   # the "Run workflow" button: always runs everything
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      chaos: ${{ steps.diff.outputs.chaos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2   # the new commit and its first parent, enough to compare them
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "chaos=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "Changed files:"; echo "$changed"
+          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)'; then
+            echo "chaos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "chaos=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  chaos:
+    needs: changes
+    # Skipped (= passed) when nothing it uses changed; if the check broke, it runs anyway
+    if: ${{ !cancelled() && needs.changes.outputs.chaos != 'false' }}
+    runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + Chaos Mesh
+    timeout-minutes: 45
+    env:
+      KIND_CONFIG: deploy/k3s/kind-config-ci.yaml   # three nodes, as in the k8s workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: kind, kubectl and Helm (fixed versions, checked by SHA-256)
+        run: |
+          .github/scripts/install-k8s-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # A .env for this run only: every change-me from the template becomes a random value, masked in the log
+      - name: A .env for this run only
+        run: |
+          cp deploy/docker/.env.example deploy/docker/.env
+          for key in $(grep -E '^[A-Z_]+=change-me$' deploy/docker/.env | cut -d= -f1); do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            sed -i "s/^$key=change-me\$/$key=$value/" deploy/docker/.env
+          done
+          if grep -q 'change-me' deploy/docker/.env; then echo "::error::a change-me is left in .env"; exit 1; fi
+      - name: The cluster (3 nodes) and the operators
+        run: deploy/k3s/kind-up.sh
+      - name: The whole shop
+        run: deploy/k3s/shop-up.sh
+      - name: Chaos Mesh
+        run: deploy/k3s/chaos-up.sh
+      - name: Chaos Mesh breaks pods in opspilot-apps, and nowhere else
+        run: deploy/k3s/chaos-check.sh http://localhost
+      # Only when something failed: what ran where, the events, Chaos Mesh's experiments and logs, every pod's log
+      - if: failure()
+        run: |
+          mkdir -p chaos-logs
+          kubectl get nodes,pods -A --output wide > chaos-logs/overview.txt 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > chaos-logs/events.txt 2>&1 || true
+          kubectl get podchaos,networkchaos,stresschaos -A --output yaml > chaos-logs/experiments.yaml 2>&1 || true
+          kubectl get namespaces --output yaml > chaos-logs/namespaces.yaml 2>&1 || true
+          for namespace in chaos-mesh opspilot-apps opspilot-data; do
+            for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
+              file="chaos-logs/$namespace-${pod#pod/}"
+              kubectl describe --namespace "$namespace" "$pod" > "$file.describe.txt" 2>&1 || true
+              kubectl logs --namespace "$namespace" "$pod" --all-containers --tail=1000 > "$file.log" 2>&1 || true
+            done
+          done
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-logs
+          path: chaos-logs/
+          retention-days: 7

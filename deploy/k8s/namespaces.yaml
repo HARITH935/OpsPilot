@@ -5,6 +5,10 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: opspilot-apps   # the four services (and the data-plane Redis, step 4.2)
+  annotations:
+    # Chaos Mesh may break pods here, and only here (step 7.1, ADR 0018): it ignores every namespace without this
+    # annotation (enableFilterNamespace in deploy/k3s/chaos-mesh-values.yaml). Never add it to another namespace.
+    chaos-mesh.org/inject: enabled
   labels:
     # "restricted", the strictest level: no root, no privilege escalation, no Linux capabilities, seccomp on.
     # Our images run as user 10001 and need none of these (step 3.1).
@@ -36,3 +40,14 @@ metadata:
     pod-security.kubernetes.io/enforce-version: v1.36
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chaos-mesh   # Chaos Mesh (Phase 7, ADR 0018): only on the CI cluster, installed by deploy/k3s/chaos-up.sh
+  labels:
+    # The ONE namespace that is not "restricted": Chaos Mesh's chaos-daemon has to enter other containers' network and
+    # process namespaces (to delay packets, burn CPU), which only a privileged pod can. Its reach is fenced in instead:
+    # it may only touch namespaces annotated chaos-mesh.org/inject=enabled, i.e. opspilot-apps.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: v1.36
