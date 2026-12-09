@@ -7,7 +7,7 @@ import pytest
 
 from opspilot_chaos.runner import SAMPLE, Runner
 from opspilot_chaos.scenario import Scenario
-from tests.fakes import FakeClock, FakeCluster, FakePrometheus, FakeTraffic
+from tests.fakes import FakeAnnotations, FakeClock, FakeCluster, FakePrometheus, FakeTraffic
 
 
 def scenario(**overrides: object) -> Scenario:
@@ -29,7 +29,7 @@ def scenario(**overrides: object) -> Scenario:
     return Scenario.model_validate(data)
 
 
-def make(cluster: FakeCluster, rule, order: str = "CONFIRMED"):  # noqa: ANN001
+def make(cluster: FakeCluster, rule, order: str = "CONFIRMED", annotations=None, log=None):  # noqa: ANN001
     clock, traffic = FakeClock(), FakeTraffic()
     runner = Runner(
         cluster,
@@ -37,7 +37,8 @@ def make(cluster: FakeCluster, rule, order: str = "CONFIRMED"):  # noqa: ANN001
         traffic,
         lambda: order,
         cooldown=0,
-        log=lambda _: None,
+        annotations=annotations,
+        log=log or (lambda _: None),
         sleep=clock.sleep,
         now=clock.now,
     )
@@ -373,3 +374,51 @@ def test_a_chaos_mesh_step_counts_the_pods_it_selects() -> None:
 
     assert result.passed, result.errors
     assert result.pods_before == {"order-service": 1}
+
+
+def test_the_fault_is_marked_on_the_dashboards_from_injection_to_revert() -> None:
+    cluster = FakeCluster()
+    grafana = FakeAnnotations(cluster.calls)
+    runner, _, _ = make(cluster, failing_while_set(cluster), annotations=grafana)
+
+    assert runner.run(scenario()).passed
+
+    assert grafana.opened == [("C12 Payment provider failures", ["chaos", "C12"])]  # the id and name, not the switch
+    assert grafana.closed == [7]
+    marks = [c for c in cluster.calls if c in ("mark_start", "set_env", "unset_env", "mark_end")]
+    assert marks == ["mark_start", "set_env", "unset_env", "mark_end"]  # the band covers the whole fault
+
+
+def test_an_error_while_broken_still_closes_the_mark() -> None:
+    cluster = FakeCluster()
+    cluster.fail_on = "set_env"
+    grafana = FakeAnnotations(cluster.calls)
+    runner, _, _ = make(cluster, lambda: 0.0, annotations=grafana)
+
+    assert not runner.run(scenario()).passed
+    assert grafana.closed == [7]
+
+
+def test_grafana_down_changes_nothing_but_a_log_line() -> None:
+    cluster = FakeCluster()
+    lines: list[str] = []
+    runner, _, _ = make(
+        cluster, failing_while_set(cluster), annotations=FakeAnnotations(cluster.calls, down=True), log=lines.append
+    )
+
+    result = runner.run(scenario())
+
+    assert result.passed, result.errors  # the dashboards are only a picture
+    assert "PAYMENT_FAILURE_RATE" not in cluster.env["payment-service"]
+    assert any("isn't marked" in line for line in lines)
+    assert "mark_end" not in cluster.calls  # no id to close
+
+
+def test_nothing_is_marked_when_nothing_is_injected() -> None:
+    cluster = FakeCluster()
+    grafana = FakeAnnotations(cluster.calls)
+    runner, _, _ = make(cluster, lambda: 7.0, annotations=grafana)  # already above: refused before the fault
+
+    runner.run(scenario())
+
+    assert grafana.opened == [] and "mark_start" not in cluster.calls

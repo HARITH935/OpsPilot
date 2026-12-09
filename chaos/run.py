@@ -7,12 +7,15 @@
 
 A real run needs the cluster in kubectl's current context with Chaos Mesh (deploy/k3s/chaos-up.sh), Prometheus at
 --prometheus, the front door at --shop, and DEMO_USERS_PASSWORD in the environment for Locust's logged-in shoppers.
+Optional: --grafana URL marks each fault on the dashboards, as Grafana's admin with GRAFANA_ADMIN_PASSWORD from the
+environment (never on the command line, where any process list would show it).
 In CI that is the chaos workflow. Exit code 0 only if every scenario passed.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import sys
 from pathlib import Path
@@ -39,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="check and print the plan; touch nothing")
     parser.add_argument("--prometheus", help="Prometheus URL, e.g. http://localhost:9090")
     parser.add_argument("--shop", help="the front door, e.g. http://localhost")
+    parser.add_argument("--grafana", help="Grafana URL, to mark each fault on the dashboards (GRAFANA_ADMIN_PASSWORD)")
     parser.add_argument("--cooldown", type=float, default=60, help="seconds of rest after each scenario (default 60)")
     parser.add_argument("--results", type=Path, help="a folder for one JSON result per scenario")
     args = parser.parse_args(argv)
@@ -79,9 +83,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.prometheus or not args.shop:
         parser.error("a real run needs --prometheus and --shop")
+    grafana_password = os.environ.get("GRAFANA_ADMIN_PASSWORD", "")
+    if args.grafana and not grafana_password:
+        parser.error("--grafana needs GRAFANA_ADMIN_PASSWORD in the environment")
     signal.signal(signal.SIGTERM, _interrupt)
     # Imported only for a real run: --list and --dry-run work without a cluster
     from opspilot_chaos.cluster import KubeCluster
+    from opspilot_chaos.grafana import GrafanaAnnotations
     from opspilot_chaos.prom import HttpPrometheus
     from opspilot_chaos.shop import order_once
     from opspilot_chaos.traffic import LocustTraffic
@@ -92,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         LocustTraffic(HERE.parent / "loadgen", args.shop),
         lambda: order_once(args.shop),
         cooldown=args.cooldown,
+        annotations=GrafanaAnnotations(args.grafana, "admin", grafana_password) if args.grafana else None,
         log=lambda line: print(line, flush=True),
     )
     results: list[Result] = []

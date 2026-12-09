@@ -100,3 +100,25 @@ class FakeTraffic:
 
     def stop(self) -> None:
         self.stopped += 1
+
+
+class FakeAnnotations:
+    """Grafana's annotations, written into the cluster's call list so a test sees when the fault was marked."""
+
+    def __init__(self, calls: list[str], down: bool = False) -> None:
+        self.calls, self.down = calls, down
+        self.opened: list[tuple[str, list[str]]] = []
+        self.closed: list[int] = []
+
+    def start(self, text: str, tags: list[str]) -> int:
+        self.calls.append("mark_start")
+        if self.down:
+            raise ConnectionError("Grafana is down")
+        self.opened.append((text, tags))
+        return 7
+
+    def end(self, annotation_id: int) -> None:
+        self.calls.append("mark_end")
+        if self.down:
+            raise ConnectionError("Grafana is down")
+        self.closed.append(annotation_id)

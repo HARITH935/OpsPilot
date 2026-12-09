@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from opspilot_chaos import safety
 from opspilot_chaos.cluster import Cluster
+from opspilot_chaos.grafana import Annotations, NoAnnotations
 from opspilot_chaos.prom import Prometheus
 from opspilot_chaos.scenario import Action, Scenario
 from opspilot_chaos.traffic import Traffic
@@ -82,12 +83,14 @@ class Runner:
         quiet_wait: float = 180,  # seconds the signal may take to settle before the fault
         recover_timeout: float = 300,  # seconds for rollouts + an order after the revert
         cooldown: float = 60,  # seconds of rest before the next scenario
+        annotations: Annotations | None = None,  # marks each fault on the Grafana dashboards (none: not marked)
         log: Callable[[str], None] = print,
         sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.monotonic,
     ) -> None:
         self.cluster, self.prometheus, self.traffic, self.order_once = cluster, prometheus, traffic, order_once
         self.quiet_wait, self.recover_timeout, self.cooldown = quiet_wait, recover_timeout, cooldown
+        self.annotations = annotations or NoAnnotations()
         self.log, self.sleep, self.now = log, sleep, now
 
     # ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -128,6 +131,7 @@ class Runner:
         if result.pods_before:
             self.log("      pods before the fault: " + ", ".join(f"{n} {r}" for n, r in result.pods_before.items()))
         undo: list[Callable[[], None]] = []
+        mark = self._mark_start(scenario)
         try:
             for number, action in enumerate(scenario.inject, start=1):
                 undo.append(self._apply(scenario.id, number, action))
@@ -154,6 +158,7 @@ class Runner:
                     result.errors.append(f"revert failed: {type(e).__name__}: {e}")
             result.reverted_at = _utc()
             self.log(f"      reverted ({len(undo)} step(s))")
+            self._mark_end(mark)
 
     def _recover(self, result: Result) -> None:
         start = self.now()
@@ -194,6 +199,22 @@ class Runner:
                 self.log(f"      {what}: signal {_shown(value)} after {waited:g} s")
                 next_log += SAMPLE
             self.sleep(POLL)
+
+    def _mark_start(self, scenario: Scenario) -> int | None:
+        """Opens the fault's band on the dashboards. Only a picture: if Grafana can't be reached, the run goes on."""
+        try:
+            return self.annotations.start(f"{scenario.id} {scenario.name}", ["chaos", scenario.id])
+        except Exception as e:  # noqa: BLE001 (never let the dashboards stop a fault from being reverted)
+            self.log(f"      (Grafana: the fault isn't marked: {type(e).__name__}: {e})")
+            return None
+
+    def _mark_end(self, mark: int | None) -> None:
+        if mark is None:
+            return
+        try:
+            self.annotations.end(mark)
+        except Exception as e:  # noqa: BLE001 (as above)
+            self.log(f"      (Grafana: the end of the fault isn't marked: {type(e).__name__}: {e})")
 
     def _pods(self, scenario: Scenario) -> dict[str, int]:
         """How many pods each Deployment the scenario touches has right now. Several pods can hide a fault (a leak
