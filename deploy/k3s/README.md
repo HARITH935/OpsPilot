@@ -193,3 +193,22 @@ config-reloaders 13–14 Mi). Grafana's limit is 512 Mi, its documented minimum:
 (PR #60). `obs-check.sh` fails if anything in the stack was ever killed for memory, and if any container (init
 containers too) has no memory limit — the chart leaves Grafana's sidecars and the operator's config-reloaders
 without one, so our values set them.
+
+## Chaos Mesh (step 7.1, ADR 0018)
+Phase 7 breaks things on purpose, and [Chaos Mesh](https://chaos-mesh.org) 2.8.8 is the tool for the faults that need
+to reach inside a container (kill a pod, delay packets, burn CPU). **CI only**, in its own workflow `chaos`:
+```bash
+deploy/k3s/kind-up.sh && deploy/k3s/shop-up.sh
+deploy/k3s/chaos-up.sh       # Chaos Mesh into the namespace chaos-mesh (values: chaos-mesh-values.yaml)
+deploy/k3s/chaos-check.sh    # it kills an order pod and the shop recovers; it can't touch PostgreSQL
+```
+- **The one privileged namespace.** Its `chaos-daemon` (one per node) enters other containers' network and process
+  namespaces, which only a privileged pod may do. So `chaos-mesh` is labelled `privileged`; every other namespace
+  stays `restricted`.
+- **Fenced in.** With `enableFilterNamespace`, Chaos Mesh only selects pods in namespaces annotated
+  `chaos-mesh.org/inject=enabled` — and only `opspilot-apps` has it ([`deploy/k8s/namespaces.yaml`](../k8s/namespaces.yaml)).
+  The database, Kafka, the monitoring and Kubernetes itself can't be hit, even by a wrong experiment.
+  `chaos-check.sh` aims one at PostgreSQL to prove it.
+- **No web UI** (`dashboard.create: false`): it could start any experiment, with no login of ours in front of it.
+  No DNS server either (no DNS faults), one controller instead of three, no profiling endpoints.
+- Its admission webhooks only check Chaos Mesh's own objects (`chaos-mesh.org`), never ordinary pods.
