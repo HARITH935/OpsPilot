@@ -124,6 +124,7 @@ common-messaging (also in inventory and payment).
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka address (`kafka:19092` from inside Docker) |
 | `SAGA_TIMEOUT` | `30s` | A `PENDING` order older than this is cancelled (`TIMEOUT`); at least `1s` |
 | `SAGA_TIMEOUT_CHECK_INTERVAL` | `5s` | How often the timeout job looks; an order can wait up to this much longer |
+| `CHAOS_ORDER_ERROR_RATE` | `0.0` | **Chaos flag** (scenario C05, ADR 0018): that share of `/api/orders` requests fails with 500, like a bad release (0 … 1; a WARN at start when on). Never `/actuator`, so the probes stay green. Set only by `chaos/run.py` |
 
 ## Database
 Migrations in `src/main/resources/db/migration/`:

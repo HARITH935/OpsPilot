@@ -34,6 +34,10 @@ inventory:
     requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
     max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)
 
+# Fault flags for the chaos lab (ADR 0018), off by default. Only chaos/run.py sets them, as env vars on the Deployment.
+chaos:
+  consumer-delay: ${CHAOS_CONSUMER_DELAY_MS:0}ms   # extra wait per orders.events message (C07: 500); 0 … 10000
+
 server:
   port: ${SERVER_PORT:8083}   # env var SERVER_PORT, default 8083
 
