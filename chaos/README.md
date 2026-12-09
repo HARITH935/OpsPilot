@@ -1,5 +1,76 @@
 # Chaos
 
-Chaos lab: scenario definitions and the `run.py` inject/revert runner. Built in Phase 7.
+Phase 7's failure lab ([ADR 0018](../docs/adr/0018-phase7-foundations.md)). Each scenario breaks one thing in the
+shop on purpose. The runner then checks that the break is visible in Prometheus and always undoes it. Last, it checks
+that the shop takes orders again. Each scenario also records the right answer (the root cause and the fix). Phases 8–13
+grade the anomaly detector and the agents against it.
 
-> Placeholder — created in Phase 0.
+The cluster only exists in CI (ADR 0009/0016), so the real runs happen in the `chaos` workflow
+(`.github/workflows/chaos.yml`). On the laptop, use `--list`, `--dry-run` and the unit tests; they need no cluster.
+
+## What one run does
+
+```
+start Locust shoppers (load.users)  →  the signal must be quiet (≤ above), else nothing is injected
+→ inject (in order)  →  the signal must rise above `above` within `within` seconds
+→ leave the fault on for `duration` seconds
+→ revert (always: also after an error, Ctrl+C or SIGTERM), in reverse order
+→ wait until every Deployment / StatefulSet has settled, then one order must be CONFIRMED
+→ stop the shoppers, rest (--cooldown)
+```
+
+A scenario passes only if all of that happened. The result (times, signal values, errors) is printed, and with
+`--results DIR` written as `DIR/Cxx.json`.
+
+## Commands (from this folder)
+
+```bash
+uv sync
+uv run python run.py --list                      # the scenarios and their right answers
+uv run python run.py --dry-run --all             # loads + checks every file, prints the plan, touches nothing
+uv run pytest -q && uv run ruff check . && uv run ruff format --check .
+
+# A real run (CI): the cluster in kubectl's current context with Chaos Mesh, Prometheus, the front door,
+# and DEMO_USERS_PASSWORD in the environment for Locust's logged-in shoppers
+uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --shop http://localhost --results out/
+```
+
+## Files
+
+| File | What it does |
+|---|---|
+| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`. Exit code 0 only if every scenario passed |
+| `scenarios/Cxx.yaml` | One scenario each, as data; the format is in [scenarios/README.md](scenarios/README.md) |
+| `opspilot_chaos/scenario.py` | The scenario format as Pydantic models: a typo, an unknown category or two actions in one step is refused |
+| `opspilot_chaos/safety.py` | The namespace fence: every target must be in `opspilot-apps` |
+| `opspilot_chaos/runner.py` | The run above; records an undo step for each change it makes |
+| `opspilot_chaos/cluster.py` | The Kubernetes calls: set / unset env vars on a Deployment, scale, create / delete Chaos Mesh objects, "has every rollout settled?" |
+| `opspilot_chaos/prom.py` | One number from Prometheus (`/api/v1/query`) |
+| `opspilot_chaos/traffic.py` | Locust from `../loadgen` in the background, per scenario, in its own process group (stop ends all of it) |
+| `opspilot_chaos/shop.py` | One order through the front door, followed until CONFIRMED or CANCELLED |
+| `tests/` | The runner against a fake cluster, a fake Prometheus and a fake clock: no cluster, runs in a second |
+
+## Safety: two fences
+
+1. **Chaos Mesh itself** only acts on namespaces with the annotation `chaos-mesh.org/inject: enabled`, and only
+   `opspilot-apps` has it (`deploy/k8s/namespaces.yaml`; proven by `deploy/k3s/chaos-check.sh`).
+2. **The runner** refuses a scenario before touching anything if any `selector` names a namespace other than
+   `opspilot-apps`, or has none. So `kube-system`, `argocd`, `opspilot-obs`, `opspilot-data` and the agent are
+   off limits (CLAUDE.md §9).
+
+The runner also never overwrites an env var whose value comes from a Secret (a password); such a scenario fails instead.
+
+## How a fault goes in and comes out
+
+- **`set_env`**: env vars set on the Deployment. They win over the chart's ConfigMap, the pod template changes, and
+  Kubernetes rolls out a new revision, just like a bad release. Revert removes the new vars and puts old values back.
+- **`scale`**: replicas changed; revert puts the old number back.
+- **`chaos_mesh`**: a PodChaos / NetworkChaos / StressChaos object in the `chaos-mesh` namespace. Revert deletes it,
+  and Chaos Mesh then removes the delay or the CPU load.
+
+## Known gaps
+
+- **Stock.** The shop has ~3,450 items in stock, so traffic runs only during a scenario, not all the time. A long
+  steady load (Phase 5's in-cluster traffic, Phase 8's 24 h of data) will need restocking.
+- **Argo CD (Phase 5).** Self-heal would undo a `set_env` injection. Handle it then: ignore container env in the
+  diff, or pause sync during a run.

@@ -1,0 +1,31 @@
+# C11 (Part B §B6): one order-service pod is killed. Kubernetes replaces it by itself, so the right answer is to do
+# nothing. Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py (ADR 0018).
+id: C11
+name: Pod kill
+description: >-
+  Chaos Mesh kills one order-service pod. Kubernetes starts a new one at once; until it is ready, orders fail at the
+  gateway (its circuit breaker answers 503). Nothing has to be done: the system heals itself.
+public: true
+duration: 30            # seconds the fault is left alone once it shows (a kill is over at once; this is the recovery)
+inject:
+  - chaos_mesh:
+      kind: PodChaos
+      spec:
+        action: pod-kill
+        mode: one       # one of the matching pods, chosen at random
+        selector:
+          namespaces: [opspilot-apps]
+          labelSelectors:
+            app.kubernetes.io/name: order-service
+            app.kubernetes.io/instance: opspilot
+signal:
+  # The Service Overview dashboard's "Pods ready, per deployment" dips: order-service is a pod short
+  query: sum(kube_deployment_status_replicas_unavailable{namespace="opspilot-apps", deployment="order-service"})
+  above: 0
+  within: 120
+load:
+  users: 5
+ground_truth:
+  root_service: order-service
+  category: transient
+  remediation: [NO_ACTION]

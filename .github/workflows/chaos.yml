@@ -1,7 +1,9 @@
 # Phase 7's failure lab (ADR 0018): a three-node kind cluster with the whole shop, as in the k8s workflow, plus Chaos
-# Mesh. Step 7.1: Chaos Mesh is installed (chaos-up.sh) and proven (chaos-check.sh): it kills an order-service pod and
-# the shop recovers, and it can't touch anything outside opspilot-apps. The scenarios (chaos/, from step 7.2) run
-# here too. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take about an hour.
+# Mesh and the observability stack. Step 7.1: Chaos Mesh is installed (chaos-up.sh) and proven (chaos-check.sh): it
+# kills an order-service pod and the shop recovers, and it can't touch anything outside opspilot-apps. Step 7.2: the
+# scenarios of chaos/scenarios run (chaos/run.py): each is injected, must show in Prometheus, is always reverted, and
+# the shop must take orders again. On a pull request: C11 plus the scenario files it changes; on main and by hand:
+# all of them. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take over an hour.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, this file,
 # the tools script), and by hand (Actions → chaos → Run workflow).
 name: chaos
@@ -26,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       chaos: ${{ steps.diff.outputs.chaos }}
+      scenarios: ${{ steps.diff.outputs.scenarios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +37,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then echo "chaos=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "chaos=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$EVENT" != "pull_request" ]; then echo "scenarios=all" >> "$GITHUB_OUTPUT"; fi
+          [ "$EVENT" = "workflow_dispatch" ] && exit 0
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
           if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)'; then
@@ -42,17 +47,44 @@ jobs:
           else
             echo "chaos=false" >> "$GITHUB_OUTPUT"
           fi
+          # A pull request runs C11 (the quickest, a pod kill) and every scenario file it adds or changes
+          if [ "$EVENT" = "pull_request" ]; then
+            ids="C11"
+            for file in $(echo "$changed" | grep -E '^chaos/scenarios/C[0-9]{2}\.yaml$' || true); do
+              if [ -f "$file" ]; then ids="$ids $(basename "$file" .yaml)"; fi   # not a deleted one
+            done
+            ids=$(echo "$ids" | tr ' ' '\n' | sort -u | tr '\n' ' ')
+            echo "Scenarios to run: $ids"
+            echo "scenarios=$ids" >> "$GITHUB_OUTPUT"
+          fi
 
   chaos:
     needs: changes
     # Skipped (= passed) when nothing it uses changed; if the check broke, it runs anyway
     if: ${{ !cancelled() && needs.changes.outputs.chaos != 'false' }}
-    runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + Chaos Mesh
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + the observability stack + Chaos Mesh
+    # A pull request runs two or three scenarios (~25 min in all); main and the button run every one (~6 min each)
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 150 }}
     env:
       KIND_CONFIG: deploy/k3s/kind-config-ci.yaml   # three nodes, as in the k8s workflow
+      # Prometheus through `kubectl proxy` (started in the scenarios step): the API server passes each request on
+      # to Prometheus' Service. Unlike a port-forward it is plain HTTP and isn't tied to one pod's connection.
+      PROMETHEUS: http://localhost:8001/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: |
+            chaos/uv.lock
+            loadgen/uv.lock
+      # Both Python projects ready now, so no download happens while a scenario's clock runs: the runner (chaos/)
+      # and the Locust shoppers it starts for each scenario (loadgen/)
+      - name: The runner and the load generator
+        run: |
+          (cd chaos && uv sync --locked)
+          (cd loadgen && uv sync --locked)
       - name: kind, kubectl and Helm (fixed versions, checked by SHA-256)
         run: |
           .github/scripts/install-k8s-tools.sh "$RUNNER_TEMP/bin"
@@ -69,12 +101,44 @@ jobs:
           if grep -q 'change-me' deploy/docker/.env; then echo "::error::a change-me is left in .env"; exit 1; fi
       - name: The cluster (3 nodes) and the operators
         run: deploy/k3s/kind-up.sh
+      # Prometheus, kube-state-metrics, Grafana (as in the k8s workflow): every scenario's signal is a PromQL query.
+      # Before the shop, so the shop's chart creates its ServiceMonitors.
+      - name: The observability stack
+        run: deploy/k3s/obs-up.sh
       - name: The whole shop
         run: deploy/k3s/shop-up.sh
       - name: Chaos Mesh
         run: deploy/k3s/chaos-up.sh
       - name: Chaos Mesh breaks pods in opspilot-apps, and nowhere else
         run: deploy/k3s/chaos-check.sh http://localhost
+      # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the
+      # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
+      - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
+        env:
+          SCENARIOS: ${{ needs.changes.outputs.scenarios }}
+        run: |
+          kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
+          proxy=$!
+          trap 'kill $proxy 2> /dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null && break; sleep 2; done
+          if ! curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null; then
+            echo "::error::Prometheus doesn't answer through kubectl proxy"; cat "$RUNNER_TEMP/kubectl-proxy.log"; exit 1
+          fi
+          # Locust's logged-in shoppers need the demo password of this run's .env (masked in the log)
+          DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
+          export DEMO_USERS_PASSWORD
+          # "all", or ids like "C11 C12"; empty only if the changes job broke: then the quick one
+          if [ "$SCENARIOS" = all ]; then which=(--all); else read -ra which <<< "--scenario ${SCENARIOS:-C11}"; fi
+          cd chaos
+          uv run python run.py "${which[@]}" --prometheus "$PROMETHEUS" --shop http://localhost --results ../chaos-results
+      # One JSON per scenario (times, signal values, errors), kept also when it passed: the numbers for Phase 13
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-results
+          path: chaos-results/
+          if-no-files-found: ignore
+          retention-days: 30
       # Only when something failed: what ran where, the events, Chaos Mesh's experiments and logs, every pod's log
       - if: failure()
         run: |
@@ -82,6 +146,7 @@ jobs:
           kubectl get nodes,pods -A --output wide > chaos-logs/overview.txt 2>&1 || true
           kubectl get events -A --sort-by=.lastTimestamp > chaos-logs/events.txt 2>&1 || true
           kubectl get podchaos,networkchaos,stresschaos -A --output yaml > chaos-logs/experiments.yaml 2>&1 || true
+          kubectl get deployments,statefulsets,replicasets --namespace opspilot-apps --output wide > chaos-logs/apps.txt 2>&1 || true
           kubectl get namespaces --output yaml > chaos-logs/namespaces.yaml 2>&1 || true
           for namespace in chaos-mesh opspilot-apps opspilot-data; do
             for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
