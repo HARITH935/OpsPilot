@@ -18,6 +18,8 @@ import java.time.Duration;
 public record ChaosProperties(
         // Extra wait before each orders.events message is handled (scenario C07 uses 500 ms). 0 = off. At most 10 s:
         // Kafka drops a consumer that takes longer than 5 min for one batch of up to 500 messages (max.poll.interval.ms)
-        @NotNull @DurationMin(millis = 0) @DurationMax(seconds = 10) Duration consumerDelay
+        @NotNull @DurationMin(millis = 0) @DurationMax(seconds = 10) Duration consumerDelay,
+        // A local product cache that leaks memory with every product read (scenario C02, LocalProductCache)
+        boolean leakyCache
 ) {
 }

@@ -37,6 +37,7 @@ inventory:
 # Fault flags for the chaos lab (ADR 0018), off by default. Only chaos/run.py sets them, as env vars on the Deployment.
 chaos:
   consumer-delay: ${CHAOS_CONSUMER_DELAY_MS:0}ms   # extra wait per orders.events message (C07: 500); 0 … 10000
+  leaky-cache: ${CHAOS_LEAKY_CACHE:false}          # a local product cache that leaks memory (C02: true)
 
 server:
   port: ${SERVER_PORT:8083}   # env var SERVER_PORT, default 8083

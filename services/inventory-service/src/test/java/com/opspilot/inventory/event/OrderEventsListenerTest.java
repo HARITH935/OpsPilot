@@ -34,7 +34,7 @@ class OrderEventsListenerTest {
 
     @Test
     void withTheFlagOffAMessageIsHandledAtOnce() {
-        OrderEventsListener listener = new OrderEventsListener(reservations, new ChaosProperties(Duration.ZERO));
+        OrderEventsListener listener = new OrderEventsListener(reservations, new ChaosProperties(Duration.ZERO, false));
         listener.on(message);   // the first call loads the JSON classes: not timed
 
         long took = timed(() -> listener.on(message));
@@ -46,7 +46,7 @@ class OrderEventsListenerTest {
     @Test
     void withTheFlagOnEachMessageWaitsFirstAndIsStillHandled() {
         OrderEventsListener listener =
-                new OrderEventsListener(reservations, new ChaosProperties(Duration.ofMillis(300)));
+                new OrderEventsListener(reservations, new ChaosProperties(Duration.ofMillis(300), false));
 
         long took = timed(() -> listener.on(message));
 
@@ -56,7 +56,7 @@ class OrderEventsListenerTest {
 
     @Test
     void askedToStopItSkipsTheRestOfTheWaitAndKeepsTheFlag() {
-        OrderEventsListener listener = new OrderEventsListener(reservations, new ChaosProperties(Duration.ofSeconds(10)));
+        OrderEventsListener listener = new OrderEventsListener(reservations, new ChaosProperties(Duration.ofSeconds(10), false));
         Thread.currentThread().interrupt();   // as if the app were shutting down
 
         long took = timed(() -> listener.on(message));
