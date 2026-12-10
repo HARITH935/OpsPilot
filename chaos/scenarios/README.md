@@ -7,10 +7,10 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 |---|---|---|---|---|---|
 | C01 | Crash loop after a bad config | `DB_URL` with a typo'd host on payment-service | payment-service container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
 | C02 | Memory leak | `CHAOS_LEAKY_CACHE=true` on inventory-service (each product view leaves ~128 KB on the heap), 10 shoppers | the fullest inventory pod's heap > 180 MB (it dies at ~220 MB, ~4 min in) | RESTART_POD + CODE_FIX_PR | 7.4a |
-| C03 | Slow query | `CHAOS_MISSING_INDEX=true` on order-service: its migration drops `orders(status, created_at)`; on the lab's 300k old orders, 10 shoppers + the PENDING order list | p95 of order-service's `GET /api/orders` (last minute) > 15 ms | CODE_FIX_PR | 7.4d |
+| C03 | Slow query | `CHAOS_MISSING_INDEX=true` on order-service: its migration drops `orders(status, created_at)`; on the lab's 300k old orders, 10 shoppers + the PENDING order list | p95 of order-service's `GET /api/orders` (last minute) > 25 ms | CODE_FIX_PR | 7.4d |
 | C04 | Network latency | NetworkChaos `delay` 800 ms on payment-service's packets to Kafka (`externalTargets`) | p95 order created → confirmed (last minute) > 2.5 s | NO_ACTION / escalate | 7.5 |
 | C05 | Bad deploy | `CHAOS_ORDER_ERROR_RATE=0.3` on order-service (~30% of `/api/orders` answer 500) | order-service's share of 5xx answers > 10% | ROLLBACK_DEPLOYMENT | 7.4a |
-| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service; 60 shoppers, 2 in 3 requests listing the ~270k CONFIRMED orders | the average wait for a DB connection (order-service, last minute) > 2 ms | CONFIG_FIX_PR | 7.4b, 7.4d |
+| C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service; 60 shoppers, 2 in 3 requests listing the ~270k CONFIRMED orders | the average wait for a DB connection (order-service, last minute) > 5 ms | CONFIG_FIX_PR | 7.4b, 7.4d |
 | C07 | Consumer lag | `CHAOS_CONSUMER_DELAY_MS=500` on inventory-service, 20 shoppers | inventory-service's lag on `orders.events` > 20 messages | SCALE_DEPLOYMENT | 7.4a |
 | C08 | CPU stress | StressChaos: one CPU worker at 100% inside each inventory-service pod | the busiest inventory pod's CPU > 0.5 cores | SCALE_DEPLOYMENT | 7.5 |
 | C09 | Redis outage | StatefulSet `redis` scaled to 0 | failed Redis calls per second (gateway rate limiter + inventory cache) > 0 | SCALE_DEPLOYMENT / RESTART_POD | 7.4b |

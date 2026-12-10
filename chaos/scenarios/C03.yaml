@@ -18,13 +18,14 @@ inject:
         CHAOS_MISSING_INDEX: "true"
 signal:
   # The Service Overview's p95 latency, for order-service's order list only, over 1 min, in seconds. With the index
-  # it finds the few PENDING orders at once; without it, Postgres reads all 300k rows. Measured in CI (PR #85, after
-  # the warm-up): 4.6 ms before the fault, 33-90 ms with it. 15 ms: about the middle on a ×-scale (4.6 × 3 ≈ 15 ≈
-  # 33 / 2), so a CI machine twice as fast or twice as slow still lands on the right side.
+  # it finds the few PENDING orders at once; without it, Postgres reads all 300k rows. Measured in CI (PR #85, two
+  # runs after the warm-up): 4.6-5.4 ms before the fault, 28-304 ms with it. But 10 s after the injection it was
+  # already 17 ms once: a rollout alone lifts every latency for a moment (a new JVM starting takes CPU from the whole
+  # machine). 25 ms: above that blip, ~5× the normal value, still below what the missing index does.
   query: >-
     histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps",
     job="order-service", method="GET", uri="/api/orders"}[1m])))
-  above: 0.015
+  above: 0.025
   within: 240           # the new pod starts first (~1 min), then a minute of the slow list
 load:
   users: 10

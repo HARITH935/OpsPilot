@@ -22,12 +22,13 @@ signal:
   # time / its count, all order-service pods. With 10 connections it is microseconds. Not the timer's max (PR #80,
   # #82): one slow wait of a new pod passed it, and it stayed frozen for 150 s. Not "threads waiting"
   # (hikaricp_connections_pending): a snapshot every 15 s, it missed waits of milliseconds. Measured in CI (PR #85,
-  # after the warm-up): 0.31 ms before the fault, 4-19 ms with 2 connections (15-16 ms once it settled). 2 ms: about
-  # the middle on a ×-scale (0.31 × 6 ≈ 2 ≈ 4.3 / 2).
+  # two runs after the warm-up): 0.3-1.2 ms before the fault, 4-137 ms with 2 connections (15 ms or more once it
+  # settled). And 2.6 ms 5 s after the injection, before the new pod (the only one with 2 connections) could serve:
+  # the rollout alone (a new JVM taking CPU). 5 ms: above that blip, ~4× the normal value, below the fault.
   query: >-
     sum(rate(hikaricp_connections_acquire_seconds_sum{namespace="opspilot-apps", job="order-service"}[1m]))
     / sum(rate(hikaricp_connections_acquire_seconds_count{namespace="opspilot-apps", job="order-service"}[1m]))
-  above: 0.002
+  above: 0.005
   within: 300
 load:
   users: 60             # the most the schema allows. The logged-in half gets 20 requests/s per demo user and route at
