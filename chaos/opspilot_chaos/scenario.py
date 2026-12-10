@@ -103,9 +103,26 @@ class Signal(_Strict):
 
 
 class Load(_Strict):
-    """Shop traffic (Locust, loadgen/) while the scenario runs. Some faults only show under load (C06, C07)."""
+    """Shop traffic (Locust, loadgen/) while the scenario runs. Some faults only show under load (C06, C07), and
+    some only on a request the usual shoppers never make: the order list (C03, C06; ADR 0020)."""
 
     users: int = Field(default=5, ge=0, le=60)
+    # How often each shopper opens the order list (GET /api/orders?status=…), weighed against the usual mix: browse 5,
+    # view a product 5, order 1, check an order 2. 0 = never, as in the usual shop.
+    order_lists: int = Field(default=0, ge=0, le=100)
+    order_list_status: Literal["PENDING", "CONFIRMED", "CANCELLED"] = "PENDING"
+    # Seconds these shoppers shop before the "is it quiet?" check. Without it, a signal that only this load makes
+    # (a rate of order-list answers) has no data yet at that check, and its first value comes after the fault is in:
+    # a normal value would then count as the fault's. 0 for signals the usual shop already makes.
+    warmup: int = Field(default=0, ge=0, le=300)
+
+    def describe(self) -> str:
+        text = f"{self.users} shoppers"
+        if self.order_lists:
+            text += f", order list ({self.order_list_status}) weight {self.order_lists}"
+        if self.warmup:
+            text += f", {self.warmup} s warm-up"
+        return text
 
 
 class GroundTruth(_Strict):

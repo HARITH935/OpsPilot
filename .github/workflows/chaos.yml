@@ -4,8 +4,8 @@
 # scenarios of chaos/scenarios run (chaos/run.py): each is injected, must show in Prometheus, is always reverted, and
 # the shop must take orders again. On a pull request: C11 plus the scenario files it changes; on main and by hand:
 # all of them. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take over an hour.
-# Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, this file,
-# the tools script), and by hand (Actions → chaos → Run workflow).
+# Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
+# in loadgen/, the lab's values-chaos.yaml, this file, the tools script), and by hand (Actions → chaos → Run workflow).
 name: chaos
 
 on:
@@ -42,7 +42,7 @@ jobs:
           [ "$EVENT" = "workflow_dispatch" ] && exit 0
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)'; then
+          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)'; then
             echo "chaos=true" >> "$GITHUB_OUTPUT"
           else
             echo "chaos=false" >> "$GITHUB_OUTPUT"
@@ -105,7 +105,10 @@ jobs:
       # Before the shop, so the shop's chart creates its ServiceMonitors.
       - name: The observability stack
         run: deploy/k3s/obs-up.sh
+      # With the lab's own values: a history of old orders, for C03 and C06 (ADR 0020)
       - name: The whole shop
+        env:
+          SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml
         run: deploy/k3s/shop-up.sh
       - name: Chaos Mesh
         run: deploy/k3s/chaos-up.sh

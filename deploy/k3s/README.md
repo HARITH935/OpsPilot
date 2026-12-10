@@ -57,7 +57,7 @@ helm test postgres -n opspilot-data            # 11 checks; also: helm test redi
 | [`pod-kill-check.sh`](pod-kill-check.sh) | checks that killed pods come back (step 4.7b): every pod of the four services at once, then PostgreSQL + Kafka + Redis at once; each time how long until every part has a new Ready pod and until an order is CONFIRMED again, then `helm test opspilot`. Needs bash 4+ |
 | [`hpa-check.sh`](hpa-check.sh) | checks the HPAs under real load (step 4.7a): runs Locust through the front door while watching every HPA, then checks at least one scaled past 1 replica, Locust itself PASSED (only correct 429s), every Deployment settled back to all pods Ready, and the saga still finished every order |
 | [`secrets-from-env.sh`](secrets-from-env.sh) | creates the Secrets from `deploy/docker/.env`: the three database logins (in `opspilot-data` and `opspilot-apps`), `redis`, `gateway-demo-users`; and the gateway's key pair `gateway-jwt` (made once with `openssl`, then kept); refuses missing or `change-me` values; safe to run again |
-| [`shop-up.sh`](shop-up.sh) | the whole shop in order: Secrets, postgres, kafka, redis, then the four services (umbrella chart), waiting for each; always the charts' values (`--reset-values`); safe to run again (8 s when all runs) |
+| [`shop-up.sh`](shop-up.sh) | the whole shop in order: Secrets, postgres, kafka, redis, then the four services (umbrella chart), waiting for each; always the charts' values (`--reset-values`), plus one more values file if `SHOP_VALUES` names it (the chaos lab: `deploy/helm/opspilot/values-chaos.yaml`); safe to run again (8 s when all runs) |
 | [`../k8s/namespaces.yaml`](../k8s/namespaces.yaml) | `opspilot-apps` and `opspilot-data`, with Pod Security rules |
 | [`../helm/postgres`](../helm/README.md#postgres) | the PostgreSQL chart (step 4.2a) |
 | [`../helm/redis`](../helm/README.md#redis) | the Redis chart (step 4.2b) |
@@ -214,3 +214,5 @@ deploy/k3s/chaos-check.sh    # it kills an order pod and the shop recovers; it c
 - Its admission webhooks only check Chaos Mesh's own objects (`chaos-mesh.org`), never ordinary pods.
 - **The scenarios** (step 7.2) are run by [`chaos/run.py`](../../chaos/README.md), in the same workflow after `chaos-check.sh`. It
   needs the observability stack too (`obs-up.sh` before `shop-up.sh`): every scenario's signal is a Prometheus query.
+  And the shop with the lab's values (`SHOP_VALUES=deploy/helm/opspilot/values-chaos.yaml deploy/k3s/shop-up.sh`): a
+  history of 300k old orders, without which C03 and C06 don't show (ADR 0020).

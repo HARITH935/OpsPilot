@@ -64,6 +64,64 @@ def test_happy_path_injects_sees_the_signal_and_restores_exactly() -> None:
     assert clock.t >= 60  # the fault stayed on for its duration
 
 
+def test_the_scenarios_load_reaches_the_traffic() -> None:
+    cluster = FakeCluster()
+    runner, _, traffic = make(cluster, failing_while_set(cluster))
+    load = {"users": 40, "order_lists": 30, "order_list_status": "CONFIRMED", "warmup": 90}
+
+    runner.run(scenario(load=load))
+
+    assert traffic.loads[0].model_dump() == load  # all of it, not only the number of shoppers
+
+
+def test_the_warm_up_shops_before_the_quiet_check() -> None:
+    cluster, seen = FakeCluster(), []
+    holder: dict[str, FakeClock] = {}
+    runner, clock, traffic = make(cluster, lambda: seen.append(holder["clock"].t) or failing_while_set(cluster)())
+    holder["clock"] = clock
+
+    assert runner.run(scenario(load={"users": 10, "order_lists": 3, "warmup": 90})).passed
+    assert traffic.started == [10] and seen[0] >= 90  # the first look at the signal is after 90 s of shopping
+
+
+def test_a_signal_the_load_alone_makes_is_caught_after_the_warm_up() -> None:
+    """The order list is slow without any fault (no data until the shoppers start, then above the line). Without a
+    warm-up the quiet check reads "no data" and the normal slowness later counts as the fault: a false pass."""
+    holder: dict[str, FakeClock] = {}
+
+    def slow_once_shopping() -> float | None:
+        return None if holder["clock"].t < 30 else 0.06
+
+    cluster = FakeCluster()
+    runner, holder["clock"], _ = make(cluster, slow_once_shopping)
+    assert runner.run(scenario(signal={"query": "p95", "above": 0.03, "within": 240})).passed  # the false pass
+
+    cluster = FakeCluster()
+    runner, holder["clock"], _ = make(cluster, slow_once_shopping)
+    result = runner.run(scenario(signal={"query": "p95", "above": 0.03, "within": 240}, load={"warmup": 60}))
+    assert not result.passed and result.signal_before == 0.06
+    assert any("already above" in e for e in result.errors)
+    assert "PAYMENT_FAILURE_RATE" not in cluster.env["payment-service"]  # nothing was broken
+
+
+def test_the_value_before_the_fault_is_always_logged() -> None:
+    cluster, lines, clock = FakeCluster(), [], FakeClock()
+    rule = failing_while_set(cluster)
+    runner = Runner(
+        cluster,
+        FakePrometheus(rule),
+        FakeTraffic(),
+        lambda: "CONFIRMED",
+        cooldown=0,
+        log=lines.append,
+        sleep=clock.sleep,
+        now=clock.now,
+    )
+
+    assert runner.run(scenario()).passed
+    assert "      signal before the fault: no data" in lines  # quiet at once: still shown, to compare with the fault
+
+
 def test_a_value_that_was_there_before_is_put_back() -> None:
     cluster = FakeCluster()
     runner, _, _ = make(cluster, lambda: 1.0 if cluster.env["order-service"]["EXTRA"] == "changed" else 0.0)

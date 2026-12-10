@@ -11,7 +11,8 @@ The cluster only exists in CI (ADR 0009/0016), so the real runs happen in the `c
 ## What one run does
 
 ```
-start Locust shoppers (load.users)  →  the signal must be quiet (≤ above), else nothing is injected
+start Locust shoppers (load: users, order list)  →  warm-up (load.warmup s, if set)
+→  the signal must be quiet (≤ above), else nothing is injected
 → inject (in order)  →  the signal must rise above `above` within `within` seconds
 → leave the fault on for `duration` seconds
 → revert (always: also after an error, Ctrl+C or SIGTERM), in reverse order
@@ -20,7 +21,8 @@ start Locust shoppers (load.users)  →  the signal must be quiet (≤ above), e
 ```
 
 While it waits, the runner logs the signal every 30 s; while the fault stays on, it notes the signal every 30 s
-(`signal_during` in the result). So the CI log shows how a signal behaved, not just whether it crossed its line.
+(`signal_during` in the result), and it always logs the value just before the fault (`signal_before`). So the CI
+log shows the normal value next to the fault's, not just whether a line was crossed.
 Just before the fault it also logs how many pods each touched Deployment has (`pods_before`): with the HPA at 3
 pods, a leak is spread over 3 heaps and a slow Kafka reader has 2 helpers (ADR 0019).
 
@@ -51,7 +53,7 @@ uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --sho
 | `opspilot_chaos/runner.py` | The run above; records an undo step for each change it makes |
 | `opspilot_chaos/cluster.py` | The Kubernetes calls: set / unset env vars on a Deployment, scale, create / delete Chaos Mesh objects, "has every rollout settled?" |
 | `opspilot_chaos/prom.py` | One number from Prometheus (`/api/v1/query`) |
-| `opspilot_chaos/traffic.py` | Locust from `../loadgen` in the background, per scenario, in its own process group (stop ends all of it) |
+| `opspilot_chaos/traffic.py` | Locust from `../loadgen` in the background, per scenario, in its own process group (stop ends all of it); the scenario's order list goes to it as `LOADGEN_ORDER_LIST_*` |
 | `opspilot_chaos/shop.py` | One order through the front door, followed until CONFIRMED or CANCELLED |
 | `tests/` | The runner against a fake cluster, a fake Prometheus and a fake clock: no cluster, runs in a second |
 

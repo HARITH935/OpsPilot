@@ -9,6 +9,9 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
+from opspilot_chaos.scenario import Load
 from opspilot_chaos.traffic import LocustTraffic
 
 
@@ -43,7 +46,7 @@ def alive(pid: int) -> bool:
 
 def test_stop_ends_the_parent_and_its_child(tmp_path: Path) -> None:
     traffic = StandIn(tmp_path / "child.pid")
-    traffic.start(5)
+    traffic.start(Load(users=5))
     for _ in range(100):  # the child's pid, once the stand-in has started it
         if (tmp_path / "child.pid").exists() and (tmp_path / "child.pid").read_text():
             break
@@ -64,5 +67,17 @@ def test_stop_ends_the_parent_and_its_child(tmp_path: Path) -> None:
 
 def test_no_shoppers_starts_nothing() -> None:
     traffic = LocustTraffic(Path.cwd(), "http://unused")
-    traffic.start(0)
+    traffic.start(Load(users=0))
     traffic.stop()  # nothing to stop: no error
+
+
+def test_locust_gets_the_scenarios_order_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_USERS_PASSWORD", "secret")
+    env = LocustTraffic.environment(Load(users=40, order_lists=30, order_list_status="CONFIRMED"))
+    assert env["LOADGEN_ORDER_LIST_WEIGHT"] == "30"
+    assert env["LOADGEN_ORDER_LIST_STATUS"] == "CONFIRMED"
+    assert env["DEMO_USERS_PASSWORD"] == "secret"  # the rest of the environment is passed on
+
+
+def test_the_usual_mix_has_no_order_list() -> None:
+    assert LocustTraffic.environment(Load())["LOADGEN_ORDER_LIST_WEIGHT"] == "0"

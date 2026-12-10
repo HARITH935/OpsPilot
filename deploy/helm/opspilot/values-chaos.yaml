@@ -1,0 +1,9 @@
+# The shop as the chaos lab runs it (Part B §B8: values per environment). On top of values.yaml, given by the chaos
+# workflow: SHOP_VALUES=deploy/helm/opspilot/values-chaos.yaml deploy/k3s/shop-up.sh. Only what the lab needs.
+
+order-service:
+  env:
+    # A history of old, finished orders (ADR 0020): one every 100 s going back about a year, added at startup by the
+    # repeatable migration R__order_history_seed.sql. A missing index (C03) and a short connection pool (C06) only
+    # hurt on a table this big: a few thousand orders are read in about a millisecond, index or not.
+    ORDER_HISTORY_SEED: "300000"

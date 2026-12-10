@@ -33,6 +33,13 @@ DEMO_USERS = ("viewer", "engineer", "admin")
 # Products from inventory's seed data. SKU-10 is left out: it has only 3 in stock, for the out-of-stock demo.
 SKUS = [f"SKU-{n}" for n in range(1, 10)]
 
+# The order list (GET /api/orders?status=...): a staff view rather than a shopper's, so it isn't in the usual mix
+# (weight 0 = never picked). A chaos scenario turns it on (chaos/opspilot_chaos/traffic.py, ADR 0020): C03 lists the
+# few PENDING orders, where a missing index hurts most; C06 lists the many CONFIRMED ones, which hold a database
+# connection while they are counted. Read once, when Locust loads this file.
+ORDER_LIST_WEIGHT = int(os.environ.get("LOADGEN_ORDER_LIST_WEIGHT", "0"))
+ORDER_LIST_STATUS = os.environ.get("LOADGEN_ORDER_LIST_STATUS", "PENDING")
+
 tokens: list[str] = []  # one per demo user, filled by log_in() when the test starts
 next_token = itertools.count()  # hands the tokens out in turn: viewer, engineer, admin, viewer, ...
 
@@ -68,6 +75,11 @@ class Shopper(HttpUser):
     def check_order(self) -> None:
         if self.order_ids:
             self.call("GET", f"/api/orders/{random.choice(self.order_ids)}", 200, name="/api/orders/{id}")
+
+    @task(ORDER_LIST_WEIGHT)
+    def list_orders(self) -> None:
+        params = {"status": ORDER_LIST_STATUS, "page": 0, "size": 20}
+        self.call("GET", "/api/orders", 200, params=params, name="/api/orders?status=")
 
     def call(
         self, method: str, path: str, expected: int, name: str | None = None, **kwargs: Any

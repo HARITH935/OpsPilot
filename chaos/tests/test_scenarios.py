@@ -116,3 +116,18 @@ def test_prometheus_answers_are_read() -> None:
     assert parse({"data": {"resultType": "vector", "result": []}}) is None
     assert parse({"data": {"resultType": "vector", "result": [{"value": [0, "NaN"]}]}}) is None
     assert parse({"data": {"resultType": "scalar", "result": [0, "4"]}}) == 4.0
+
+
+@pytest.mark.parametrize(
+    "load",
+    [{"order_lists": -1}, {"order_list_status": "SHIPPED"}, {"order_list_status": "pending"}, {"users": 61}],
+)
+def test_a_wrong_load_is_refused(load: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        scenario.Load.model_validate(load)
+
+
+def test_the_load_says_what_it_sends() -> None:
+    assert scenario.Load(users=10).describe() == "10 shoppers"
+    heavy = scenario.Load(users=40, order_lists=30, order_list_status="CONFIRMED")
+    assert heavy.describe() == "40 shoppers, order list (CONFIRMED) weight 30"
