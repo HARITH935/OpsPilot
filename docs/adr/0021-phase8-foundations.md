@@ -1,0 +1,112 @@
+# ADR 0021 — Phase 8 foundations: learn "normal" where the detector runs
+
+- **Status:** Accepted (Harith, 2026-12-10)
+- **Date:** 2026-12-10
+- **Supersedes:** [ADR 0016](0016-publish-without-a-cloud-vm.md) decision 5 (the ≥ 24 h of normal telemetry from the
+  Compose stack, overnight on the laptop or in a Codespace)
+
+## Context
+Phase 8 builds the anomaly detector of Part B §B4: an LSTM autoencoder that learns what *normal* telemetry looks like
+and raises an alarm when the present doesn't fit. What B4 asks for:
+- ≥ 24 h of normal Locust traffic with a daily pattern, at 15 s resolution, ≈ 12 features per service, min-max scaled;
+  split 80/20 by time.
+- Encoder 2 × 64 → latent 16 → decoder 2 × 64, windows of 40 steps (10 min).
+- Threshold = the 99.5th percentile of the validation reconstruction error per service; an alarm after 3 breaches in a
+  row; the top 3 contributing signals sent with it.
+- Served by FastAPI polling Prometheus every 15 s, publishing `AnomalyDetected` to `opspilot.incidents`.
+- MLflow runs + model registry; a weekly retrain CronJob; the model version on every alert.
+- **Acceptance:** detects ≥ 10 of the 12 scenarios; false-positive rate < 5 % over 24 h of normal traffic.
+
+Facts that shape it:
+- **An autoencoder only knows the environment it learned.** The detector will be judged where the chaos lab and the
+  Phase 13 benchmark run: the **CI kind cluster** (3 nodes, HPA, kube-state-metrics, `values-chaos.yaml` with 300,000
+  old orders). The Compose stack differs in pod counts, limits, missing Kubernetes metrics and an empty order history.
+  A model of Compose's "normal" would call the cluster's ordinary behaviour an anomaly.
+- **"Normal" must include every load the scenarios use**, or the detector fires on a scenario's own shopping before
+  the fault: 5–60 shoppers; order lists off, light (C03: 3, PENDING) or heavy (C06: 40, CONFIRMED).
+- **The machines we have** ([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits),
+  [runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
+  [Codespaces timeouts](https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces),
+  [Codespaces usage](https://docs.github.com/en/codespaces/troubleshooting/troubleshooting-included-usage)):
+
+| Where | Limit | Cost |
+|---|---|---|
+| GitHub Actions (public repo) | a job runs at most **6 h**; 4 CPUs, 16 GB; 20 jobs at once | free, unlimited |
+| Codespace | lives at most **12 h**, whatever the idle setting | 120 core-hours / month free (a 4-core day = 96) |
+| The laptop | 8 GB; Docker freezes it ([ADR 0009](0009-lean-local-kubernetes.md)) | free, but unusable meanwhile |
+
+- **No machine lives for a week**, so there is no MLflow server and no CronJob that would still exist next week.
+
+## Decision
+1. **Normal data comes from the CI cluster**, set up exactly as the `chaos` workflow sets it up (kind, 3 nodes,
+   `values-chaos.yaml`, the observability stack), without Chaos Mesh. A new `normal-traffic` workflow, started by hand.
+2. **One day in 5 parallel segments.** A matrix of 5 jobs, each playing its 4.8 h slice of one 24 h daily profile:
+   ~24 h of data in ~6 h. Each job collects for 5 h (its slice plus a few minutes' overlap with the next), under the
+   6 h cap with room for setup and export, and exports
+   whatever it has even if something failed. The gaps between segments don't matter: the model only ever sees 10-min
+   windows inside one segment. Five different CI machines are also the variety the detector will meet later.
+   **A second run gives the independent 24 h** on which the false-positive rate is measured, and is never used for
+   training or for the thresholds.
+3. **The daily profile covers every scenario's load.** A Locust load shape in `loadgen/`, off by default (today's
+   fixed loads stay): shoppers between 5 and 60 over the day, and the order-list share wandering slowly through none,
+   light-PENDING and heavy-CONFIRMED. `LOADGEN_DAY_OFFSET` says where in the day a segment starts.
+4. **Features: one file, used twice.** `ml/anomaly-detector/features.yaml` holds the PromQL of every feature: about 12
+   per service from the metrics the dashboards already use (request rate, 5xx share, p50/p95/p99, heap, GC time, CPU,
+   memory, restarts, Hikari active/pending, consumer lag, outbox backlog; saga outcomes for order, 429s for the
+   gateway, cache hit ratio for inventory). Each is **summed over the service's pods**, so a pod added by the HPA
+   doesn't create a new series. The export after collection and the serving poller both read this file, so training
+   and serving compute exactly the same numbers. One CSV.gz per segment, from Prometheus' range API at 15 s steps.
+5. **The dataset is committed** (2 × 24 h, a few MB of CSV.gz), with a note of the workflow run that made each file.
+   Workflow artifacts expire after 90 days; the dataset is the evidence behind every number of Phases 8 and 13.
+6. **One small model per service** (4 × B4's architecture), so which service is abnormal falls out of which model
+   fires, and the top 3 signals are that service's own. Scaling is fitted on training data only and clipped when
+   serving. Validation = the last 20 % of each segment, so every part of the day is in both halves. Training runs on a
+   CPU in minutes (~5,800 windows per service, 80 % of them for training), in CI or on the laptop (plain Python, no
+   Docker).
+7. **MLflow without a server:** a local file store while training (parameters, metrics, the model), uploaded with the
+   run. The **registry is GitHub Releases**: `model-vN` holds the 4 models, the scalers, the thresholds, the MLflow
+   run id and the dataset's hash. The serving image downloads a version with a checksum pin, the same way it fetches
+   the OpenTelemetry agent. Every alert carries `model-vN`.
+8. **Retraining is a workflow run by hand**, not a weekly CronJob: in CI the shop doesn't drift by itself, so a
+   weekly run would retrain on nothing new. It is rerun when something changes what normal looks like (a new image,
+   new limits). Revisited if a long-lived cluster ever exists.
+9. **Serving as B4**, in `opspilot-agent`, with PyTorch on CPU (in the fixed stack). It runs in the `chaos` workflow
+   next to the scenarios, so step 8.5 measures detection and time to detect on C01–C12, side by side with the three
+   SLO alert rules (the static baseline B4 asks for). Two things are outside the fixed stack and will be asked for
+   when they're needed: a Python Kafka client (8.4), and ONNX Runtime, only if PyTorch makes the image or the memory
+   too big.
+
+## Steps (docs/PROGRESS.md)
+- 8.0 This ADR and the plan (docs only).
+- 8.1a The daily load: a Locust load shape (5–60 shoppers, the order-list mix wandering), `LOADGEN_DAY_OFFSET`; unit
+  tests; off by default.
+- 8.1b `features.yaml` + the `normal-traffic` workflow (5 parallel segments, export to CSV.gz); collect 2 × 24 h;
+  commit the dataset.
+- 8.2 `ml/anomaly-detector/`: windows, the split, scaling; the LSTM autoencoder; training with MLflow; unit tests.
+- 8.3 Thresholds + top-3 attribution; the false-positive rate on the second day; release `model-v1`.
+- 8.4 Serving: FastAPI polls Prometheus → `AnomalyDetected` on Kafka; image, chart, running in the `chaos` workflow.
+- 8.5 ML vs the static rules on C01–C12 (≥ 10/12, time to detect); Phase 8 wrap-up.
+
+## Consequences
+- Free (public repo): no laptop, no Codespace hours, no LLM. A collection run takes 5 of the 20 job slots for ~6 h,
+  so it's best started in the evening.
+- The detector knows normal for the CI cluster only. Another environment (Compose, a cloud cluster one day) needs its
+  own data and its own thresholds. Said plainly in the README.
+- CI machines differ, and that noise is now part of normal: thresholds come out wider than on one dedicated machine.
+  Good for the false-positive rate, possibly at the cost of sensitivity. Measured in 8.5, not assumed.
+- **Time to detect may miss the 60 s target:** up to 15 s until the next scrape, a 1-min `rate()` that moves only
+  gradually, then 3 breaches 15 s apart: roughly 30–90 s from fault to alarm. Measured and reported honestly; shorter
+  windows are tried in 8.3 if needed.
+- Phase 5 step 3 no longer feeds Phase 8: it keeps only the in-cluster Locust Deployment.
+
+## Alternatives considered
+- **Compose overnight on the laptop** (ADR 0016 decision 5): the wrong environment (false alarms on the cluster), the
+  8 GB Mac freezes, and one attempt per night.
+- **A Codespace:** 24 h in one go is impossible (12 h lifetime); a 2-core one (8 GB) can't hold the cluster and its
+  observability; a 4-core day uses 96 of the 120 free core-hours of a month; and it still isn't the CI environment.
+- **Sequential 6 h jobs in CI:** the same data in 4× the time. Continuity isn't needed by 10-min windows.
+- **One 6 h job with the day sped up 4×:** cheaper, but every ramp is 4× steeper than a real day's, and "24 h of
+  normal traffic" would no longer be true.
+- **One model for all services:** fewer files, but a fault in one service moves another's inputs, and the top-3
+  signals would mix services. Per service keeps "which service" a direct answer.
+- **An MLflow server:** there is no machine to keep it on.
