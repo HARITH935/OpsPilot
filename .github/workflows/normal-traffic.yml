@@ -1,0 +1,200 @@
+# Phase 8's normal data (ADR 0021): the chaos lab's cluster (three kind nodes, values-chaos.yaml, the observability
+# stack; no Chaos Mesh), Locust playing one slice of a simulated day (loadgen/daily.py), then every feature of
+# ml/anomaly-detector/features.yaml exported from Prometheus to a CSV.gz, one row every 15 s.
+# By hand (Actions → normal-traffic → Run workflow): 5 segments in parallel, each its own slice of the day, starting
+# 4.8 h apart: ~24 h of data in ~6 h. Run twice: "day1" trains the model, "day2" only measures its false alarms.
+# On a pull request that changes what it runs: one short segment at the day's peak (60 shoppers, order lists), as
+# proof that the cluster takes the busiest load and that every feature has data (export.py fails on an empty column).
+name: normal-traffic
+
+on:
+  pull_request:
+    branches: [main]
+    # Not a required check, so a plain path filter is fine (a skipped required check would wait forever)
+    paths:
+      - .github/workflows/normal-traffic.yml
+      - ml/anomaly-detector/features.yaml
+      - ml/anomaly-detector/export.py
+      - ml/anomaly-detector/opspilot_detector/features.py
+      - ml/anomaly-detector/opspilot_detector/prometheus.py
+      - ml/anomaly-detector/opspilot_detector/export.py
+      - loadgen/daily.py
+      - loadgen/locustfile.py
+      - deploy/helm/opspilot/values-chaos.yaml
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Name of this day, the files' prefix: day1 (training) or day2 (false-alarm rate only)"
+        required: true
+        default: day1
+      hours:
+        description: "Hours each segment plays (they start 4.8 h apart, so 5 = 12 min overlap; at most 5.3)"
+        required: true
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.day || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      day: ${{ steps.plan.outputs.day }}
+      hours: ${{ steps.plan.outputs.hours }}
+      segments: ${{ steps.plan.outputs.segments }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          DAY: ${{ inputs.day }}
+          HOURS: ${{ inputs.hours }}
+        run: |
+          if [ "$EVENT" != "workflow_dispatch" ]; then
+            # The proof: 24 min around 15:00, the day's peak (60 shoppers, 3 in 4 requests listing CONFIRMED orders)
+            echo "day=pr" >> "$GITHUB_OUTPUT"
+            echo "hours=0.4" >> "$GITHUB_OUTPUT"
+            echo 'segments=[{"n":1,"offset":14.8}]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Checked here, not in the shape: a typo must fail in seconds, not after 10 min of cluster setup
+          if ! [[ "$DAY" =~ ^[a-z0-9-]{1,20}$ ]]; then echo "::error::day must be a short name like day1"; exit 1; fi
+          if ! awk -v h="$HOURS" 'BEGIN { exit !(h ~ /^[0-9]+(\.[0-9]+)?$/ && h > 0 && h <= 5.3) }'; then
+            # 5.3 h of shopping + ~10 min of setup + the export stay under the job's 350 min (GitHub's cap is 6 h)
+            echo "::error::hours must be a number above 0 and at most 5.3"; exit 1
+          fi
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
+          echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
+          echo 'segments=[{"n":1,"offset":0},{"n":2,"offset":4.8},{"n":3,"offset":9.6},{"n":4,"offset":14.4},{"n":5,"offset":19.2}]' >> "$GITHUB_OUTPUT"
+
+  segment:
+    needs: plan
+    name: segment ${{ matrix.segment.n }} (from ${{ matrix.segment.offset }} h)
+    strategy:
+      fail-fast: false   # one broken segment must not stop the other four: each one's data counts on its own
+      matrix:
+        segment: ${{ fromJSON(needs.plan.outputs.segments) }}
+    runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + the observability stack
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 350 }}
+    env:
+      KIND_CONFIG: deploy/k3s/kind-config-ci.yaml   # three nodes, as in the chaos workflow
+      # Prometheus through `kubectl proxy`, as in the chaos workflow
+      PROMETHEUS: http://localhost:8001/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy
+      OFFSET: ${{ matrix.segment.offset }}
+      HOURS: ${{ needs.plan.outputs.hours }}
+      NAME: ${{ needs.plan.outputs.day }}-segment${{ matrix.segment.n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: |
+            loadgen/uv.lock
+            ml/anomaly-detector/uv.lock
+      - name: The load generator and the export
+        run: |
+          (cd loadgen && uv sync --locked)
+          (cd ml/anomaly-detector && uv sync --locked)
+      - name: kind, kubectl and Helm (fixed versions, checked by SHA-256)
+        run: |
+          .github/scripts/install-k8s-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # A .env for this run only: every change-me from the template becomes a random value, masked in the log
+      - name: A .env for this run only
+        run: |
+          cp deploy/docker/.env.example deploy/docker/.env
+          for key in $(grep -E '^[A-Z_]+=change-me$' deploy/docker/.env | cut -d= -f1); do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            sed -i "s/^$key=change-me\$/$key=$value/" deploy/docker/.env
+          done
+          if grep -q 'change-me' deploy/docker/.env; then echo "::error::a change-me is left in .env"; exit 1; fi
+      - name: The cluster (3 nodes) and the operators
+        run: deploy/k3s/kind-up.sh
+      # Before the shop, so the shop's chart creates its ServiceMonitors
+      - name: The observability stack
+        run: deploy/k3s/obs-up.sh
+      # Exactly as the chaos lab runs it (ADR 0021 decision 1): the detector is graded there later (8.5)
+      - name: The whole shop, as in the chaos lab
+        env:
+          SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml
+        run: deploy/k3s/shop-up.sh
+      # Locust's own pass / fail doesn't stop the job: a few errors are part of a real day's data, and the export must
+      # run either way. Its summary stays in the log, its exit code goes into the file's note.
+      - name: A slice of the day (Locust, loadgen/daily.py)
+        run: |
+          DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
+          export DEMO_USERS_PASSWORD
+          echo "from hour $OFFSET of the day, for $HOURS h"
+          date -u +%s > "$RUNNER_TEMP/start"
+          status=0
+          (cd loadgen && LOADGEN_DAY_OFFSET="$OFFSET" LOADGEN_DAY_HOURS="$HOURS" \
+            uv run locust -f daily.py --headless --host http://localhost --only-summary) || status=$?
+          date -u +%s > "$RUNNER_TEMP/end"
+          echo "$status" > "$RUNNER_TEMP/locust-exit"
+          if [ "$status" != 0 ]; then echo "::warning::Locust ended with $status: errors other than correct 429s (summary above)"; fi
+      # Also after a failed or broken step: whatever was collected until then is kept
+      - name: Every feature from Prometheus to CSV.gz
+        if: ${{ !cancelled() }}
+        run: |
+          start=$(cat "$RUNNER_TEMP/start" 2> /dev/null || true)
+          end=$(cat "$RUNNER_TEMP/end" 2> /dev/null || date -u +%s)
+          if [ -z "$start" ]; then echo "::error::the shopping never started: nothing to export"; exit 1; fi
+          kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
+          proxy=$!
+          trap 'kill $proxy 2> /dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null && break; sleep 2; done
+          mkdir -p normal-data
+          status=0
+          (cd ml/anomaly-detector && uv run python export.py --prometheus "$PROMETHEUS" --start "$start" --end "$end" \
+            --out "../../normal-data/$NAME.csv.gz") || status=$?
+          # Where the file came from (ADR 0021 decision 5): enough to find the run, the commit and the images again
+          jq -n --arg name "$NAME" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" --arg commit "$GITHUB_SHA" --arg offset "$OFFSET" --arg hours "$HOURS" \
+            --arg start "$start" --arg end "$end" --arg locust "$(cat "$RUNNER_TEMP/locust-exit" 2> /dev/null || echo none)" \
+            --arg export "$status" --arg tag "$(awk '$1 == "tag:" {print $2; exit}' deploy/helm/opspilot/values.yaml)" \
+            '{name: $name, run: $run, attempt: ($attempt | tonumber), commit: $commit, image_tag: $tag,
+              day_offset_hours: ($offset | tonumber), day_hours: ($hours | tonumber),
+              start: ($start | tonumber), end: ($end | tonumber), locust_exit: $locust, export_exit: ($export | tonumber)}' \
+            > "normal-data/$NAME.json"
+          cat "normal-data/$NAME.json"
+          exit $status
+      # The state at the end, for the note: pods that restarted are in the data too, and Prometheus' own memory
+      # says whether 5 h fit in its 1 Gi
+      - name: The cluster at the end
+        if: ${{ !cancelled() }}
+        run: |
+          kubectl get pods --namespace opspilot-apps --output wide || true
+          kubectl get hpa --namespace opspilot-apps || true
+          kubectl top pods --namespace opspilot-obs || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: normal-data-${{ env.NAME }}
+          path: normal-data/
+          if-no-files-found: ignore
+          retention-days: 90   # the most GitHub keeps; the dataset itself is committed (8.1e)
+      # Only when something failed: what ran where, the events, every pod's log
+      - if: failure()
+        run: |
+          mkdir -p normal-logs
+          kubectl get nodes,pods -A --output wide > normal-logs/overview.txt 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > normal-logs/events.txt 2>&1 || true
+          for namespace in opspilot-apps opspilot-data opspilot-obs; do
+            for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
+              file="normal-logs/$namespace-${pod#pod/}"
+              kubectl describe --namespace "$namespace" "$pod" > "$file.describe.txt" 2>&1 || true
+              kubectl logs --namespace "$namespace" "$pod" --all-containers --tail=1000 > "$file.log" 2>&1 || true
+            done
+          done
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: normal-logs-${{ env.NAME }}
+          path: normal-logs/
+          retention-days: 7

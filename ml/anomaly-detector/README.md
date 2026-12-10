@@ -7,6 +7,7 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 |---|---|---|
 | `features.yaml` | the exact PromQL behind every number the detector reads: 60 features, 13–17 per service | 8.1b |
 | `export.py` | asks Prometheus for every feature over a time range and writes a CSV.gz, a row every 15 s | 8.1b |
+| [`normal-traffic`](../../.github/workflows/normal-traffic.yml) | the workflow that makes the training data: the chaos lab's cluster, a slice of the day's shopping, then the export | 8.1d |
 | the model, thresholds, serving | not built yet | 8.2–8.4 |
 
 ## The features (`features.yaml`)
@@ -30,9 +31,24 @@ so it's found before a 24 h collection, not after.
 uv sync
 uv run python export.py --list                     # every feature and its query; touches nothing
 uv run python export.py --prometheus http://localhost:9090 \
-  --start 2026-12-10T10:00:00Z --end 2026-12-10T15:00:00Z --out data/normal/day1-slice0.csv.gz
+  --start 2026-12-10T10:00:00Z --end 2026-12-10T15:00:00Z --out data/normal/day1-segment1.csv.gz
 ```
-In CI Prometheus is reached through a port-forward to the cluster (the `normal-traffic` workflow, step 8.1b).
+
+## Collecting normal data (the `normal-traffic` workflow)
+One simulated day is played by **5 CI jobs at the same time**, each on its own fresh cluster set up exactly like the
+chaos lab (three kind nodes, `values-chaos.yaml`, the observability stack), each playing its slice of
+[`loadgen/daily.py`](../../loadgen/README.md#the-daily-load-dailypy): from hour 0, 4.8, 9.6, 14.4 and 19.2, for 5 h
+(12 min overlap). At the end each job exports every feature from its own Prometheus and keeps two files as an
+artifact `normal-data-<day>-segment<n>` (90 days): the CSV.gz and a JSON note of where it came from (run, commit,
+image tag, slice, start / end, Locust's exit code). The data from Locust's start is all kept, including the first
+minute's ramp-up; training decides what to skip (8.2).
+```bash
+gh workflow run normal-traffic -f day=day1 -f hours=5   # ~6 h, 5 of the 20 free job slots; day2 = the false-alarm day
+gh run download <run id> --pattern 'normal-data-*' --dir data/normal/day1   # then commit them (8.1e)
+```
+On a pull request that changes the features, the export, the daily load or the lab's values, it runs one 24-min
+segment at the day's peak instead (60 shoppers, order lists): proof that the busiest load runs clean and that every
+feature has data on the real cluster.
 
 ## Develop
 ```bash
