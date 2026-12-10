@@ -32,11 +32,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // The rate limits, end to end: the whole gateway with a real Redis (Testcontainers) in front of fake services.
 // Small limits with a 10 s window, so a test finishes long before its window would slide; Redis is emptied
 // before each test, so every test starts with full budgets.
+// Redis gets 2 s per command here, not the gateway's 100 ms: this test checks the counting, not the speed, and on a
+// busy CI machine even the FLUSHALL before a test took longer than 100 ms (2 tests errored, main after #84). Failing
+// open when Redis is gone is RateLimitFailOpenTest's job.
 @SpringBootTest(properties = {
         "gateway.demo-users.enabled=true", "gateway.demo-users.password=" + RateLimitIntegrationTest.PASSWORD,
         "gateway.rate-limit.user.requests=5", "gateway.rate-limit.user.window=10s",
         "gateway.rate-limit.anonymous.requests=3", "gateway.rate-limit.anonymous.window=10s",
-        "gateway.rate-limit.login.requests=2", "gateway.rate-limit.login.window=10s"})
+        "gateway.rate-limit.login.requests=2", "gateway.rate-limit.login.window=10s",
+        "spring.data.redis.timeout=2s"})
 @AutoConfigureMockMvc
 @AutoConfigureMetrics   // so /actuator/prometheus exists
 @Import(RedisTestcontainersConfiguration.class)
