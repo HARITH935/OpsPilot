@@ -208,6 +208,17 @@ Proven in CI on the three-node cluster (`k8s`) and, for the laptop version, in D
 | Rate-limited requests visible in Grafana | a burst of 30 requests | 20 refused with 429, counted in `gateway_ratelimit_rejected_total` |
 | The same stack on the laptop | [`deploy/docker/obs-check.sh`](deploy/docker/obs-check.sh) in `e2e` | an order followed through metrics, trace and logs; Grafana's dashboards and Kafka numbers |
 
+## What Phase 7 can do
+A failure lab with known answers, in CI (`chaos`: the three-node cluster, a year of old orders, the observability stack
+and Chaos Mesh, ~50 min for all 12):
+| | Shown by | Result (`main`, [run 48541851563](https://github.com/HARITH935/OpsPilot/actions/runs/48541851563), 2026-12-10) |
+|---|---|---|
+| 12 failures on demand, each with its ground truth | [`chaos/scenarios/`](chaos/scenarios) C01–C12, [`run.py`](chaos/README.md) | 12 of 12 passed: each signal quiet before, then crossed its line 5–165 s after the injection |
+| Every fault undone, always | the runner's revert (in a `finally`, also when a scenario fails) | 12 of 12 reverted; afterwards an order `CONFIRMED` again within 1–98 s |
+| Each fault visible in Grafana | annotations on all 6 dashboards | 12 red bands from injection to revert (35–225 s), read back from Grafana's API |
+| Can't hit what it mustn't | [`chaos-check.sh`](deploy/k3s/chaos-check.sh) | a pod kill aimed at `opspilot-data` does nothing; Chaos Mesh only reaches `opspilot-apps` |
+| What to do when it happens | [runbooks](docs/runbooks) C01–C12 | what you see, where to look, how to confirm, the fix, and what not to do |
+
 ## Checks on every pull request (CI)
 GitHub Actions runs these on every PR to `main` and every push to `main`; a PR can only be merged when they pass:
 | Check | Runs | When |
