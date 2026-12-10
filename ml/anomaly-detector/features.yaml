@@ -1,0 +1,108 @@
+# The numbers the anomaly detector reads (step 8.1b, ADR 0021 decision 4). One file, read twice: by export.py, which
+# turns a normal day on the CI cluster into training data, and later by the detector itself, which asks the same
+# questions every 15 s. So training and serving compute exactly the same numbers.
+#
+# Every query gives ONE series for the whole service: summed over its pods, so a pod the HPA adds creates no new
+# series. Rates over 1 minute (4 scrapes): short enough to show a fault quickly, long enough to be steady.
+# A query can have no data at a moment (no request in the last minute → no latency): the export writes an empty cell,
+# and step 8.2 decides what an empty cell means. Counters that only exist after their first event (429s, cache
+# errors, cancelled orders) end in "or vector(0)", so "none yet" is 0, not empty.
+#
+# {service} is replaced by the service's name, which is also its Prometheus job, its container, its Deployment and its
+# Kafka consumer group. A template is shared; "own" features exist for one service only.
+
+step_seconds: 15
+
+templates:
+  requests_per_s: >-
+    sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="{service}", uri!~"/actuator.*"}[1m]))
+  error_share_5xx: >-
+    (sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="{service}", uri!~"/actuator.*",
+    status=~"5.."}[1m])) or vector(0))
+    / sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="{service}", uri!~"/actuator.*"}[1m]))
+  latency_p95_s: >-
+    histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps",
+    job="{service}", uri!~"/actuator.*"}[1m])))
+  latency_p99_s: >-
+    histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps",
+    job="{service}", uri!~"/actuator.*"}[1m])))
+  heap_bytes: >-
+    sum(jvm_memory_used_bytes{namespace="opspilot-apps", job="{service}", area="heap"})
+  gc_share: >-
+    sum(rate(jvm_gc_pause_seconds_sum{namespace="opspilot-apps", job="{service}"}[1m]))
+  cpu_cores: >-
+    sum(rate(container_cpu_usage_seconds_total{namespace="opspilot-apps", container="{service}"}[1m]))
+  memory_bytes: >-
+    sum(container_memory_working_set_bytes{namespace="opspilot-apps", container="{service}"})
+  restarts: >-
+    sum(increase(kube_pod_container_status_restarts_total{namespace="opspilot-apps", container="{service}"}[2m]))
+  pods_ready: >-
+    sum(kube_deployment_status_replicas_available{namespace="opspilot-apps", deployment="{service}"})
+  db_connections_active: >-
+    sum(hikaricp_connections_active{namespace="opspilot-apps", job="{service}"})
+  db_wait_s: >-
+    sum(rate(hikaricp_connections_acquire_seconds_sum{namespace="opspilot-apps", job="{service}"}[1m]))
+    / sum(rate(hikaricp_connections_acquire_seconds_count{namespace="opspilot-apps", job="{service}"}[1m]))
+  consumer_lag: >-
+    sum(kafka_consumergroup_lag{consumergroup="{service}"})
+  outbox_backlog: >-
+    sum(outbox_backlog_events{namespace="opspilot-apps", job="{service}"})
+
+services:
+  api-gateway:
+    templates: [requests_per_s, error_share_5xx, latency_p95_s, latency_p99_s, heap_bytes, gc_share, cpu_cores,
+                memory_bytes, restarts, pods_ready]
+    own:
+      # 401 / 403 / 404 ..., without the 429s, which have their own feature
+      error_share_4xx: >-
+        (sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="api-gateway",
+        uri!~"/actuator.*", status=~"4..", status!="429"}[1m])) or vector(0))
+        / sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="api-gateway",
+        uri!~"/actuator.*"}[1m]))
+      rate_limited_per_s: >-
+        sum(rate(gateway_ratelimit_rejected_total{namespace="opspilot-apps", job="api-gateway"}[1m])) or vector(0)
+      redis_errors_per_s: >-
+        sum(rate(gateway_ratelimit_redis_errors_total{namespace="opspilot-apps", job="api-gateway"}[1m]))
+        or vector(0)
+      breakers_open: >-
+        sum(resilience4j_circuitbreaker_state{namespace="opspilot-apps", job="api-gateway", state!="closed"})
+
+  order-service:
+    templates: [requests_per_s, error_share_5xx, latency_p95_s, latency_p99_s, heap_bytes, gc_share, cpu_cores,
+                memory_bytes, restarts, pods_ready, db_connections_active, db_wait_s, consumer_lag, outbox_backlog]
+    own:
+      # The staff's order list on its own: empty while nobody lists orders
+      order_list_p95_s: >-
+        histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace="opspilot-apps",
+        job="order-service", method="GET", uri="/api/orders"}[1m])))
+      orders_cancelled_per_min: >-
+        (sum(rate(saga_orders_total{namespace="opspilot-apps", job="order-service", outcome="cancelled"}[1m]))
+        or vector(0)) * 60
+      saga_p95_s: >-
+        histogram_quantile(0.95, sum by (le) (rate(saga_duration_seconds_bucket{namespace="opspilot-apps",
+        job="order-service"}[1m])))
+
+  inventory-service:
+    templates: [requests_per_s, error_share_5xx, latency_p95_s, latency_p99_s, heap_bytes, gc_share, cpu_cores,
+                memory_bytes, restarts, pods_ready, db_connections_active, db_wait_s, consumer_lag, outbox_backlog]
+    own:
+      cache_hit_share: >-
+        sum(rate(cache_requests_total{namespace="opspilot-apps", job="inventory-service", result="hit"}[1m]))
+        / sum(rate(cache_requests_total{namespace="opspilot-apps", job="inventory-service"}[1m]))
+      cache_errors_per_s: >-
+        sum(rate(cache_errors_total{namespace="opspilot-apps", job="inventory-service"}[1m])) or vector(0)
+
+  # No HTTP features: nobody calls payment-service's API, its work arrives through Kafka
+  payment-service:
+    templates: [heap_bytes, gc_share, cpu_cores, memory_bytes, restarts, pods_ready, db_connections_active, db_wait_s,
+                consumer_lag, outbox_backlog]
+    own:
+      # Calls to the (simulated) payment provider through its circuit breaker, and how many failed
+      provider_calls_per_s: >-
+        sum(rate(resilience4j_circuitbreaker_calls_seconds_count{namespace="opspilot-apps", job="payment-service"}[1m]))
+        or vector(0)
+      provider_failed_per_s: >-
+        sum(rate(resilience4j_circuitbreaker_calls_seconds_count{namespace="opspilot-apps", job="payment-service",
+        kind="failed"}[1m])) or vector(0)
+      breakers_open: >-
+        sum(resilience4j_circuitbreaker_state{namespace="opspilot-apps", job="payment-service", state!="closed"})
