@@ -40,8 +40,10 @@ chaos lab (three kind nodes, `values-chaos.yaml`, the observability stack), each
 [`loadgen/daily.py`](../../loadgen/README.md#the-daily-load-dailypy): from hour 0, 4.8, 9.6, 14.4 and 19.2, for 5 h
 (12 min overlap). At the end each job exports every feature from its own Prometheus and keeps two files as an
 artifact `normal-data-<day>-segment<n>` (90 days): the CSV.gz and a JSON note of where it came from (run, commit,
-image tag, slice, start / end, Locust's exit code). The data from Locust's start is all kept, including the first
-minute's ramp-up; training decides what to skip (8.2).
+image tag, slice, start / end, Locust's exit code). Shopping starts **15 min before the slice and isn't recorded**: each
+job starts on a cold cluster, and in the first proof run the jump from nothing to 60 shoppers gave ~2.5 min of 5xx and
+an open breaker until the autoscaler had added pods (then 20 min without a single 5xx). A real day never jumps like
+that, so it isn't normal.
 ```bash
 gh workflow run normal-traffic -f day=day1 -f hours=5   # ~6 h, 5 of the 20 free job slots; day2 = the false-alarm day
 gh run download <run id> --pattern 'normal-data-*' --dir data/normal/day1   # then commit them (8.1e)

@@ -28,7 +28,7 @@ on:
         required: true
         default: day1
       hours:
-        description: "Hours each segment plays (they start 4.8 h apart, so 5 = 12 min overlap; at most 5.3)"
+        description: "Hours each segment records (they start 4.8 h apart, so 5 = 12 min overlap; at most 5.2)"
         required: true
         default: "5"
 
@@ -63,9 +63,9 @@ jobs:
           fi
           # Checked here, not in the shape: a typo must fail in seconds, not after 10 min of cluster setup
           if ! [[ "$DAY" =~ ^[a-z0-9-]{1,20}$ ]]; then echo "::error::day must be a short name like day1"; exit 1; fi
-          if ! awk -v h="$HOURS" 'BEGIN { exit !(h ~ /^[0-9]+(\.[0-9]+)?$/ && h > 0 && h <= 5.3) }'; then
-            # 5.3 h of shopping + ~10 min of setup + the export stay under the job's 350 min (GitHub's cap is 6 h)
-            echo "::error::hours must be a number above 0 and at most 5.3"; exit 1
+          if ! awk -v h="$HOURS" 'BEGIN { exit !(h ~ /^[0-9]+(\.[0-9]+)?$/ && h > 0 && h <= 5.2) }'; then
+            # 15 min warm-up + 5.2 h of shopping + ~12 min of setup + the export stay under the job's 350 min (GitHub's cap is 6 h)
+            echo "::error::hours must be a number above 0 and at most 5.2"; exit 1
           fi
           echo "day=$DAY" >> "$GITHUB_OUTPUT"
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
@@ -79,7 +79,7 @@ jobs:
       matrix:
         segment: ${{ fromJSON(needs.plan.outputs.segments) }}
     runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + the observability stack
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 350 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 75 || 350 }}
     env:
       KIND_CONFIG: deploy/k3s/kind-config-ci.yaml   # three nodes, as in the chaos workflow
       # Prometheus through `kubectl proxy`, as in the chaos workflow
@@ -87,6 +87,11 @@ jobs:
       OFFSET: ${{ matrix.segment.offset }}
       HOURS: ${{ needs.plan.outputs.hours }}
       NAME: ${{ needs.plan.outputs.day }}-segment${{ matrix.segment.n }}
+      # Shopping starts this long before the slice and isn't recorded. Each job starts on a cold cluster, three of the
+      # five at 38-60 shoppers: in the first proof run (PR #93) the first ~2.5 min had a cold order pod, the gateway's
+      # breaker open and 30-55 % 5xx until the HPA had added pods; then 20 min without one. A real day never jumps
+      # from nothing to the peak, so that start isn't normal and stays out of the data.
+      WARMUP_MINUTES: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
@@ -125,15 +130,18 @@ jobs:
           SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml
         run: deploy/k3s/shop-up.sh
       # Locust's own pass / fail doesn't stop the job: a few errors are part of a real day's data, and the export must
-      # run either way. Its summary stays in the log, its exit code goes into the file's note.
-      - name: A slice of the day (Locust, loadgen/daily.py)
+      # run either way. Its summary (warm-up included) stays in the log, its exit code goes into the file's note.
+      - name: A slice of the day (Locust, loadgen/daily.py), after a warm-up
         run: |
           DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
           export DEMO_USERS_PASSWORD
-          echo "from hour $OFFSET of the day, for $HOURS h"
-          date -u +%s > "$RUNNER_TEMP/start"
+          # The day's clock starts the warm-up earlier (23:45 for the slice from 00:00: the shape wraps at midnight)
+          from=$(awk -v o="$OFFSET" -v w="$WARMUP_MINUTES" 'BEGIN { f = o - w / 60; if (f < 0) f += 24; print f }')
+          total=$(awk -v h="$HOURS" -v w="$WARMUP_MINUTES" 'BEGIN { print h + w / 60 }')
+          echo "warm-up from hour $from, then the slice from hour $OFFSET for $HOURS h ($total h of shopping)"
+          date -u +%s > "$RUNNER_TEMP/locust-start"
           status=0
-          (cd loadgen && LOADGEN_DAY_OFFSET="$OFFSET" LOADGEN_DAY_HOURS="$HOURS" \
+          (cd loadgen && LOADGEN_DAY_OFFSET="$from" LOADGEN_DAY_HOURS="$total" \
             uv run locust -f daily.py --headless --host http://localhost --only-summary) || status=$?
           date -u +%s > "$RUNNER_TEMP/end"
           echo "$status" > "$RUNNER_TEMP/locust-exit"
@@ -142,9 +150,14 @@ jobs:
       - name: Every feature from Prometheus to CSV.gz
         if: ${{ !cancelled() }}
         run: |
-          start=$(cat "$RUNNER_TEMP/start" 2> /dev/null || true)
+          locust_start=$(cat "$RUNNER_TEMP/locust-start" 2> /dev/null || true)
           end=$(cat "$RUNNER_TEMP/end" 2> /dev/null || date -u +%s)
-          if [ -z "$start" ]; then echo "::error::the shopping never started: nothing to export"; exit 1; fi
+          if [ -z "$locust_start" ]; then echo "::error::the shopping never started: nothing to export"; exit 1; fi
+          # The slice starts after the warm-up. If Locust broke before even that, keep what there is (the note says so)
+          start=$((locust_start + WARMUP_MINUTES * 60))
+          if [ "$end" -le $((start + 60)) ]; then
+            echo "::warning::the shopping ended within the warm-up: exporting from its start"; start=$locust_start
+          fi
           kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
           proxy=$!
           trap 'kill $proxy 2> /dev/null || true' EXIT
@@ -156,11 +169,11 @@ jobs:
           # Where the file came from (ADR 0021 decision 5): enough to find the run, the commit and the images again
           jq -n --arg name "$NAME" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --arg attempt "$GITHUB_RUN_ATTEMPT" --arg commit "$GITHUB_SHA" --arg offset "$OFFSET" --arg hours "$HOURS" \
-            --arg start "$start" --arg end "$end" --arg locust "$(cat "$RUNNER_TEMP/locust-exit" 2> /dev/null || echo none)" \
+            --arg lstart "$locust_start" --arg start "$start" --arg end "$end" --arg locust "$(cat "$RUNNER_TEMP/locust-exit" 2> /dev/null || echo none)" \
             --arg export "$status" --arg tag "$(awk '$1 == "tag:" {print $2; exit}' deploy/helm/opspilot/values.yaml)" \
             '{name: $name, run: $run, attempt: ($attempt | tonumber), commit: $commit, image_tag: $tag,
               day_offset_hours: ($offset | tonumber), day_hours: ($hours | tonumber),
-              start: ($start | tonumber), end: ($end | tonumber), locust_exit: $locust, export_exit: ($export | tonumber)}' \
+              locust_start: ($lstart | tonumber), start: ($start | tonumber), end: ($end | tonumber), locust_exit: $locust, export_exit: ($export | tonumber)}' \
             > "normal-data/$NAME.json"
           cat "normal-data/$NAME.json"
           exit $status
