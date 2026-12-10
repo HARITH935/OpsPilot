@@ -185,6 +185,8 @@ jobs:
           kubectl get pods --namespace opspilot-apps --output wide || true
           kubectl get hpa --namespace opspilot-apps || true
           kubectl top pods --namespace opspilot-obs || true
+          # The smallest product of the seed (100 units) still has plenty: LAB_STOCK worked (ADR 0021, addendum)
+          curl -s -m 10 http://localhost/api/products/SKU-9 | jq -c '{sku, stock, reserved, available}' || true
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
