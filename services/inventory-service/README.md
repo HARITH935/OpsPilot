@@ -172,6 +172,7 @@ curl -s localhost:8083/actuator/prometheus | grep ^cache_
 | `PRODUCT_CACHE_TTL` | `60s` | How long a copy is kept (1 s … 1 h); also the longest a copy can be out of date. A wrong value stops the start |
 | `CHAOS_CONSUMER_DELAY_MS` | `0` | **Chaos flag** (scenario C07, ADR 0018): each `orders.events` message waits this long before it is handled, so the consumer lag grows (0 … 10000; a WARN at start when on). Set only by `chaos/run.py` |
 | `CHAOS_LEAKY_CACHE` | `false` | **Chaos flag** (scenario C02, ADR 0018): turns on `LocalProductCache`, an in-memory product cache with two deliberate bugs (the key holds the request time, so it never hits and never evicts; each entry keeps a 128 KB buffer): about 128 KB of heap lost per `GET /api/products/{sku}`. A real leak for the detector to notice and Phase 10 to fix. Set only by `chaos/run.py` |
+| `LAB_STOCK` | `0` | Units on hand for every product but `SKU-10`, set at startup by `R__lab_stock.sql` (0 … 10000000), so the chaos lab's long runs never sell out ([ADR 0021](../../docs/adr/0021-phase8-foundations.md), addendum). Only ever raises stock; 0 changes nothing. Only the chaos cluster sets it |
 
 ## Database
 Migrations in `src/main/resources/db/migration/`:
@@ -181,6 +182,11 @@ Migrations in `src/main/resources/db/migration/`:
 - `V4__add_returned_reservations.sql`: the status `RETURNED` (committed stock of an order cancelled after all, ADR 0006)
 
 Never edit a merged migration — add the next `V<n>__...sql`.
+
+One **repeatable** migration (`R__`), run again by Flyway whenever its text changes; its setting is part of the text,
+so it runs again whenever that setting changes:
+- `R__lab_stock.sql`: raises every product but `SKU-10` to `LAB_STOCK` units (when above 0 and above what's there), and
+  bumps `version`, so a reservation that read the old row retries
 
 ## Packages
 `controller` → `service` → `repository` → database. `dto` = API shapes, `model` = JPA entities,
