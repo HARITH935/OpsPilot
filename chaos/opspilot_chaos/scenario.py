@@ -87,7 +87,10 @@ class Action(_Strict):
         if self.scale:
             return f"scale {self.scale.kind.lower()}/{self.scale.name} to {self.scale.replicas}"
         assert self.chaos_mesh is not None
-        return f"create a {self.chaos_mesh.kind} ({self.chaos_mesh.spec.get('action', '?')})"
+        spec = self.chaos_mesh.spec
+        # PodChaos / NetworkChaos say what they do in `action`; a StressChaos has none, its `stressors` say it
+        what = spec.get("action") or ", ".join(spec.get("stressors") or {}) or "?"
+        return f"create a {self.chaos_mesh.kind} ({what})"
 
 
 class Signal(_Strict):

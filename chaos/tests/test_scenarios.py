@@ -97,6 +97,19 @@ def test_the_fence_allows_the_shop() -> None:
     safety.check(chaos({"selector": {"namespaces": ["opspilot-apps"]}, "externalTargets": ["kafka.example"]}))
 
 
+@pytest.mark.parametrize(
+    ("kind", "spec", "described"),
+    [
+        ("PodChaos", {"action": "pod-kill"}, "create a PodChaos (pod-kill)"),
+        ("NetworkChaos", {"action": "delay"}, "create a NetworkChaos (delay)"),
+        ("StressChaos", {"stressors": {"cpu": {"workers": 1}}}, "create a StressChaos (cpu)"),  # no action field
+    ],
+)
+def test_a_chaos_mesh_step_says_what_it_does(kind: str, spec: dict[str, object], described: str) -> None:
+    action = scenario.Action.model_validate({"chaos_mesh": {"kind": kind, "spec": spec}})
+    assert action.describe() == described
+
+
 def test_prometheus_answers_are_read() -> None:
     vector = {"data": {"resultType": "vector", "result": [{"value": [0, "2"]}, {"value": [0, "1.5"]}]}}
     assert parse(vector) == 3.5

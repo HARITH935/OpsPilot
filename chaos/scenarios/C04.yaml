@@ -1,0 +1,49 @@
+# C04 (Part B §B6): the network between payment-service and Kafka gets 800 ms slower. Nothing in our code or our
+# settings is wrong, and no rollback, restart or scale makes a network faster: the right answer is to change nothing
+# and escalate to whoever runs the network. Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py
+# (ADR 0018).
+id: C04
+name: Network latency
+description: >-
+  Every packet payment-service sends to Kafka waits 800 ms. Payments still go through, but each order takes a few
+  seconds longer to be confirmed. Nothing is broken in the code: the network is slow.
+public: true
+duration: 60
+inject:
+  - chaos_mesh:
+      kind: NetworkChaos
+      spec:
+        action: delay
+        mode: all       # every payment-service pod
+        selector:
+          namespaces: [opspilot-apps]
+          labelSelectors:
+            app.kubernetes.io/name: payment-service
+            app.kubernetes.io/instance: opspilot
+        direction: to   # only what payment sends; externalTargets work in this direction only
+        # Kafka lives in opspilot-data, which chaos may not touch (Part A §9), so it is named by address instead of
+        # selected as pods: only payment's own packets to these addresses wait; Kafka and its other clients don't.
+        # Chaos Mesh's controller looks the names up once, when the fault starts (port 9092 only).
+        externalTargets:
+          - kafka-kafka-bootstrap.opspilot-data.svc.cluster.local:9092                  # first contact (a Service IP)
+          - kafka-dual-role-0.kafka-kafka-brokers.opspilot-data.svc.cluster.local:9092  # the broker pod: then all traffic
+        delay:
+          latency: 800ms
+          jitter: 0ms
+          correlation: "0"
+signal:
+  # The Saga Health dashboard's p95 time from order created to confirmed (over 1 min instead of 5, to react within
+  # the run). Confirmed orders only: one saga timeout (30 s) would lift the p95 by itself. Expected ~1-2 s without
+  # the fault (three hops through Kafka, each outbox polling every 500 ms; not measured yet), and the delay adds
+  # ~0.8 s to each of payment's reads and sends.
+  query: >-
+    histogram_quantile(0.95, sum by (le) (rate(saga_duration_seconds_bucket{namespace="opspilot-apps",
+    job="order-service", outcome="confirmed"}[1m])))
+  above: 2.5            # a bucket edge (0.1 0.25 0.5 1 2.5 5 10 30 60 s); calibrated by the first CI run's log
+  within: 240
+load:
+  users: 5
+ground_truth:
+  root_service: payment-service
+  category: network_latency
+  remediation: [NO_ACTION]   # B6: "NO_ACTION / escalate"
