@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Phase 8 (ADR 0021): learn what normal telemetry looks like, raise an alarm when the present doesn't fit"
 requires-python = ">=3.11"
 dependencies = [
+    "numpy>=2.4,<2.5",     # arrays for the windows; 2.5 needs Python 3.12, the project runs 3.11
     "pydantic>=2.14,<3",   # features.yaml is checked against a model
     "pyyaml>=6.0,<7",      # features.yaml is YAML
+    "torch>=2.15,<2.16",   # the LSTM autoencoder (Part B §B4); on Linux the CPU-only build, see below
 ]
 
 [dependency-groups]
@@ -13,6 +15,16 @@ dev = ["pytest>=9.2,<10", "ruff>=0.17,<0.18"]
 
 [tool.uv]
 package = false   # scripts and their helpers, not a library to install
+
+# PyPI's torch for Linux brings NVIDIA's GPU libraries (~2.5 GB). CI and the cluster have no GPU, so on Linux it comes
+# from PyTorch's own CPU-only index (~200 MB). On macOS PyPI's build has no GPU libraries anyway.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true   # only for the packages that name it in [tool.uv.sources], never for anything else
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.ruff]
 line-length = 120
@@ -24,3 +36,5 @@ select = ["E", "F", "W", "I", "UP", "B"]   # pycodestyle, pyflakes, import order
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]   # so the tests can import opspilot_detector from this folder
+addopts = "-m 'not slow'"   # the quick tests by default (and in CI); the slow ones with: uv run pytest -m slow
+markers = ["slow: trains for minutes; run on demand with -m slow"]

@@ -8,7 +8,8 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `features.yaml` | the exact PromQL behind every number the detector reads: 60 features, 13–17 per service | 8.1b |
 | `export.py` | asks Prometheus for every feature over a time range and writes a CSV.gz, a row every 15 s | 8.1b |
 | [`normal-traffic`](../../.github/workflows/normal-traffic.yml) | the workflow that makes the training data: the chaos lab's cluster, a slice of the day's shopping, then the export | 8.1d |
-| the model, thresholds, serving | not built yet | 8.2–8.4 |
+| `opspilot_detector/model.py` | the LSTM autoencoder (B4's sizes), its training with early stopping, per-feature errors | 8.2a |
+| the data pipeline, thresholds, serving | not built yet | 8.2b–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -52,8 +53,26 @@ On a pull request that changes the features, the export, the daily load or the l
 segment at the day's peak instead (60 shoppers, order lists): proof that the busiest load runs clean and that every
 feature has data on the real cluster.
 
+## The model (`opspilot_detector/model.py`)
+One per service. It reads a window of 40 steps (10 min) of that service's features, squeezes it into 16 numbers and
+rebuilds the 40 steps from them: encoder LSTM 2 × 64 → 16 → decoder LSTM 2 × 64 (Part B §B4). Trained on normal
+windows only; the **reconstruction error** (mean squared, per window) is the anomaly score, and the error per feature
+says which signals broke. `train()` uses Adam and **early stopping**: it keeps the epoch that scored best on the
+validation windows and stops once `patience` epochs brought nothing better. The same seed gives the same model.
+
+What the tests found on made-up data (sine waves as "normal", a spike or a dead signal as "broken"):
+- **It learns in steps**, plateau then drop, and a full wave within the window comes last: with ~640 updates only the
+  slowest wave is learned, with ~3,800 (about what one service's real data gives) all three, 14-16× better than
+  guessing each window's middle (`uv run pytest -m slow`, ~2 min). Hence a generous `patience` (10).
+- **Raw per-feature errors can't be compared across features:** a feature the model rebuilds poorly even when all is
+  well always looks worst. Blame must compare each feature with its own normal error level (step 8.3).
+- Broken windows score above all 200 unseen normal ones, for every feature and both kinds of break.
+
+PyTorch comes from PyTorch's CPU-only index on Linux (PyPI's Linux build brings ~2.5 GB of GPU libraries).
+
 ## Develop
 ```bash
 uv run pytest -q && uv run ruff check . && uv run ruff format --check .
+uv run pytest -q -m slow   # the model with a real amount of training (~2 min)
 ```
 The tests use a stand-in Prometheus (a fake, and a small local web server), so no cluster is needed.
