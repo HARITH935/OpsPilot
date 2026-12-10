@@ -26,6 +26,11 @@ log shows the normal value next to the fault's, not just whether a line was cros
 Just before the fault it also logs how many pods each touched Deployment has (`pods_before`): with the HPA at 3
 pods, a leak is spread over 3 heaps and a slow Kafka reader has 2 helpers (ADR 0019).
 
+With `--grafana URL` each fault is also marked on every dashboard: a red band, tagged `chaos` and `Cxx`, from the
+moment it's injected to the moment it's reverted (Grafana's annotations API, as its admin, password from
+`GRAFANA_ADMIN_PASSWORD`). The mark is a help for whoever reads the dashboards, not part of the test: if Grafana
+doesn't answer, the runner logs it and carries on.
+
 A scenario passes only if all of that happened. The result (times, signal values, errors) is printed, and with
 `--results DIR` written as `DIR/Cxx.json`.
 
@@ -40,22 +45,25 @@ uv run pytest -q && uv run ruff check . && uv run ruff format --check .
 # A real run (CI): the cluster in kubectl's current context with Chaos Mesh, Prometheus, the front door,
 # and DEMO_USERS_PASSWORD in the environment for Locust's logged-in shoppers
 uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --shop http://localhost --results out/
+# ... and marked on Grafana's dashboards (GRAFANA_ADMIN_PASSWORD in the environment, never on the command line)
+uv run python run.py --scenario C11 --grafana http://localhost:13000 --prometheus http://localhost:9090 --shop http://localhost
 ```
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`. Exit code 0 only if every scenario passed |
+| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`. Exit code 0 only if every scenario passed |
 | `scenarios/Cxx.yaml` | One scenario each, as data; the format is in [scenarios/README.md](scenarios/README.md) |
 | `opspilot_chaos/scenario.py` | The scenario format as Pydantic models: a typo, an unknown category or two actions in one step is refused |
 | `opspilot_chaos/safety.py` | The namespace fence: every target must be in `opspilot-apps` |
 | `opspilot_chaos/runner.py` | The run above; records an undo step for each change it makes |
 | `opspilot_chaos/cluster.py` | The Kubernetes calls: set / unset env vars on a Deployment, scale, create / delete Chaos Mesh objects, "has every rollout settled?" |
 | `opspilot_chaos/prom.py` | One number from Prometheus (`/api/v1/query`) |
+| `opspilot_chaos/grafana.py` | The fault's mark on the dashboards: `POST /api/annotations` at injection, `PATCH` its end time at revert |
 | `opspilot_chaos/traffic.py` | Locust from `../loadgen` in the background, per scenario, in its own process group (stop ends all of it); the scenario's order list goes to it as `LOADGEN_ORDER_LIST_*` |
 | `opspilot_chaos/shop.py` | One order through the front door, followed until CONFIRMED or CANCELLED |
-| `tests/` | The runner against a fake cluster, a fake Prometheus and a fake clock: no cluster, runs in a second |
+| `tests/` | The runner against a fake cluster, a fake Prometheus, a fake Grafana and a fake clock; `grafana.py` against a small local web server. No cluster, runs in seconds |
 
 ## Safety: two fences
 

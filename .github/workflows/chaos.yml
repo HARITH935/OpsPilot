@@ -122,10 +122,24 @@ jobs:
         run: |
           kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
           proxy=$!
-          trap 'kill $proxy 2> /dev/null || true' EXIT
+          # Grafana through a port-forward to its pod, as obs-check.sh does it: the runner marks each fault there
+          graf=$(kubectl get pods -n opspilot-obs -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].metadata.name}' || true)
+          kubectl port-forward -n opspilot-obs "pod/$graf" 13000:3000 > "$RUNNER_TEMP/grafana-forward.log" 2>&1 &
+          forward=$!
+          trap 'kill $proxy $forward 2> /dev/null || true' EXIT
           for _ in $(seq 1 30); do curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null && break; sleep 2; done
           if ! curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null; then
             echo "::error::Prometheus doesn't answer through kubectl proxy"; cat "$RUNNER_TEMP/kubectl-proxy.log"; exit 1
+          fi
+          # The marks are a help for whoever reads the dashboards, not part of the test: without Grafana it runs anyway
+          grafana=()
+          if curl -sf --retry 15 --retry-delay 2 --retry-connrefused http://localhost:13000/api/health > /dev/null; then
+            grafana=(--grafana http://localhost:13000)
+            # Grafana's admin password of this run's .env (masked in the log), read by run.py from the environment
+            GRAFANA_ADMIN_PASSWORD=$(grep '^GRAFANA_ADMIN_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
+            export GRAFANA_ADMIN_PASSWORD
+          else
+            echo "::warning::Grafana doesn't answer: the faults won't be marked on the dashboards"
           fi
           # Locust's logged-in shoppers need the demo password of this run's .env (masked in the log)
           DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
@@ -133,7 +147,18 @@ jobs:
           # "all", or ids like "C11 C12"; empty only if the changes job broke: then the quick one
           if [ "$SCENARIOS" = all ]; then which=(--all); else read -ra which <<< "--scenario ${SCENARIOS:-C11}"; fi
           cd chaos
-          uv run python run.py "${which[@]}" --prometheus "$PROMETHEUS" --shop http://localhost --results ../chaos-results
+          status=0
+          uv run python run.py "${which[@]}" "${grafana[@]}" --prometheus "$PROMETHEUS" --shop http://localhost \
+            --results ../chaos-results || status=$?
+          # Proof the marks landed: each fault as a band from injection to revert. The password goes to curl through
+          # a config "file" made by printf (a bash builtin), never on a command line.
+          if [ ${#grafana[@]} -gt 0 ]; then
+            marks=$(curl -sf -m 10 --config <(printf 'user = "admin:%s"\n' "$GRAFANA_ADMIN_PASSWORD") \
+              'http://localhost:13000/api/annotations?tags=chaos&limit=100' \
+              | jq -r '.[] | "marked on the dashboards: \(.text), \((.timeEnd - .time) / 1000 | floor) s"' || true)
+            if [ -n "$marks" ]; then echo "$marks"; else echo "::warning::no chaos marks found in Grafana"; fi
+          fi
+          exit $status
       # One JSON per scenario (times, signal values, errors), kept also when it passed: the numbers for Phase 13
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
