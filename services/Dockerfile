@@ -38,15 +38,19 @@ RUN java -Djarmode=tools -jar /app.jar extract --layers --destination /layers
 
 # ── 2b. agent: fetch the OpenTelemetry Java agent (step 6.2b) ──────────────────────────────────────────────────────
 # With it, a service sends a trace of every request (HTTP in and out, database, Kafka, Redis) and its log lines to
-# the OpenTelemetry Collector, without a line of our code changing. Version 2.34.0 (released 2026-11-18), from Maven
-# Central; --checksum fails the build unless the download is exactly that file (the SHA-1 Maven Central publishes for
-# it matched the file this SHA-256 was taken from). A jar is the same on every chip, so this runs on the build machine.
+# the OpenTelemetry Collector, without a line of our code changing. Version 2.34.0 (released 2026-11-18).
+# --checksum fails the build unless the download is exactly that file: the SHA-256 Maven Central publishes for the
+# jar, and the one GitHub records for the release file (the same jar, byte for byte).
+# From the project's GitHub release, not Maven Central: on GitHub's CI machines Maven Central (behind Cloudflare)
+# sent another file three times (always sha256:f95609e6…, and not a cut-off copy of the jar), which --checksum
+# refused, so the build stopped. GitHub's machines fetch a GitHub release from GitHub itself.
+# A jar is the same on every chip, so this runs on the build machine.
 # Fetched here and copied into the run image, not ADDed there directly: in the first CI run the ADDed file could not
 # be read by the service's user 10001 ("Error opening zip file") even with ADD --chmod=644. A plain chmod here sets
 # the permissions of the folder and the file explicitly, and COPY keeps them.
 FROM --platform=$BUILDPLATFORM eclipse-temurin:21.0.13_9-jdk-noble AS agent
 ADD --checksum=sha256:da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d \
-    https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/2.34.0/opentelemetry-javaagent-2.34.0.jar \
+    https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar \
     /otel/opentelemetry-javaagent.jar
 RUN chmod 755 /otel && chmod 644 /otel/opentelemetry-javaagent.jar
 
