@@ -9,6 +9,11 @@ spring:
     open-in-view: false        # don't keep DB connections open while writing the HTTP response
     hibernate:
       ddl-auto: validate       # Flyway owns the schema; Hibernate only checks entities match it
+  flyway:
+    placeholders:              # filled into the repeatable migrations R__*.sql (ADR 0020). Keys only in lowercase and
+                               # hyphens: Spring passes such map keys on exactly as written (no renaming)
+      chaos-missing-index: ${chaos.missing-index}              # C03 (see chaos: below)
+      order-history-seed: ${ORDER_HISTORY_SEED:0}              # old orders to add (0 … 1000000); only the chaos lab sets it
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}   # Kafka from deploy/docker: reads inventory.events + payments.events, sends via the outbox
 
@@ -38,3 +43,4 @@ order:
 # Fault flags for the chaos lab (ADR 0018), off by default. Only chaos/run.py sets them, as env vars on the Deployment.
 chaos:
   order-error-rate: ${CHAOS_ORDER_ERROR_RATE:0.0}   # share of /api/orders requests answered 500 (C05: 0.3); 0 … 1
+  missing-index: ${CHAOS_MISSING_INDEX:false}       # C03: R__chaos_missing_index drops idx_orders_status_created_at

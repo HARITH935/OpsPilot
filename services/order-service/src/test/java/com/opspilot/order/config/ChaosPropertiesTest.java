@@ -16,7 +16,23 @@ class ChaosPropertiesTest {
 
     @Test
     void offWhenNotSet() {
-        contextRunner.run(context -> assertThat(context.getBean(ChaosProperties.class).orderErrorRate()).isZero());
+        contextRunner.run(context -> {
+            ChaosProperties chaos = context.getBean(ChaosProperties.class);
+            assertThat(chaos.orderErrorRate()).isZero();
+            assertThat(chaos.missingIndex()).isFalse();
+        });
+    }
+
+    @Test
+    void theMissingIndexFlagIsBound() {
+        contextRunner.withPropertyValues("chaos.missing-index=true")
+                .run(context -> assertThat(context.getBean(ChaosProperties.class).missingIndex()).isTrue());
+    }
+
+    @Test
+    void aMissingIndexFlagThatIsNotYesOrNoStopsTheStartup() {
+        contextRunner.withPropertyValues("chaos.missing-index=maybe")
+                .run(context -> assertThat(context).hasFailed());
     }
 
     @Test
