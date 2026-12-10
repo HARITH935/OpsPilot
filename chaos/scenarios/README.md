@@ -50,6 +50,9 @@ load:
   users: 5                      # Locust shoppers during the run (0–60; default 5)
   order_lists: 0                # weight of the order list next to the usual 5 : 5 : 1 : 2 (0–100; default 0 = none)
   order_list_status: PENDING    # which orders it lists: PENDING (default), CONFIRMED or CANCELLED
+  warmup: 0                     # seconds of this shopping before the quiet check (0–300; default 0). Needed when
+                                # only this load makes the signal: else "before" has no data, and a normal value
+                                # after the injection counts as the fault's (PR #85's first run, C03 and C06)
 ground_truth:                   # the right answer, for grading the detector and the agents
   root_service: payment-service
   category: external_dependency # config_error, code_bug, missing_index, network_latency, faulty_release,

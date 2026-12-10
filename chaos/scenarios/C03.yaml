@@ -29,6 +29,7 @@ load:
   users: 10
   order_lists: 3        # ~2 order lists a second next to the usual shopping
   order_list_status: PENDING   # the few orders the index finds at once; the many CONFIRMED ones are C06's load
+  warmup: 90            # the signal only exists once these shoppers list orders: measure "before" with the index
 ground_truth:
   root_service: order-service
   category: missing_index

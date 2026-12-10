@@ -113,9 +113,14 @@ class Runner:
 
     def _break_and_revert(self, scenario: Scenario, result: Result) -> None:
         signal = scenario.signal
+        if scenario.load.warmup:
+            self.log(f"      warm-up: {scenario.load.warmup} s of shopping before the fault")
+            self.sleep(scenario.load.warmup)
         result.signal_before = self._wait_for(
             lambda v: v is None or v <= signal.above, signal.query, self.quiet_wait, "before the fault"
         )
+        # Always shown: the normal value next to the fault's, to read how far apart they are (and set the line)
+        self.log(f"      signal before the fault: {_shown(result.signal_before)}")
         if result.signal_before is not None and result.signal_before > signal.above:
             result.errors.append(f"signal already above {signal.above} before the fault: {result.signal_before}")
             return

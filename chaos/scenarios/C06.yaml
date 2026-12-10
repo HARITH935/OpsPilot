@@ -34,6 +34,7 @@ load:
                         # load before the fault (each one also gets 2 connections): the log's "pods before" shows it.
   order_lists: 40       # ~2 in 3 requests are an order list: ~25-30 a second reach order-service
   order_list_status: CONFIRMED   # ~270k matching orders, counted for every page
+  warmup: 90            # "before" under this same load, with the normal pool: is waiting already normal here?
 ground_truth:
   root_service: order-service
   category: misconfigured_pool
