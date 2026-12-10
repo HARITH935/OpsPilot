@@ -7,3 +7,11 @@ order-service:
     # repeatable migration R__order_history_seed.sql. A missing index (C03) and a short connection pool (C06) only
     # hurt on a table this big: a few thousand orders are read in about a millisecond, index or not.
     ORDER_HISTORY_SEED: "300000"
+
+inventory-service:
+  env:
+    # A warehouse that doesn't run dry (ADR 0021, addendum): every product but SKU-10 raised to a million units at
+    # startup by the repeatable migration R__lab_stock.sql. The seed's 3,450 units sell out within minutes of steady
+    # shopping (the first normal-traffic proof run: cancellations from minute 15, 20 a minute by minute 23), and from
+    # then on every order is cancelled OUT_OF_STOCK: neither a 50-min chaos run nor a 5 h normal segment may see that.
+    LAB_STOCK: "1000000"

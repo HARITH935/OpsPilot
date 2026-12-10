@@ -6,9 +6,10 @@ global:
   image:
     registry: ghcr.io/harith935
     # The images CI published from main (images.yml): the same tag for all four. Phase 5's CI bumps it.
-    # main after PR #84: + the schema faults CHAOS_MISSING_INDEX and ORDER_HISTORY_SEED (7.4c, ADR 0020), as before the
-    # fault flags CHAOS_ORDER_ERROR_RATE, CHAOS_CONSUMER_DELAY_MS (7.3a) and CHAOS_LEAKY_CACHE (7.3b); all off by default
-    tag: sha-185b420
+    # main after PR #92: + LAB_STOCK in inventory (8.1c, ADR 0021 addendum), after the schema faults CHAOS_MISSING_INDEX
+    # and ORDER_HISTORY_SEED (7.4c, ADR 0020) and the fault flags CHAOS_ORDER_ERROR_RATE, CHAOS_CONSUMER_DELAY_MS (7.3a)
+    # and CHAOS_LEAKY_CACHE (7.3b); all off by default. (#88 in between: the same OpenTelemetry agent, another address)
+    tag: sha-fed36ac
 
 # Traces and logs (step 6.2c): every service runs the OpenTelemetry agent and sends to the Collector in opspilot-obs
 # (deploy/k3s/otel-collector-values.yaml). Written once here with a YAML anchor (&tracing), used by each service below
