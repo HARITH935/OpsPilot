@@ -21,6 +21,9 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 All 12 scenarios of Part B §B6 are here. C03 and C06 need the lab's history of old orders (ADR 0020): the chaos
 workflow installs the shop with [`values-chaos.yaml`](../../deploy/helm/opspilot/values-chaos.yaml).
 
+What to do when one of these happens, for whoever is on call: [`docs/runbooks/`](../../docs/runbooks/README.md), one
+runbook per id. They describe the failure, never the switch that causes it here.
+
 Why C01 and C10 count **restarts**, not unavailable pods: Kubernetes only removes an old pod once its new one is
 ready (the default rolling update), so the old pod keeps serving and "unavailable" stays at 0. The crashing new
 pod shows as restarts.
