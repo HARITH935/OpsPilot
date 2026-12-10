@@ -17,6 +17,7 @@ import logging
 import os
 import random
 from collections import deque
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -39,6 +40,18 @@ SKUS = [f"SKU-{n}" for n in range(1, 10)]
 # connection while they are counted. Read once, when Locust loads this file.
 ORDER_LIST_WEIGHT = int(os.environ.get("LOADGEN_ORDER_LIST_WEIGHT", "0"))
 ORDER_LIST_STATUS = os.environ.get("LOADGEN_ORDER_LIST_STATUS", "PENDING")
+
+
+@dataclass
+class OrderLists:
+    """What the order-list task does right now. The daily load (daily.py, ADR 0021) turns both during the run;
+    everyone else keeps the defaults, which list on every turn with the status set above."""
+
+    share: float = 1.0  # of the task's turns, how many really list (the rest browse the catalogue instead)
+    status: str = ORDER_LIST_STATUS
+
+
+ORDER_LISTS = OrderLists()
 
 tokens: list[str] = []  # one per demo user, filled by log_in() when the test starts
 next_token = itertools.count()  # hands the tokens out in turn: viewer, engineer, admin, viewer, ...
@@ -78,7 +91,11 @@ class Shopper(HttpUser):
 
     @task(ORDER_LIST_WEIGHT)
     def list_orders(self) -> None:
-        params = {"status": ORDER_LIST_STATUS, "page": 0, "size": 20}
+        if random.random() >= ORDER_LISTS.share:
+            # Browse instead of doing nothing: a shopper still sends about one request a second, only the mix changes
+            self.browse_catalogue()
+            return
+        params = {"status": ORDER_LISTS.status, "page": 0, "size": 20}
         self.call("GET", "/api/orders", 200, params=params, name="/api/orders?status=")
 
     def call(

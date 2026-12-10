@@ -34,6 +34,36 @@ by default. Two settings turn it on, read when Locust starts. The chaos lab uses
 | `LOADGEN_ORDER_LIST_WEIGHT` | `0` | its weight next to the other four (5 : 5 : 1 : 2); 0 = never |
 | `LOADGEN_ORDER_LIST_STATUS` | `PENDING` | which orders it lists: `PENDING`, `CONFIRMED` or `CANCELLED` |
 
+## The daily load (`daily.py`)
+One day of shop traffic, so the anomaly detector (Phase 8, [ADR 0021](../docs/adr/0021-phase8-foundations.md)) can
+learn what normal looks like. The same shoppers, but a **load shape** (Locust asks it every second how many shoppers
+should be running) moves them through a day, smoothly, with no jumps:
+
+| Time | Shoppers | Order lists |
+|---|---|---|
+| 03:00 | 5, the quietest | none |
+| 05:30 | ~11 | 19 % of requests, PENDING (C03's load) |
+| 15:00 | 60, the busiest | 75 %, CONFIRMED (C06's load) |
+| 21:30 | ~29 | 19 %, PENDING |
+| in between | following the wave | none, so the status only changes where nobody lists |
+
+Every load a chaos scenario uses happens somewhere in this day. Otherwise the detector would learn a narrower
+"normal" and fire on a scenario's own shopping before the fault.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LOADGEN_DAY_OFFSET` | `0` | where in the day the run starts (hours, 0 to below 24) |
+| `LOADGEN_DAY_HOURS` | `24` | how long it runs, then it stops by itself (above 0, at most 168) |
+
+`daily.py` puts the order-list task in the mix with weight 40 (unless `LOADGEN_ORDER_LIST_WEIGHT` says otherwise) and
+turns how often it really lists; a turn that doesn't list browses instead, so each shopper still sends about one
+request a second. `-u`, `-r` and `-t` don't apply: the shape decides. Local runs only (not `--processes`).
+```bash
+# The afternoon peak for 10 minutes
+DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' ../deploy/docker/.env | cut -d= -f2-) \
+  LOADGEN_DAY_OFFSET=14.9 LOADGEN_DAY_HOURS=0.17 uv run locust -f daily.py --headless --only-summary
+```
+
 ## Run it
 ```bash
 # Gentle: 4 shoppers for 30 s, under every limit, so no 429s
