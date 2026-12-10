@@ -14,6 +14,10 @@ spring:
         # Send UPDATEs sorted by primary key: every transaction locks products in the same (SKU) order,
         # so two orders holding the same products can never wait on each other forever (a deadlock)
         order_updates: true
+  flyway:
+    placeholders:              # filled into the repeatable migration R__lab_stock.sql (ADR 0021). Keys only in lowercase
+                               # and hyphens: Spring passes such map keys on exactly as written (no renaming)
+      lab-stock: ${LAB_STOCK:0}   # units on hand for every product but SKU-10 (0 … 10000000); only the chaos lab sets it
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}   # Kafka from deploy/docker: reads orders.events + payments.events, sends via the outbox
   data:

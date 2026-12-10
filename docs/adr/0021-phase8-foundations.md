@@ -81,7 +81,8 @@ Facts that shape it:
 - 8.1a The daily load: a Locust load shape (5–60 shoppers, the order-list mix wandering), `LOADGEN_DAY_OFFSET`; unit
   tests; off by default.
 - 8.1b `features.yaml` + the `normal-traffic` workflow (5 parallel segments, export to CSV.gz); collect 2 × 24 h;
-  commit the dataset.
+  commit the dataset. (Split after the addendum below: 8.1b features + export, 8.1c the lab's stock, 8.1d the
+  workflow on the new images, 8.1e the two days collected.)
 - 8.2 `ml/anomaly-detector/`: windows, the split, scaling; the LSTM autoencoder; training with MLflow; unit tests.
 - 8.3 Thresholds + top-3 attribution; the false-positive rate on the second day; release `model-v1`.
 - 8.4 Serving: FastAPI polls Prometheus → `AnomalyDetected` on Kafka; image, chart, running in the `chaos` workflow.
@@ -110,3 +111,21 @@ Facts that shape it:
 - **One model for all services:** fewer files, but a fault in one service moves another's inputs, and the top-3
   signals would mix services. Per service keeps "which service" a direct answer.
 - **An MLflow server:** there is no machine to keep it on.
+
+## Addendum (2026-12-10): the lab doesn't sell out
+**Found while building 8.1b:** the shop holds 3,450 units of the nine products the shoppers buy, SKU-9 only 100. At
+the day's average of ~30 shoppers about 2.3 orders a second go out, 1.5 items each: SKU-9 is gone in ~4 minutes, the
+rest within ~20. From then on every order is cancelled `OUT_OF_STOCK`, and a 5 h segment would teach the detector
+that this is normal. The chaos lab has the same problem more mildly (its 12 scenarios take ~45 min; 7.4b noted it),
+and since 8.5 grades the detector there, normal data and the lab must stock the same way.
+
+**Decision (Harith's choice, 2026-12-10):** a lab setting, like the order history of ADR 0020. inventory-service gets
+the repeatable migration `R__lab_stock.sql` with the placeholder `LAB_STOCK`: 0 (the default everywhere) changes
+nothing; above 0, every product but SKU-10 (the out-of-stock demo, 3 units) is raised to at least that many units.
+It only ever raises stock, and bumps `version` so a reservation holding the old row retries. `values-chaos.yaml` sets
+1,000,000 (5 h at the day's peak of 60 shoppers, without order lists, would use ~14,000 of one product), so both the chaos lab and the normal-traffic
+runs never sell out. Step 8.1c; the tag bump and the setting come with the workflow in 8.1d.
+
+**Rejected:** a script running an SQL `UPDATE` after `shop-up.sh` (no new image, but it changes the database from
+outside the app, and a local `SHOP_VALUES=values-chaos.yaml` cluster wouldn't get it); collecting as is (most of
+each segment would be cancellations).
