@@ -63,6 +63,8 @@ chance), and if a card is required, fall back to CI for the heavy steps as Phase
    run that produced it. The dashboard may never imply that a live system is being watched.
 5. **Phase 8's ≥ 24 h of normal telemetry comes from the Docker Compose stack** (step 6.6) left running overnight
    locally or in a Codespace — not from a cloud VM. This is the follow-up ADR 0015 asked for.
+   *Replaced by [ADR 0021](0021-phase8-foundations.md) (2026-12-10): the data comes from the CI cluster, where the
+   detector runs.*
 6. **Codespaces is the heavy machine.** Where a step does not fit in 8 GB, it runs in a Codespace (within the free
    120 core-hours/month) or in CI. The Mac stays the editor.
 7. **The headline targets in Part A §1 change**, because two of them can no longer be honestly claimed:
