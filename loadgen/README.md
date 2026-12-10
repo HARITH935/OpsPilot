@@ -22,9 +22,12 @@ second**: 40 shoppers ≈ 40 requests per second.
 | `AnonymousShopper` | no token | its IP address: **all of them share one**, since they run on this machine | 10 per s |
 | `LoggedInShopper` | a token (`Authorization: Bearer …`) | the token's `sub`: the three demo users, taken in turn | 20 per s each |
 
-The logged-in shoppers **log in once** when the test starts (viewer, engineer, admin) and share those three tokens,
+The logged-in shoppers **log in** when the test starts (viewer, engineer, admin) and share those three tokens,
 as a real client keeps its token instead of logging in again. So a run uses 3 of the 10 logins per minute; after 3
 quick runs in a row, wait a minute. Locust starts both kinds half and half.
+The gateway's tokens last 30 min, so in a longer run (the [daily load](#the-daily-load-dailypy)) the three logins are
+**renewed every 20 min**: by the first shopper that sends a request after that, while the others keep the old tokens,
+still valid. A failed renewal keeps the old tokens and is tried again a minute later (10 min before they run out).
 
 **The order list** (`GET /api/orders?status=…&size=20`) is a staff view, not something shoppers do, so it is off
 by default. Two settings turn it on, read when Locust starts. The chaos lab uses them (C03, C06; ADR 0020):
