@@ -9,7 +9,8 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `export.py` | asks Prometheus for every feature over a time range and writes a CSV.gz, a row every 15 s | 8.1b |
 | [`normal-traffic`](../../.github/workflows/normal-traffic.yml) | the workflow that makes the training data: the chaos lab's cluster, a slice of the day's shopping, then the export | 8.1d |
 | `opspilot_detector/model.py` | the LSTM autoencoder (B4's sizes), its training with early stopping, per-feature errors | 8.2a |
-| the data pipeline, thresholds, serving | not built yet | 8.2b–8.4 |
+| `opspilot_detector/dataset.py` | from the exported files to one service's windows: split by time, scaling, gaps left out | 8.2b |
+| training on the real data, thresholds, serving | not built yet | 8.2c–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -69,6 +70,21 @@ What the tests found on made-up data (sine waves as "normal", a spike or a dead 
 - Broken windows score above all 200 unseen normal ones, for every feature and both kinds of break.
 
 PyTorch comes from PyTorch's CPU-only index on Linux (PyPI's Linux build brings ~2.5 GB of GPU libraries).
+
+## From files to windows (`opspilot_detector/dataset.py`)
+For one service, from all segments of a day:
+1. **Its columns**, in `features.yaml`'s order (the order its model sees them in, in training and serving).
+2. **Split by time, per segment:** the first 80 % for training, the last 20 % for validation. Every part of the day is
+   in both halves, and no validation window overlaps a training one, so validation is data the model never saw.
+3. **Min-max scaling, fitted on the training rows only:** each feature's training minimum → 0, maximum → 1.
+   Validation (and later live data) may go below 0 or above 1. A feature that never moved in training (restarts,
+   5xx shares: 16 of the 60 in a normal run) keeps its own unit instead of dividing by zero, so a restart shows up as
+   1.0. The `Scaler` is saved as JSON next to the model: serving must scale exactly the same way.
+4. **Windows of 40 steps**, one step apart, cut inside each part (never across the 80/20 cut or between segments).
+   A window with a missing value is left out, and counted.
+
+A 5 h segment (~1,200 rows) gives ~920 training and ~200 validation windows; a day of 5 segments ~4,600 + ~1,000
+per service.
 
 ## Develop
 ```bash
