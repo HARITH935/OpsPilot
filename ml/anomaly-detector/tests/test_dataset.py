@@ -16,6 +16,7 @@ from opspilot_detector.dataset import (
     columns_of,
     load,
     prepare,
+    read_empty_as_zero,
     service_columns,
     windows,
 )
@@ -241,3 +242,26 @@ def test_the_windows_feed_the_model(tmp_path: Path) -> None:
     prepared = prepare([segment(tmp_path, "s", rows=250)], ["svc.rising", "svc.flat"])
     model, history = train(torch.from_numpy(prepared.train), torch.from_numpy(prepared.val), epochs=1, seed=0)
     assert history.epochs == 1 and model.features == 2
+
+
+# --- empty cells that mean 0 ---
+
+
+def test_only_the_listed_columns_read_empty_as_zero() -> None:
+    rows = np.array([[np.nan, np.nan], [1.0, 2.0]])
+    filled = read_empty_as_zero(rows, ["svc.latency", "svc.heap"], {"svc.latency", "other.thing"})
+    assert filled[0, 0] == 0.0 and filled[1].tolist() == [1.0, 2.0]
+    assert np.isnan(filled[0, 1])  # not listed: still a real gap
+    assert np.isnan(rows[0, 0])  # a copy: the segment itself keeps what was measured
+
+
+def test_an_empty_latency_at_night_keeps_its_windows(tmp_path: Path) -> None:
+    latency: list[float | None] = [0.05] * 250
+    latency[20:120] = [None] * 100  # nobody asked for 100 steps: no latency
+    seg = load(write(tmp_path / "night.csv.gz", {"svc.latency": latency, "svc.rate": [1.0] * 250}))
+    columns = ["svc.latency", "svc.rate"]
+    # without the rule, every training window touching rows 20-119 is lost: those starting at rows 0-119
+    assert prepare([seg], columns).gaps == 120
+    kept = prepare([seg], columns, zero_when_empty={"svc.latency"})
+    assert kept.gaps == 0 and len(kept.train) == 161
+    assert kept.scaler.minimum[0] == 0.0  # the quiet minutes are part of normal now

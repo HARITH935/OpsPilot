@@ -103,3 +103,23 @@ def test_a_misspelt_key_or_a_bad_step_stops_the_load(tmp_path: Path) -> None:
         load(write(tmp_path, GOOD.replace("    own:", "    owns:")))
     with pytest.raises(ValidationError):
         load(write(tmp_path, GOOD.replace("step_seconds: 15", "step_seconds: 0")))
+
+
+def test_zero_when_empty_marks_the_feature_in_every_service_that_has_it(tmp_path: Path) -> None:
+    loaded = load(write(tmp_path, GOOD.replace("step_seconds: 15", "step_seconds: 15\nzero_when_empty: [rate]")))
+    assert loaded.zero_when_empty == {"a.rate", "b.rate"}
+    assert [f.zero_when_empty for f in loaded.items] == [True, False, True]
+    assert load(write(tmp_path, GOOD)).zero_when_empty == set()  # none unless listed
+
+
+def test_zero_when_empty_must_name_a_real_feature(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="zero_when_empty names 'rat'"):
+        load(write(tmp_path, GOOD.replace("step_seconds: 15", "step_seconds: 15\nzero_when_empty: [rate, rat]")))
+
+
+def test_the_real_file_reads_empty_latencies_as_zero_but_not_the_cache_hit_share(real: features.Features) -> None:
+    assert {"order-service.order_list_p95_s", "order-service.saga_p95_s", "api-gateway.latency_p95_s"} <= (
+        real.zero_when_empty
+    )
+    assert "inventory-service.cache_hit_share" not in real.zero_when_empty  # 0 would say "every lookup missed"
+    assert "order-service.heap_bytes" not in real.zero_when_empty  # no heap = a real gap
