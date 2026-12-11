@@ -4,8 +4,9 @@ Two kinds of shopper browse the catalogue, look at products and now and then pla
 - AnonymousShopper sends no token, so the gateway counts it by IP address. All of them run on this machine,
   so together they share one budget: 10 requests per second per route by default.
 - LoggedInShopper sends a token, so the gateway counts it by the token's "sub": 20 requests per second per route
-  for each demo user. They log in once at the start and share the three demo logins, the way a real client keeps
-  its token instead of logging in again (login has its own strict limit: 10 per minute).
+  for each demo user. They log in at the start and share the three demo logins, the way a real client keeps
+  its token instead of logging in again (login has its own strict limit: 10 per minute). The gateway's tokens last
+  30 min, so the three logins are renewed every 20 (runs of the daily load last hours).
 
 Every shopper waits a random 0.5 to 1.5 s between two things, so it does about one per second: the load in requests
 per second is about the number of shoppers.
@@ -16,6 +17,7 @@ import itertools
 import logging
 import os
 import random
+import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
@@ -53,8 +55,15 @@ class OrderLists:
 
 ORDER_LISTS = OrderLists()
 
-tokens: list[str] = []  # one per demo user, filled by log_in() when the test starts
-next_token = itertools.count()  # hands the tokens out in turn: viewer, engineer, admin, viewer, ...
+tokens: list[str] = []  # one per demo user, filled by log_in() when the test starts, renewed by current_token()
+next_token = itertools.count()  # hands the demo users out in turn: viewer, engineer, admin, viewer, ...
+# The gateway's tokens last 30 min (B2.4). Renewed after 20: no shopper ever sends one that just ran out, and a failed
+# renewal still leaves 10 min to try again, once a minute (login allows 10 a minute).
+RENEW_AFTER_S = 20 * 60
+RETRY_AFTER_S = 60
+clock = time.monotonic  # seconds; a test replaces it
+tokens_since = 0.0  # clock() at the last successful login
+renewing = False  # one renewal at a time; meanwhile the shoppers keep sending the old tokens, still valid
 
 
 class Shopper(HttpUser):
@@ -119,21 +128,25 @@ class LoggedInShopper(Shopper):
         if not tokens:
             # Locust's way to end the whole run from here (it does the same when --host is missing)
             raise StopTest("The logged-in shoppers have no token, because the login failed (see above)")
-        token = tokens[next(next_token) % len(tokens)]
-        self.client.headers["Authorization"] = f"Bearer {token}"  # sent with every request of this shopper
+        self.login = next(next_token) % len(tokens)  # which demo user this shopper is, for the whole run
+
+    def call(
+        self, method: str, path: str, expected: int, name: str | None = None, **kwargs: Any
+    ) -> ResponseContextManager:
+        # Its demo user's current token, on every request: renewed every 20 min
+        self.client.headers["Authorization"] = f"Bearer {current_token(self.environment, self.login)}"
+        return super().call(method, path, expected, name=name, **kwargs)
 
 
-@events.test_start.add_listener
-def log_in(environment: Environment, **_kwargs: object) -> None:
-    """Gets one token per demo user, before any shopper starts. If that fails, the run stops with exit code 1."""
-    tokens.clear()
-    if LoggedInShopper not in environment.user_classes:  # e.g. "locust AnonymousShopper": no login needed
-        return
+class LoginError(Exception):
+    pass
+
+
+def fetch_tokens(environment: Environment) -> list[str]:
+    """One token per demo user, all three or LoginError."""
     password = os.environ.get("DEMO_USERS_PASSWORD")
     if not password:
-        login_failed(environment, "DEMO_USERS_PASSWORD is not set")
-        return
-
+        raise LoginError("DEMO_USERS_PASSWORD is not set")
     # Locust's own HTTP client, so the logins show in the results as /auth/token
     session = HttpSession(environment.host or Shopper.host, environment.events.request, user=None)
     new_tokens = []
@@ -143,10 +156,45 @@ def log_in(environment: Environment, **_kwargs: object) -> None:
             problem = problem_with(response.status_code, response.headers, 200)
             if problem:
                 response.failure(problem)
-                login_failed(environment, f"Login as {username}: {problem}")
-                return
-            new_tokens.append(response.json()["access_token"])
-    tokens.extend(new_tokens)  # all three, or none at all
+                raise LoginError(f"Login as {username}: {problem}")
+            try:
+                new_tokens.append(response.json()["access_token"])
+            except (ValueError, KeyError) as e:  # not JSON, or no token in it
+                response.failure(f"no access_token in the answer ({e!r})")
+                raise LoginError(f"Login as {username}: no access_token in the answer") from e
+    return new_tokens
+
+
+def current_token(environment: Environment, login: int) -> str:
+    """The token of demo user number `login`, after renewing all three if they are 20 min old."""
+    global tokens_since, renewing
+    if clock() - tokens_since >= RENEW_AFTER_S and not renewing:
+        renewing = True  # the login below waits for the network: other shoppers run meanwhile
+        try:
+            tokens[:] = fetch_tokens(environment)  # all three, or none changes
+            tokens_since = clock()
+            log.info("Logins renewed")
+        except LoginError as e:
+            tokens_since = clock() - RENEW_AFTER_S + RETRY_AFTER_S  # the next try in a minute
+            log.warning("Renewing the logins failed (%s): the old tokens stay, next try in %d s", e, RETRY_AFTER_S)
+        finally:
+            renewing = False
+    return tokens[login]
+
+
+@events.test_start.add_listener
+def log_in(environment: Environment, **_kwargs: object) -> None:
+    """Gets one token per demo user, before any shopper starts. If that fails, the run stops with exit code 1."""
+    global tokens_since
+    tokens.clear()
+    if LoggedInShopper not in environment.user_classes:  # e.g. "locust AnonymousShopper": no login needed
+        return
+    try:
+        tokens.extend(fetch_tokens(environment))  # all three, or none at all
+    except LoginError as e:
+        login_failed(environment, str(e))
+        return
+    tokens_since = clock()
     log.info("Logged in as %s", ", ".join(DEMO_USERS))
 
 
