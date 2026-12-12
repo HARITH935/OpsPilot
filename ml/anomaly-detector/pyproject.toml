@@ -12,9 +12,13 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=9.2,<10", "ruff>=0.17,<0.18"]
+# Training only: MLflow records every run in a local SQLite file (ADR 0021 addendum 2). Heavy (~90 packages), so
+# the export in the normal-traffic workflow leaves it out (--no-group train) and serving (8.4) never needs it.
+train = ["mlflow>=3.18,<3.19"]
 
 [tool.uv]
 package = false   # scripts and their helpers, not a library to install
+default-groups = ["dev", "train"]   # on the laptop and in python-ml: everything
 
 # PyPI's torch for Linux brings NVIDIA's GPU libraries (~2.5 GB). CI and the cluster have no GPU, so on Linux it comes
 # from PyTorch's own CPU-only index (~200 MB). On macOS PyPI's build has no GPU libraries anyway.

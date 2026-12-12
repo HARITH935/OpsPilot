@@ -37,6 +37,9 @@ build/
 # ML artefacts (tracked in MLflow, not git)
 mlruns/
 mlartifacts/
+mlflow.db
+# train.py's models and runs; a model version is a GitHub Release (ADR 0021)
+ml/anomaly-detector/out/
 *.pt
 *.pth
 *.ckpt

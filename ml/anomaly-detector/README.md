@@ -10,7 +10,9 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | [`normal-traffic`](../../.github/workflows/normal-traffic.yml) | the workflow that makes the training data: the chaos lab's cluster, a slice of the day's shopping, then the export | 8.1d |
 | `opspilot_detector/model.py` | the LSTM autoencoder (B4's sizes), its training with early stopping, per-feature errors | 8.2a |
 | `opspilot_detector/dataset.py` | from the exported files to one service's windows: split by time, scaling, gaps left out | 8.2b |
-| training on the real data, thresholds, serving | not built yet | 8.2c–8.4 |
+| `train.py` + `opspilot_detector/training.py` | one model per service on a day of normal data; every run recorded by MLflow (local SQLite) | 8.2c |
+| [`data/normal/`](data/normal/) | the committed normal days, exactly as exported, and what was seen in them | 8.1e |
+| thresholds, attribution, serving | not built yet | 8.3–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -73,7 +75,10 @@ PyTorch comes from PyTorch's CPU-only index on Linux (PyPI's Linux build brings 
 
 ## From files to windows (`opspilot_detector/dataset.py`)
 For one service, from all segments of a day:
-1. **Its columns**, in `features.yaml`'s order (the order its model sees them in, in training and serving).
+1. **Its columns**, in `features.yaml`'s order (the order its model sees them in, in training and serving). An empty
+   cell of a feature listed under `zero_when_empty` becomes 0: it's empty because nothing happened in that minute (no
+   request → no latency). day1's order-list p95 is empty for up to 3.6 h at night; without this, order-service would
+   lose 40 % of its windows, nearly its whole night. Serving reads empty cells the same way (`read_empty_as_zero`).
 2. **Split by time, per segment:** the first 80 % for training, the last 20 % for validation. Every part of the day is
    in both halves, and no validation window overlaps a training one, so validation is data the model never saw.
 3. **Min-max scaling, fitted on the training rows only:** each feature's training minimum → 0, maximum → 1.
@@ -85,6 +90,35 @@ For one service, from all segments of a day:
 
 A 5 h segment (~1,200 rows) gives ~920 training and ~200 validation windows; a day of 5 segments ~4,600 + ~1,000
 per service.
+
+## Training (`train.py`)
+```bash
+uv run python train.py --data data/normal/day1 --out out/day1           # the 4 services (minutes, CPU only)
+uv run mlflow ui --backend-store-uri sqlite:///out/day1/mlflow.db       # the runs in a browser: http://127.0.0.1:5000
+```
+Per service `out/day1/<service>/` gets `model.pt` (the weights), `scaler.json` and `training.json` (sizes, the loss of
+every epoch, the best epoch, the time). MLflow records the same in `out/day1/mlflow.db`, with the dataset's SHA-256
+as a tag, so a model always says which data made it. No server (ADR 0021 addendum 2: MLflow 3.18 refuses its old
+plain-files store, so the full `mlflow` with a local SQLite file; it's in the uv group `train`, which the
+`normal-traffic` export leaves out). `out/` is not committed: a model version becomes a GitHub Release (8.3).
+
+### On day1 (2026-12-11, the laptop's CPU, 8.2 min for all four)
+| Service | Features | Windows (train / val) | Best epoch / ran | Validation loss | vs guessing the average | Time |
+|---|---|---|---|---|---|---|
+| api-gateway | 14 | 4,611 / 1,005 | 17 / 27 | 0.00354 | 10.7× better | 87 s |
+| order-service | 17 | 4,611 / 1,005 | 19 / 29 | 0.00365 | 4.7× better | 96 s |
+| inventory-service | 16 | 4,611 / 1,005 | 26 / 36 | 0.00252 | 3.7× better | 111 s |
+| payment-service | 13 | 4,611 / 1,005 | 54 / 64 | 0.00713 | 1.9× better | 191 s |
+
+"Guessing the average" = always answering each feature's training mean; the model must beat it to have learned
+anything. Training and validation loss are about equal for every service, so the models didn't learn the training
+windows by heart. The hardest features are sawtooth-shaped: the JVM heap (filled, then emptied by the garbage
+collector) and the outbox backlog (filled, then emptied by the publisher); 8.3's attribution compares each feature
+with its own normal error, so they don't get blamed just for being hard.
+
+**Patience checked on real data:** payment-service's validation loss sat at ~0.0075 from epoch 5 to 50 and then fell
+(the plateau seen on made-up data, 8.2a). With patience 30 instead of 10 it went on to epoch 82, but only 0.4 % lower
+(0.00710) for 2.7× the time; api-gateway found the same best epoch (17). Patience stays 10.
 
 ## Develop
 ```bash

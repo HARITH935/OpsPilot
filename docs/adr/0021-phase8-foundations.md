@@ -129,3 +129,19 @@ runs never sell out. Step 8.1c; the tag bump and the setting come with the workf
 **Rejected:** a script running an SQL `UPDATE` after `shop-up.sh` (no new image, but it changes the database from
 outside the app, and a local `SHOP_VALUES=values-chaos.yaml` cluster wouldn't get it); collecting as is (most of
 each segment would be cancellations).
+
+## Addendum 2 (2026-12-11): MLflow keeps its runs in a local SQLite file
+**Found while building 8.2c:** decision 7 says "a local file store". MLflow has moved on since: from 3.7 its default
+store is a SQLite file (`sqlite:///mlflow.db`), and in 3.18.1 (the current version) the plain-files store refuses to
+start ("in maintenance mode ... migrate to a database backend") unless `MLFLOW_ALLOW_FILE_STORE=true` opts out. The
+light package `mlflow-skinny` can't use SQLite (no SQL support), only the full `mlflow` can, and that brings ~90
+packages (scikit-learn, scipy, matplotlib, Flask, SQLAlchemy, docker ...). Tried in a throwaway environment first.
+
+**Decision (Harith's choice, 2026-12-11):** the full `mlflow` with its default, one SQLite file per training output
+(`<out>/mlflow.db`, artifacts next to it). Still no server and nothing that must stay on; `mlflow ui` on the laptop
+shows every run's settings and loss curves. It lives in its own uv dependency group `train` (on by default for the
+laptop and the `python-ml` CI job); the `normal-traffic` export runs with `--no-group train`, and serving (8.4) won't
+install it. GitHub Releases stay the registry (decision 7 unchanged).
+
+**Rejected:** `mlflow-skinny` with the plain-files store behind the opt-out flag: light, and the ADR's exact words, but
+on a store MLflow has frozen and may drop, with no local UI.

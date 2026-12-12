@@ -3,6 +3,7 @@
 Each file is one segment of normal traffic (export.py): a row every 15 s, a column per feature, an empty cell where
 Prometheus had no value. For one service this module
 - takes that service's columns (features.yaml decides which and in what order),
+- reads an empty cell as 0 where features.yaml says empty means "nothing happened" (no request → no latency),
 - splits every segment by time: the first 80 % for training, the last 20 % for validation, so every part of the day
   is in both halves and no validation window overlaps a training one,
 - fits min-max scaling on the training rows only (validation must stay data the model has never seen),
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,6 +72,19 @@ def columns_of(segment: Segment, columns: list[str]) -> np.ndarray:
     if missing:
         raise DatasetError(f"{segment.name} has no column {missing[0]!r}: exported with another features.yaml?")
     return segment.values[:, [segment.columns.index(c) for c in columns]]
+
+
+def read_empty_as_zero(rows: np.ndarray, columns: list[str], zero_when_empty: Collection[str]) -> np.ndarray:
+    """A copy of (rows, columns) where the empty cells of `zero_when_empty` columns are 0 (features.yaml says why).
+
+    Training and serving both go through here, so they read an empty cell the same way. Empty cells of other columns
+    stay NaN: real gaps.
+    """
+    out = rows.copy()
+    for index, column in enumerate(columns):
+        if column in zero_when_empty:
+            out[np.isnan(out[:, index]), index] = 0.0
+    return out
 
 
 class Scaler(BaseModel):
@@ -143,9 +158,17 @@ class Prepared:
 
 
 def prepare(
-    segments: list[Segment], columns: list[str], *, val_share: float = VALIDATION_SHARE, length: int = WINDOW
+    segments: list[Segment],
+    columns: list[str],
+    *,
+    zero_when_empty: Collection[str] = (),
+    val_share: float = VALIDATION_SHARE,
+    length: int = WINDOW,
 ) -> Prepared:
-    """One service's training and validation windows from all segments, scaled with training-only numbers."""
+    """One service's training and validation windows from all segments, scaled with training-only numbers.
+
+    `zero_when_empty`: the columns whose empty cells mean 0 (Features.zero_when_empty).
+    """
     if not segments:
         raise DatasetError("no segments")
     if not 0 < val_share < 1:
@@ -153,7 +176,7 @@ def prepare(
 
     parts = []
     for segment in segments:
-        rows = columns_of(segment, columns)
+        rows = read_empty_as_zero(columns_of(segment, columns), columns, zero_when_empty)
         cut = round(len(rows) * (1 - val_share))  # by time: the rows are in time order
         parts.append((rows[:cut], rows[cut:]))
     scaler = Scaler.fit(columns, np.concatenate([train_rows for train_rows, _ in parts]))

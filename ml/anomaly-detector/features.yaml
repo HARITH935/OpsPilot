@@ -5,13 +5,20 @@
 # Every query gives ONE series for the whole service: summed over its pods, so a pod the HPA adds creates no new
 # series. Rates over 1 minute (4 scrapes): short enough to show a fault quickly, long enough to be steady.
 # A query can have no data at a moment (no request in the last minute → no latency): the export writes an empty cell,
-# and step 8.2 decides what an empty cell means. Counters that only exist after their first event (429s, cache
+# and `zero_when_empty` below says what it means. Counters that only exist after their first event (429s, cache
 # errors, cancelled orders) end in "or vector(0)", so "none yet" is 0, not empty.
 #
 # {service} is replaced by the service's name, which is also its Prometheus job, its container, its Deployment and its
 # Kafka consumer group. A template is shared; "own" features exist for one service only.
 
 step_seconds: 15
+
+# Empty means "nothing happened in that minute" for these (step 8.2c): no request → no latency, no error share; no
+# connection taken → no waiting. The detector reads an empty cell of them as 0, in training and in serving alike.
+# Any other empty cell is a real gap, and the windows around it are left out of training. Not here:
+# cache_hit_share, because with no lookups a 0 would say "every lookup missed".
+zero_when_empty: [error_share_5xx, error_share_4xx, latency_p95_s, latency_p99_s, order_list_p95_s, saga_p95_s,
+  db_wait_s]
 
 templates:
   requests_per_s: >-

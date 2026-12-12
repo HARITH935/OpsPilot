@@ -1,0 +1,175 @@
+"""Train one model per service on a day of normal data and record every run in MLflow (step 8.2c, ADR 0021).
+
+For each service: its windows (dataset.py), a model trained on them (model.py), and in <out>/<service>/
+- model.pt       the weights (PyTorch's state_dict)
+- scaler.json    the min-max scaling, which serving must repeat exactly
+- training.json  what happened: sizes, the loss of every epoch, the best epoch, the time it took
+
+MLflow records the same run in <out>/mlflow.db, a local SQLite file (no server; ADR 0021 addendum 2): parameters,
+the loss per epoch as a curve, and the three files. `mlflow ui` on that file shows and compares the runs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from pathlib import Path
+
+import torch
+from pydantic import BaseModel, ConfigDict, Field
+
+from opspilot_detector import dataset
+from opspilot_detector.features import Features
+from opspilot_detector.model import HIDDEN, LATENT, LAYERS, WINDOW, LstmAutoencoder, train
+
+os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")  # MLflow 3.18 prints a tip on import; just noise here
+from mlflow.entities import Metric, Param  # noqa: E402  (after the line above, on purpose)
+from mlflow.tracking import MlflowClient  # noqa: E402
+
+EXPERIMENT = "anomaly-detector"
+
+
+class Settings(BaseModel):
+    """How to train; the defaults are model.train()'s."""
+
+    model_config = ConfigDict(frozen=True)
+
+    epochs: int = Field(100, ge=1)
+    batch_size: int = Field(64, ge=1)
+    learning_rate: float = Field(1e-3, gt=0)
+    patience: int = Field(10, ge=1)
+    seed: int = 0
+
+
+class Trained(BaseModel):
+    """One service's training, as training.json."""
+
+    service: str
+    columns: list[str]
+    train_windows: int
+    val_windows: int
+    gaps: int  # windows left out because a value was missing
+    epochs: int  # how many ran (early stopping may end before Settings.epochs)
+    best_epoch: int
+    best_val_loss: float
+    train_loss: list[float]
+    val_loss: list[float]
+    seconds: float
+    dataset_sha256: str
+    mlflow_run_id: str
+    settings: Settings
+
+
+def dataset_hash(paths: list[Path]) -> str:
+    """One fingerprint for a set of files (names and bytes): which data a model was trained on, for the release."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda p: p.name):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
+
+
+def load_segments(data: Path, step_seconds: int) -> tuple[list[dataset.Segment], list[Path]]:
+    paths = sorted(data.glob("*.csv.gz"))
+    if not paths:
+        raise dataset.DatasetError(f"no *.csv.gz in {data}")
+    return [dataset.load(p, step_seconds) for p in paths], paths
+
+
+def tracking(out: Path) -> tuple[MlflowClient, str]:
+    """The MLflow client on <out>/mlflow.db and the experiment's id (created on first use; files: <out>/mlartifacts)."""
+    out.mkdir(parents=True, exist_ok=True)
+    client = MlflowClient(tracking_uri=f"sqlite:///{(out / 'mlflow.db').resolve()}")
+    experiment = client.get_experiment_by_name(EXPERIMENT)
+    if experiment is not None:
+        return client, experiment.experiment_id
+    return client, client.create_experiment(EXPERIMENT, artifact_location=(out / "mlartifacts").resolve().as_uri())
+
+
+def train_service(
+    segments: list[dataset.Segment],
+    features: Features,
+    service: str,
+    settings: Settings,
+    out: Path,
+    dataset_sha256: str,
+) -> Trained:
+    columns = dataset.service_columns(features, service)
+    prepared = dataset.prepare(segments, columns, zero_when_empty=features.zero_when_empty)
+    client, experiment_id = tracking(out)
+    run = client.create_run(experiment_id, run_name=service, tags={"service": service})
+    run_id = run.info.run_id
+    try:
+        client.log_batch(run_id, params=[Param(k, str(v)) for k, v in _params(service, prepared, settings).items()])
+        client.set_tag(run_id, "dataset_sha256", dataset_sha256)
+
+        started = time.monotonic()
+        model, history = train(
+            torch.from_numpy(prepared.train),
+            torch.from_numpy(prepared.val),
+            epochs=settings.epochs,
+            batch_size=settings.batch_size,
+            learning_rate=settings.learning_rate,
+            patience=settings.patience,
+            seed=settings.seed,
+        )
+        seconds = round(time.monotonic() - started, 1)
+
+        trained = Trained(
+            service=service,
+            columns=columns,
+            train_windows=len(prepared.train),
+            val_windows=len(prepared.val),
+            gaps=prepared.gaps,
+            epochs=history.epochs,
+            best_epoch=history.best_epoch,
+            best_val_loss=history.val_loss[history.best_epoch - 1],
+            train_loss=history.train_loss,
+            val_loss=history.val_loss,
+            seconds=seconds,
+            dataset_sha256=dataset_sha256,
+            mlflow_run_id=run_id,
+            settings=settings,
+        )
+        folder = out / service
+        folder.mkdir(parents=True, exist_ok=True)
+        torch.save(model.state_dict(), folder / "model.pt")
+        (folder / "scaler.json").write_text(prepared.scaler.model_dump_json(indent=2) + "\n")
+        (folder / "training.json").write_text(trained.model_dump_json(indent=2) + "\n")
+
+        now = int(time.time() * 1000)
+        curve = [Metric("train_loss", v, now, step) for step, v in enumerate(history.train_loss, start=1)]
+        curve += [Metric("val_loss", v, now, step) for step, v in enumerate(history.val_loss, start=1)]
+        finals = {"best_val_loss": trained.best_val_loss, "best_epoch": history.best_epoch, "seconds": seconds}
+        client.log_batch(run_id, metrics=curve + [Metric(k, float(v), now, 0) for k, v in finals.items()])
+        client.log_artifacts(run_id, str(folder))
+    except BaseException:
+        client.set_terminated(run_id, status="FAILED")  # a crashed run stays visible as one, not as "running"
+        raise
+    client.set_terminated(run_id)
+    return trained
+
+
+def load_model(folder: Path) -> tuple[LstmAutoencoder, dataset.Scaler]:
+    """A trained service's model and scaler back from <out>/<service>/, ready to score."""
+    scaler = dataset.Scaler.model_validate_json((folder / "scaler.json").read_text())
+    model = LstmAutoencoder(len(scaler.columns))
+    model.load_state_dict(torch.load(folder / "model.pt", weights_only=True))  # weights only: loads no code
+    model.eval()
+    return model, scaler
+
+
+def _params(service: str, prepared: dataset.Prepared, settings: Settings) -> dict[str, object]:
+    return {
+        "service": service,
+        "features": len(prepared.columns),
+        "columns": ",".join(prepared.columns),
+        "window": WINDOW,
+        "hidden": HIDDEN,
+        "layers": LAYERS,
+        "latent": LATENT,
+        "train_windows": len(prepared.train),
+        "val_windows": len(prepared.val),
+        "gaps": prepared.gaps,
+        **settings.model_dump(),
+    }
