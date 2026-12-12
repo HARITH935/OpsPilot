@@ -104,7 +104,9 @@ jobs:
       - name: The load generator and the export
         run: |
           (cd loadgen && uv sync --locked)
-          (cd ml/anomaly-detector && uv sync --locked)
+          # The export doesn't train: without ml/anomaly-detector's "train" group (MLflow, ~90 packages; ADR 0021
+          # addendum 2). Per command, not for the job: loadgen has no such group, and uv refuses an unknown one.
+          (cd ml/anomaly-detector && uv sync --locked --no-group train)
       - name: kind, kubectl and Helm (fixed versions, checked by SHA-256)
         run: |
           .github/scripts/install-k8s-tools.sh "$RUNNER_TEMP/bin"
@@ -164,7 +166,7 @@ jobs:
           for _ in $(seq 1 30); do curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null && break; sleep 2; done
           mkdir -p normal-data
           status=0
-          (cd ml/anomaly-detector && uv run python export.py --prometheus "$PROMETHEUS" --start "$start" --end "$end" \
+          (cd ml/anomaly-detector && uv run --no-group train python export.py --prometheus "$PROMETHEUS" --start "$start" --end "$end" \
             --out "../../normal-data/$NAME.csv.gz") || status=$?
           # Where the file came from (ADR 0021 decision 5): enough to find the run, the commit and the images again
           jq -n --arg name "$NAME" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
