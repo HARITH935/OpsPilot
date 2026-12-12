@@ -48,19 +48,29 @@ class LstmAutoencoder(nn.Module):
         return self.output(rebuilt)
 
 
-def feature_errors(model: LstmAutoencoder, windows: torch.Tensor) -> torch.Tensor:
+def feature_errors(model: LstmAutoencoder, windows: torch.Tensor, newest: int | None = None) -> torch.Tensor:
     """The mean squared reconstruction error per window and feature: (windows, features).
 
-    Averaged over the features it is the window's score; its largest entries name the signals to blame (B4's top 3).
+    Over all the window's steps by default, which is what training minimises. With `newest`, over only its last
+    `newest` steps: the detector's score (detector.py, ADR 0021 addendum 3). The model still reads the whole window;
+    only the error of its newest minute counts. Averaged over the features it is the window's score; its largest
+    entries, relative to normal, name the signals to blame (B4's top 3).
     """
     _check(windows, model.features, "windows")
+    steps = windows.size(1)
+    newest = steps if newest is None else newest
+    if not 1 <= newest <= steps:
+        raise ValueError(f"newest must be between 1 and the window's {steps} steps, got {newest}")
     model.eval()  # no training behaviour while scoring
     with torch.no_grad():  # no gradients needed: faster, less memory
-        return ((model(windows) - windows) ** 2).mean(dim=1)
+        return ((model(windows) - windows)[:, -newest:] ** 2).mean(dim=1)  # [:, -newest:]: the last steps only
 
 
 def scores(model: LstmAutoencoder, windows: torch.Tensor) -> torch.Tensor:
-    """One anomaly score per window: its mean squared reconstruction error over all steps and features."""
+    """Per window, its mean squared reconstruction error over all steps and features: training's validation loss.
+
+    (The detector's alarm score reads only the newest steps: feature_errors with `newest`, ADR 0021 addendum 3.)
+    """
     return feature_errors(model, windows).mean(dim=1)
 
 

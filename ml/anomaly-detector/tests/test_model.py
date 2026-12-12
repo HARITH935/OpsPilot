@@ -57,6 +57,20 @@ def test_the_sizes_are_part_bs() -> None:
     assert model.output.out_features == 5
 
 
+def test_newest_counts_only_the_last_steps_of_each_window() -> None:
+    torch.manual_seed(0)
+    model = LstmAutoencoder(features=3)
+    windows = waves(8, seed=3)
+    with torch.no_grad():
+        squared = (model(windows) - windows) ** 2  # (windows, steps, features)
+    assert torch.allclose(feature_errors(model, windows, newest=4), squared[:, -4:].mean(dim=1))
+    assert torch.allclose(feature_errors(model, windows, newest=1), squared[:, -1])
+    assert torch.equal(feature_errors(model, windows, newest=WINDOW), feature_errors(model, windows))
+    for wrong in (0, WINDOW + 1):
+        with pytest.raises(ValueError, match="newest must be between 1 and"):
+            feature_errors(model, windows, newest=wrong)
+
+
 def test_a_window_comes_back_in_the_same_shape() -> None:
     torch.manual_seed(0)
     model = LstmAutoencoder(features=3)

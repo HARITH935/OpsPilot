@@ -7,36 +7,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from days import write_day
 
 import train as train_cli
 from opspilot_detector import dataset, training
 from opspilot_detector import features as feature_file
 from opspilot_detector.detector import Detector
-from opspilot_detector.export import Table
-from opspilot_detector.model import scores
+from opspilot_detector.model import feature_errors, scores
 from opspilot_detector.training import Settings, Trained, dataset_hash, load_model, load_segments, train_service
 
-START = 1_765_360_800
 SERVICE = "payment-service"  # the smallest: 13 features
 QUICK = Settings(epochs=2, batch_size=32)
-
-
-def write_day(folder: Path, segments: int = 2, rows: int = 250) -> list[Path]:
-    """Segments with every real feature column: slow waves plus a little noise, as an export would write them."""
-    columns = feature_file.load().columns
-    rng = np.random.default_rng(0)
-    paths = []
-    for n in range(segments):
-        steps = np.arange(rows)
-        values = {
-            c: (0.5 + 0.3 * np.sin(steps / (10 + i % 7) + n) + rng.normal(0, 0.01, rows)).tolist()
-            for i, c in enumerate(columns)
-        }
-        values["payment-service.db_wait_s"][30:90] = [None] * 60  # no connection taken: empty, means 0
-        path = folder / f"day1-segment{n + 1}.csv.gz"
-        Table(times=[START + 15 * s + 20_000 * n for s in range(rows)], columns=values).write_csv_gz(path)
-        paths.append(path)
-    return paths
 
 
 @pytest.fixture(scope="module")
@@ -77,9 +58,10 @@ def test_the_saved_model_is_the_best_epochs_and_scores_like_it(day: Path, traine
     # the loaded weights give exactly the validation loss of the best epoch
     val = torch.from_numpy(prepared.val)
     assert scores(model, val).mean().item() == pytest.approx(result.best_val_loss, rel=1e-5)
-    # and the alarm line is the 99.5th percentile of exactly those scores
-    assert detector.threshold == result.threshold
-    assert detector.threshold == pytest.approx(float(np.quantile(scores(model, val).numpy(), 0.995)), rel=1e-5)
+    # and the alarm line is the 99.5th percentile of those windows' scores on their newest 4 steps (addendum 3)
+    assert detector.threshold == result.threshold and detector.newest_steps == 4
+    newest = feature_errors(model, val, newest=4).mean(dim=1).numpy()
+    assert detector.threshold == pytest.approx(float(np.quantile(newest, 0.995)), rel=1e-5)
     assert detector.columns == result.columns
 
 
