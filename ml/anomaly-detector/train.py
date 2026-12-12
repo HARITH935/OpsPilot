@@ -3,8 +3,9 @@
     uv run python train.py --data data/normal/day1 --out out/day1
     uv run python train.py --data data/normal/day1 --out out/quick --service order-service --epochs 3
 
---data: a folder of exported segments (*.csv.gz, from the normal-traffic workflow). For each service <out>/<service>/
-gets model.pt, scaler.json and training.json, and MLflow records the run in <out>/mlflow.db (a local file, no server).
+--data: a folder of exported segments (*.csv.gz, from the normal-traffic workflow). For each service
+<out>/<service>/ gets model.pt, scaler.json, detector.json (the alarm line) and training.json, and MLflow records
+the run in <out>/mlflow.db (a local file, no server).
 Look at the runs, their settings and loss curves in a browser:
 
     uv run mlflow ui --backend-store-uri sqlite:///out/day1/mlflow.db     # then http://127.0.0.1:5000
@@ -61,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"({t.gaps} left out for gaps)"
             )
             print(f"  best epoch {t.best_epoch} of {t.epochs}, validation loss {t.best_val_loss:.5f}, {t.seconds} s")
+            print(f"  alarm line {t.threshold:.5f} (99.5th percentile of the validation scores), 3 in a row")
     except DatasetError as e:
         print(f"the data can't be used: {e}", file=sys.stderr)
         return 2

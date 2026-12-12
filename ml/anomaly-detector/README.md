@@ -12,7 +12,8 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `opspilot_detector/dataset.py` | from the exported files to one service's windows: split by time, scaling, gaps left out | 8.2b |
 | `train.py` + `opspilot_detector/training.py` | one model per service on a day of normal data; every run recorded by MLflow (local SQLite) | 8.2c |
 | [`data/normal/`](data/normal/) | the committed normal days, exactly as exported, and what was seen in them | 8.1e |
-| thresholds, attribution, serving | not built yet | 8.3–8.4 |
+| `opspilot_detector/detector.py` | the alarm: threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a |
+| the false-alarm rate on day2, serving | not built yet | 8.3b–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -119,6 +120,24 @@ with its own normal error, so they don't get blamed just for being hard.
 **Patience checked on real data:** payment-service's validation loss sat at ~0.0075 from epoch 5 to 50 and then fell
 (the plateau seen on made-up data, 8.2a). With patience 30 instead of 10 it went on to epoch 82, but only 0.4 % lower
 (0.00710) for 2.7× the time; api-gateway found the same best epoch (17). Patience stays 10.
+
+## The alarm (`opspilot_detector/detector.py`)
+Training also writes `detector.json` per service, from the validation windows the model never trained on:
+- **The threshold:** the 99.5th percentile of their scores (B4), so on normal data a score is above it 0.5 % of the time.
+- **Three breaches in a row:** a single window over the line is often a blip; the alarm needs 3 scores in a row
+  above it, 15 s apart. A window with a gap has no score and breaks the run.
+- **The top 3 signals:** each feature's error divided by its own normal error (its mean on the validation windows).
+  A raw comparison would always blame the sawtooth features, which are hard to rebuild even when all is well.
+
+| Service | Threshold | Validation windows above it | With 3 in a row |
+|---|---|---|---|
+| api-gateway | 0.01054 | 6 of 1,005 | 0 windows |
+| order-service | 0.01009 | 6 of 1,005 | 2 windows, 1 alarm |
+| inventory-service | 0.00557 | 6 of 1,005 | 4 windows, 1 alarm |
+| payment-service | 0.01305 | 6 of 1,005 | 0 windows |
+
+That's day1, the data the thresholds come from; the real test is day2, which no model saw (8.3b). Scoring later
+must use the **saved** scaler: scaled afresh, the same validation windows were 62–100 % above the line.
 
 ## Develop
 ```bash
