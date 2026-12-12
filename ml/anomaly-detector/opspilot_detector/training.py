@@ -3,6 +3,7 @@
 For each service: its windows (dataset.py), a model trained on them (model.py), and in <out>/<service>/
 - model.pt       the weights (PyTorch's state_dict)
 - scaler.json    the min-max scaling, which serving must repeat exactly
+- detector.json  the alarm line (99.5th percentile of validation scores), 3 in a row, each feature's normal error
 - training.json  what happened: sizes, the loss of every epoch, the best epoch, the time it took
 
 MLflow records the same run in <out>/mlflow.db, a local SQLite file (no server; ADR 0021 addendum 2): parameters,
@@ -20,8 +21,9 @@ import torch
 from pydantic import BaseModel, ConfigDict, Field
 
 from opspilot_detector import dataset
+from opspilot_detector.detector import Detector
 from opspilot_detector.features import Features
-from opspilot_detector.model import HIDDEN, LATENT, LAYERS, WINDOW, LstmAutoencoder, train
+from opspilot_detector.model import HIDDEN, LATENT, LAYERS, WINDOW, LstmAutoencoder, feature_errors, train
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")  # MLflow 3.18 prints a tip on import; just noise here
 from mlflow.entities import Metric, Param  # noqa: E402  (after the line above, on purpose)
@@ -53,6 +55,7 @@ class Trained(BaseModel):
     epochs: int  # how many ran (early stopping may end before Settings.epochs)
     best_epoch: int
     best_val_loss: float
+    threshold: float  # the alarm line (detector.json)
     train_loss: list[float]
     val_loss: list[float]
     seconds: float
@@ -114,6 +117,9 @@ def train_service(
             seed=settings.seed,
         )
         seconds = round(time.monotonic() - started, 1)
+        # The alarm line and each feature's normal error, from the validation windows the model never trained on
+        val_errors = feature_errors(model, torch.from_numpy(prepared.val)).numpy()
+        detector = Detector.calibrate(service, columns, val_errors)
 
         trained = Trained(
             service=service,
@@ -124,6 +130,7 @@ def train_service(
             epochs=history.epochs,
             best_epoch=history.best_epoch,
             best_val_loss=history.val_loss[history.best_epoch - 1],
+            threshold=detector.threshold,
             train_loss=history.train_loss,
             val_loss=history.val_loss,
             seconds=seconds,
@@ -135,12 +142,18 @@ def train_service(
         folder.mkdir(parents=True, exist_ok=True)
         torch.save(model.state_dict(), folder / "model.pt")
         (folder / "scaler.json").write_text(prepared.scaler.model_dump_json(indent=2) + "\n")
+        (folder / "detector.json").write_text(detector.model_dump_json(indent=2) + "\n")
         (folder / "training.json").write_text(trained.model_dump_json(indent=2) + "\n")
 
         now = int(time.time() * 1000)
         curve = [Metric("train_loss", v, now, step) for step, v in enumerate(history.train_loss, start=1)]
         curve += [Metric("val_loss", v, now, step) for step, v in enumerate(history.val_loss, start=1)]
-        finals = {"best_val_loss": trained.best_val_loss, "best_epoch": history.best_epoch, "seconds": seconds}
+        finals = {
+            "best_val_loss": trained.best_val_loss,
+            "best_epoch": history.best_epoch,
+            "threshold": detector.threshold,
+            "seconds": seconds,
+        }
         client.log_batch(run_id, metrics=curve + [Metric(k, float(v), now, 0) for k, v in finals.items()])
         client.log_artifacts(run_id, str(folder))
     except BaseException:
@@ -150,13 +163,16 @@ def train_service(
     return trained
 
 
-def load_model(folder: Path) -> tuple[LstmAutoencoder, dataset.Scaler]:
-    """A trained service's model and scaler back from <out>/<service>/, ready to score."""
+def load_model(folder: Path) -> tuple[LstmAutoencoder, dataset.Scaler, Detector]:
+    """A trained service's model, scaler and detector back from <out>/<service>/, ready to score and to alarm."""
     scaler = dataset.Scaler.model_validate_json((folder / "scaler.json").read_text())
+    detector = Detector.model_validate_json((folder / "detector.json").read_text())
+    if detector.columns != scaler.columns:
+        raise dataset.DatasetError(f"{folder}: the scaler and the detector disagree on the columns")
     model = LstmAutoencoder(len(scaler.columns))
     model.load_state_dict(torch.load(folder / "model.pt", weights_only=True))  # weights only: loads no code
     model.eval()
-    return model, scaler
+    return model, scaler, detector
 
 
 def _params(service: str, prepared: dataset.Prepared, settings: Settings) -> dict[str, object]:

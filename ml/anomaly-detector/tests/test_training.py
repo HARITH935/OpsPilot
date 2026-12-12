@@ -1,6 +1,7 @@
 """Training one model per service and recording it in MLflow, on made-up segments with the real features.yaml."""
 
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ import torch
 import train as train_cli
 from opspilot_detector import dataset, training
 from opspilot_detector import features as feature_file
+from opspilot_detector.detector import Detector
 from opspilot_detector.export import Table
 from opspilot_detector.model import scores
 from opspilot_detector.training import Settings, Trained, dataset_hash, load_model, load_segments, train_service
@@ -54,7 +56,7 @@ def trained(day: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Traine
 def test_training_writes_the_model_the_scaler_and_a_report(trained: tuple[Trained, Path]) -> None:
     result, out = trained
     folder = out / SERVICE
-    assert sorted(p.name for p in folder.iterdir()) == ["model.pt", "scaler.json", "training.json"]
+    assert sorted(p.name for p in folder.iterdir()) == ["detector.json", "model.pt", "scaler.json", "training.json"]
     assert Trained.model_validate_json((folder / "training.json").read_text()) == result
     # 2 segments × (200 training rows → 161 windows, 50 validation rows → 11)
     # (the empty db_wait_s cells are read as 0, features.yaml's zero_when_empty, so no window is lost)
@@ -67,7 +69,7 @@ def test_training_writes_the_model_the_scaler_and_a_report(trained: tuple[Traine
 
 def test_the_saved_model_is_the_best_epochs_and_scores_like_it(day: Path, trained: tuple[Trained, Path]) -> None:
     result, out = trained
-    model, scaler = load_model(out / SERVICE)
+    model, scaler, detector = load_model(out / SERVICE)
     segments, _ = load_segments(day, 15)
     # scored the way serving will: with the same empty-cell rule, or the scaling wouldn't match
     prepared = dataset.prepare(segments, result.columns, zero_when_empty=feature_file.load().zero_when_empty)
@@ -75,6 +77,10 @@ def test_the_saved_model_is_the_best_epochs_and_scores_like_it(day: Path, traine
     # the loaded weights give exactly the validation loss of the best epoch
     val = torch.from_numpy(prepared.val)
     assert scores(model, val).mean().item() == pytest.approx(result.best_val_loss, rel=1e-5)
+    # and the alarm line is the 99.5th percentile of exactly those scores
+    assert detector.threshold == result.threshold
+    assert detector.threshold == pytest.approx(float(np.quantile(scores(model, val).numpy(), 0.995)), rel=1e-5)
+    assert detector.columns == result.columns
 
 
 def test_the_best_epoch_is_kept_when_it_is_not_the_last(day: Path, tmp_path: Path) -> None:
@@ -101,7 +107,9 @@ def test_mlflow_records_the_run(trained: tuple[Trained, Path]) -> None:
     assert [m.step for m in curve] == [1, 2]
     assert [m.value for m in curve] == pytest.approx(result.val_loss)
     assert run.data.metrics["best_epoch"] == result.best_epoch
+    assert run.data.metrics["threshold"] == pytest.approx(result.threshold)
     assert sorted(a.path for a in client.list_artifacts(result.mlflow_run_id)) == [
+        "detector.json",
         "model.pt",
         "scaler.json",
         "training.json",
@@ -169,3 +177,14 @@ def test_the_command_refuses_an_unknown_service_and_unusable_data(tmp_path: Path
         train_cli.main(["--data", str(tmp_path), "--out", str(tmp_path), "--service", "nope"])
     assert exit_.value.code == 2
     assert train_cli.main(["--data", str(tmp_path), "--out", str(tmp_path / "out")]) == 2  # no segments
+
+
+def test_a_detector_for_other_columns_is_refused(trained: tuple[Trained, Path], tmp_path: Path) -> None:
+    _, out = trained
+    folder = tmp_path / SERVICE
+    shutil.copytree(out / SERVICE, folder)
+    detector = Detector.model_validate_json((folder / "detector.json").read_text())
+    renamed = detector.model_copy(update={"columns": [c + "_old" for c in detector.columns]})
+    (folder / "detector.json").write_text(renamed.model_dump_json())
+    with pytest.raises(dataset.DatasetError, match="disagree on the columns"):
+        load_model(folder)
