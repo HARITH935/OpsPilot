@@ -1,5 +1,10 @@
 """From a score to an alarm and its reasons (step 8.3, Part B §B4, ADR 0021).
 
+- **Score:** a window's reconstruction error over its **newest 4 steps** (the last minute), averaged over the
+  features (ADR 0021 addendum 3). The model still reads all 40 steps. Averaging all 40 instead kept a single
+  15-second spike in the score of 40 windows in a row (10 min): one blip looked like a long incident, "three in a
+  row" couldn't filter it, and a new fault counted for only 1/40 of the score at first. On day1 it gave 5-17× more
+  false alarms.
 - **Threshold:** the 99.5th percentile of the service's scores on its validation windows: on normal data the score is
   above it only 0.5 % of the time.
 - **Three breaches in a row:** one window over the line is often a blip; the alarm needs `consecutive` (3) scores in
@@ -18,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 QUANTILE = 0.995  # B4: 99.5th percentile of validation reconstruction error
 CONSECUTIVE = 3  # B4: three consecutive breaches
+NEWEST = 4  # steps whose error is the score: the window's last minute (ADR 0021 addendum 3)
 
 
 class Signal(BaseModel):
@@ -37,6 +43,9 @@ class Detector(BaseModel):
     threshold: float = Field(gt=0)
     quantile: float = Field(gt=0, lt=1)
     consecutive: int = Field(ge=1)
+    # Required, no default: a detector.json from before addendum 3 has a threshold for whole-window scores and must
+    # not be paired with newest-step scores by accident
+    newest_steps: int = Field(ge=1)
     normal_feature_error: list[float]  # per column, the mean over the validation windows
 
     @model_validator(mode="after")
@@ -56,8 +65,13 @@ class Detector(BaseModel):
         *,
         quantile: float = QUANTILE,
         consecutive: int = CONSECUTIVE,
+        newest_steps: int = NEWEST,
     ) -> Detector:
-        """From the validation windows' per-feature errors, (windows, columns) as model.feature_errors gives them."""
+        """From the validation windows' per-feature errors, (windows, columns).
+
+        They must come from model.feature_errors(..., newest=newest_steps): the detector records the number so that
+        evaluation and serving score every later window the same way.
+        """
         if val_feature_errors.ndim != 2 or val_feature_errors.shape[1] != len(columns) or len(val_feature_errors) == 0:
             raise ValueError(f"expected (windows, {len(columns)}) errors, got shape {val_feature_errors.shape}")
         scores = val_feature_errors.mean(axis=1)  # a window's score = its mean error over the features (model.scores)
@@ -70,6 +84,7 @@ class Detector(BaseModel):
             threshold=float(np.quantile(scores, quantile)),
             quantile=quantile,
             consecutive=consecutive,
+            newest_steps=newest_steps,
             normal_feature_error=normal.tolist(),
         )
 

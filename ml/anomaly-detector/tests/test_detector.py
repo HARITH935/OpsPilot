@@ -20,7 +20,7 @@ def test_the_threshold_is_the_995th_percentile_of_the_validation_scores() -> Non
     scores = errors.mean(axis=1)
     assert detector.threshold == pytest.approx(np.quantile(scores, 0.995))
     assert (scores > detector.threshold).sum() == 5  # 0.5 % of 1,000 normal windows are above the line
-    assert (detector.quantile, detector.consecutive) == (0.995, 3)
+    assert (detector.quantile, detector.consecutive, detector.newest_steps) == (0.995, 3, 4)
     assert detector.normal_feature_error == pytest.approx(errors.mean(axis=0).tolist())
 
 
@@ -52,6 +52,14 @@ def test_blame_goes_to_the_feature_furthest_above_its_own_normal() -> None:
     assert len(detector.top_signals(window, k=1)) == 1
 
 
+def test_a_detector_from_before_newest_step_scoring_is_refused() -> None:
+    # Its threshold was set on whole-window scores; read with newest-step scores it would be the wrong line
+    old = Detector.calibrate("svc", COLUMNS, normal_errors()).model_dump()
+    del old["newest_steps"]
+    with pytest.raises(ValueError, match="newest_steps"):
+        Detector.model_validate(old)
+
+
 def test_the_detector_survives_a_trip_to_json() -> None:
     detector = Detector.calibrate("svc", COLUMNS, normal_errors())
     again = Detector.model_validate_json(detector.model_dump_json())
@@ -78,10 +86,44 @@ def test_bad_input_is_refused() -> None:
     with pytest.raises(ValueError, match="expected 3 errors"):
         detector.top_signals(np.zeros(2))
     with pytest.raises(ValueError, match="one value per column"):
-        Detector(service="s", columns=["a"], threshold=1, quantile=0.9, consecutive=3, normal_feature_error=[1, 2])
+        Detector(
+            service="s",
+            columns=["a"],
+            threshold=1,
+            quantile=0.9,
+            consecutive=3,
+            newest_steps=4,
+            normal_feature_error=[1, 2],
+        )
     with pytest.raises(ValueError, match="above 0"):
-        Detector(service="s", columns=["a"], threshold=1, quantile=0.9, consecutive=3, normal_feature_error=[0.0])
+        Detector(
+            service="s",
+            columns=["a"],
+            threshold=1,
+            quantile=0.9,
+            consecutive=3,
+            newest_steps=4,
+            normal_feature_error=[0.0],
+        )
     with pytest.raises(ValueError):
-        Detector(service="s", columns=["a"], threshold=1, quantile=1.5, consecutive=3, normal_feature_error=[1.0])
+        Detector(
+            service="s",
+            columns=["a"],
+            threshold=1,
+            quantile=1.5,
+            consecutive=3,
+            newest_steps=4,
+            normal_feature_error=[1.0],
+        )
+    with pytest.raises(ValueError, match="newest_steps"):
+        Detector(
+            service="s",
+            columns=["a"],
+            threshold=1,
+            quantile=0.9,
+            consecutive=3,
+            newest_steps=0,
+            normal_feature_error=[1.0],
+        )
     with pytest.raises(ValueError, match="at least 1"):
         alarms(np.array([1.0]), 0.5, consecutive=0)

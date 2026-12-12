@@ -139,13 +139,36 @@ def windows(rows: np.ndarray, length: int = WINDOW) -> tuple[np.ndarray, int]:
 
     Returns the windows, shaped (windows, length, columns), and how many were left out because of a gap.
     """
+    every, complete = windows_in_order(rows, length)
+    return np.ascontiguousarray(every[complete]), int((~complete).sum())
+
+
+def windows_in_order(rows: np.ndarray, length: int = WINDOW) -> tuple[np.ndarray, np.ndarray]:
+    """Every run of `length` consecutive rows, gaps included, and which of them are complete (no gap).
+
+    Window k ends at row k + length - 1: one window per step from the first full one, in time order, as a live
+    detector sees them. Returns (windows, length, columns) as a read-only view, and a bool per window.
+    """
     if len(rows) < length:
-        return np.empty((0, length, rows.shape[1]), dtype=rows.dtype), 0
+        return np.empty((0, length, rows.shape[1]), dtype=rows.dtype), np.zeros(0, dtype=bool)
     # A view, not a copy: window k is rows[k : k + length]. numpy puts the window's steps last, so move them to the
     # middle: (windows, steps, columns), the order the model reads.
     every = np.lib.stride_tricks.sliding_window_view(rows, length, axis=0).transpose(0, 2, 1)
-    complete = ~np.isnan(every).any(axis=(1, 2))
-    return np.ascontiguousarray(every[complete]), int((~complete).sum())
+    return every, ~np.isnan(every).any(axis=(1, 2))
+
+
+def scaled_windows(
+    segment: Segment, scaler: Scaler, zero_when_empty: Collection[str], length: int = WINDOW
+) -> tuple[np.ndarray, np.ndarray]:
+    """One segment's windows for a trained model, in time order: the way serving will see them.
+
+    Scaled with the model's *saved* scaler (scaling afresh would make every window look anomalous), empty cells read
+    as training read them. Returns the complete windows (windows, length, columns), float32, and a bool per step
+    saying which steps have one (False = a gap in that window: no score, which breaks a run of breaches).
+    """
+    rows = read_empty_as_zero(columns_of(segment, scaler.columns), scaler.columns, zero_when_empty)
+    every, complete = windows_in_order(scaler.transform(rows), length)
+    return np.ascontiguousarray(every[complete]), complete
 
 
 @dataclass(frozen=True)

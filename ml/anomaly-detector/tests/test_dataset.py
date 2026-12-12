@@ -17,6 +17,7 @@ from opspilot_detector.dataset import (
     load,
     prepare,
     read_empty_as_zero,
+    scaled_windows,
     service_columns,
     windows,
 )
@@ -265,3 +266,27 @@ def test_an_empty_latency_at_night_keeps_its_windows(tmp_path: Path) -> None:
     kept = prepare([seg], columns, zero_when_empty={"svc.latency"})
     assert kept.gaps == 0 and len(kept.train) == 161
     assert kept.scaler.minimum[0] == 0.0  # the quiet minutes are part of normal now
+
+
+# --- windows for a trained model ---
+
+
+def test_scaled_windows_use_the_saved_scaler_in_time_order(tmp_path: Path) -> None:
+    seg = load(write(tmp_path / "later.csv.gz", {"svc.rising": [float(i) for i in range(250)]}))
+    saved = Scaler(columns=["svc.rising"], minimum=[0.0], maximum=[99.0])  # trained on rows 0-99 only
+    cut, complete = scaled_windows(seg, saved, zero_when_empty=())
+    assert complete.all() and cut.shape == (211, 40, 1) and cut.dtype == np.float32
+    assert cut[0, 0, 0] == 0.0 and cut[-1, -1, 0] == pytest.approx(249 / 99)  # beyond training: above 1, not squeezed
+    assert np.array_equal(cut[:, -1, 0], np.arange(39, 250, dtype=np.float32) / 99)  # window k ends at row k + 39
+
+
+def test_scaled_windows_mark_the_steps_without_a_complete_window(tmp_path: Path) -> None:
+    values: list[float | None] = [1.0] * 100
+    values[60] = None
+    latency: list[float | None] = [0.1] * 100
+    latency[10] = None  # empty, but it means 0: no gap
+    seg = load(write(tmp_path / "gap.csv.gz", {"svc.rising": values, "svc.latency": latency}))
+    saved = Scaler(columns=["svc.rising", "svc.latency"], minimum=[0.0, 0.0], maximum=[2.0, 1.0])
+    cut, complete = scaled_windows(seg, saved, zero_when_empty={"svc.latency"})
+    assert len(complete) == 61 and complete.sum() == len(cut) == 61 - 40  # windows 21-60 touch row 60
+    assert not complete[21:61].any() and complete[:21].all()

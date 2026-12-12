@@ -12,8 +12,9 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `opspilot_detector/dataset.py` | from the exported files to one service's windows: split by time, scaling, gaps left out | 8.2b |
 | `train.py` + `opspilot_detector/training.py` | one model per service on a day of normal data; every run recorded by MLflow (local SQLite) | 8.2c |
 | [`data/normal/`](data/normal/) | the committed normal days, exactly as exported, and what was seen in them | 8.1e |
-| `opspilot_detector/detector.py` | the alarm: threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a |
-| the false-alarm rate on day2, serving | not built yet | 8.3b–8.4 |
+| `opspilot_detector/detector.py` | the alarm: the score (the error of a window's newest minute), threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a, 8.3b |
+| `evaluate.py` + `opspilot_detector/evaluation.py` | the false-alarm rate on a whole normal day, scored step by step the way serving will | 8.3b |
+| training on two days, the release, serving | not built yet | 8.3c–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -50,7 +51,7 @@ job starts on a cold cluster, and in the first proof run the jump from nothing t
 an open breaker until the autoscaler had added pods (then 20 min without a single 5xx). A real day never jumps like
 that, so it isn't normal.
 ```bash
-gh workflow run normal-traffic -f day=day1 -f hours=5   # ~6 h, 5 of the 20 free job slots; day2 = the false-alarm day
+gh workflow run normal-traffic -f day=day1 -f hours=5   # ~6 h, 5 of the 20 free job slots; one day per run
 gh run download <run id> --pattern 'normal-data-*' --dir data/normal/day1   # then commit them (8.1e)
 ```
 On a pull request that changes the features, the export, the daily load or the lab's values, it runs one 24-min
@@ -123,6 +124,11 @@ with its own normal error, so they don't get blamed just for being hard.
 
 ## The alarm (`opspilot_detector/detector.py`)
 Training also writes `detector.json` per service, from the validation windows the model never trained on:
+- **The score:** a window's reconstruction error over its **newest 4 steps** (the last minute), averaged over the
+  features. The model still reads and rebuilds all 40 steps; only the last minute's error counts. Averaged over all
+  40 steps (8.3a), one 15-second spike stayed in the score of 40 windows in a row, 10 minutes of alarm from one blip
+  (see the false-alarm rate below; ADR 0021 addendum 3). `detector.json` records `newest_steps`; one without it is
+  refused, so an old whole-window threshold can't be read against newest-minute scores.
 - **The threshold:** the 99.5th percentile of their scores (B4), so on normal data a score is above it 0.5 % of the time.
 - **Three breaches in a row:** a single window over the line is often a blip; the alarm needs 3 scores in a row
   above it, 15 s apart. A window with a gap has no score and breaks the run.
@@ -131,13 +137,51 @@ Training also writes `detector.json` per service, from the validation windows th
 
 | Service | Threshold | Validation windows above it | With 3 in a row |
 |---|---|---|---|
-| api-gateway | 0.01054 | 6 of 1,005 | 0 windows |
-| order-service | 0.01009 | 6 of 1,005 | 2 windows, 1 alarm |
-| inventory-service | 0.00557 | 6 of 1,005 | 4 windows, 1 alarm |
-| payment-service | 0.01305 | 6 of 1,005 | 0 windows |
+| api-gateway | 0.01378 | 6 of 1,005 | 1 window, 1 alarm |
+| order-service | 0.01691 | 6 of 1,005 | 1 window, 1 alarm |
+| inventory-service | 0.01871 | 6 of 1,005 | 2 windows, 2 alarms |
+| payment-service | 0.03530 | 6 of 1,005 | 2 windows, 1 alarm |
 
-That's day1, the data the thresholds come from; the real test is day2, which no model saw (8.3b). Scoring later
-must use the **saved** scaler: scaled afresh, the same validation windows were 62–100 % above the line.
+Day1's models, retrained for the new score: the weights came out byte for byte the same (same seed), only the lines
+moved. They're higher than 8.3a's whole-window lines (0.0105 / 0.0101 / 0.0056 / 0.0131) because a window's newest
+steps are the hardest to rebuild. Scoring later must use the **saved** scaler: scaled afresh, the same validation
+windows were 62–100 % above the line.
+
+## The false-alarm rate (`evaluate.py`)
+```bash
+uv run python evaluate.py --data data/normal/day2 --models out/day1 [--out report.json]
+```
+It plays a whole normal day through the detector the way serving will: for each service and segment, one window per
+15 s step in time order, scaled with the saved scaler, scored, then the 3-in-a-row rule (afresh in each segment:
+segments are separate clusters). On a normal day every alarm is a false one, so the **false-alarm rate** is the share
+of scored steps with the alarm on. "Any service" counts a step once if any service alarms: what an on-call engineer
+would feel. The target (Phase 8) is < 5 %. It also prints each service's worst window and the signals it blames.
+
+**Day2, which no model trained on**, against day1's models, both ways of scoring (same models, same day):
+
+| Service | Score = all 40 steps (8.3a) | Score = the newest 4 steps (8.3b) |
+|---|---|---|
+| api-gateway | 22.36 % (longest 142 min) | 13.13 % (longest 44 min) |
+| inventory-service | 11.14 % | 2.48 % |
+| order-service | 10.05 % | 4.87 % |
+| payment-service | 7.02 % | 0.19 % |
+| **any service** | **32.44 %** | **14.48 %: target missed** |
+
+(On day1 itself, the day they trained on: 6.37 % → 0.95 %.) The newest-minute score more than halves the false
+alarms on a day the models never saw, so it stays. What's left has one cause, found by splitting the alarms by
+segment and by signal:
+- day2's segments 1, 2 and 5 (night, morning, evening) are clean, under 1 % for every service; payment is clean all
+  day;
+- the alarms sit in **segment 3** (hours 9.6–14.6) and, for the gateway, segment 4. In segment 3, under exactly
+  day1's load, peak latency was ~2× day1's (gateway p95 ~61 ms against ~33 ms, order-service ~71 ms against ~33 ms;
+  still far under the 300 ms SLO), likely a slower CI machine. In segment 4 the gateway's memory sat ~20 MB above
+  anything day1 showed.
+
+Normal, just not in day1: **one day of training doesn't contain the normal variation between machines.** Swapped
+round, models trained on day2 stay calm on day1 (1.26 % any service, every service under 0.6 %): day2 contains day1's
+variation, not the other way round. So 8.3c trains on day1 + day2 and measures the false-alarm rate on a third day no
+model saw (ADR 0021 addendum 4). The cost to watch in 8.5: a wider normal can make a fault that only doubles latency
+harder to see.
 
 ## Develop
 ```bash

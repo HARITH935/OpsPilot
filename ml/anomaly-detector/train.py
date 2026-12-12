@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"({t.gaps} left out for gaps)"
             )
             print(f"  best epoch {t.best_epoch} of {t.epochs}, validation loss {t.best_val_loss:.5f}, {t.seconds} s")
-            print(f"  alarm line {t.threshold:.5f} (99.5th percentile of the validation scores), 3 in a row")
+            print(f"  alarm line {t.threshold:.5f} (99.5th percentile of the validation windows' newest-minute scores)")
     except DatasetError as e:
         print(f"the data can't be used: {e}", file=sys.stderr)
         return 2

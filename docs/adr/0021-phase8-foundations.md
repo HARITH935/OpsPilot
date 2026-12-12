@@ -145,3 +145,66 @@ install it. GitHub Releases stay the registry (decision 7 unchanged).
 
 **Rejected:** `mlflow-skinny` with the plain-files store behind the opt-out flag: light, and the ADR's exact words, but
 on a store MLflow has frozen and may drop, with no local UI.
+
+## Addendum 3 (2026-12-12): the score is the error of a window's newest minute
+**Found while building 8.3b:** B4 sets the threshold and "3 consecutive breaches" but not how a window's error becomes
+one score. 8.3a averaged it over all 40 steps. On day1 (the training day, so optimistic) the detector then missed
+the < 5 % target: 6.37 % of steps had some service alarming (inventory alone 4.73 %), with alarms up to 11 minutes
+long. The cause was the averaging: one bad 15 s step (a long GC pause, a burst of DB connections) sits in 40 windows
+in a row, so it lifts 10 minutes of scores. "3 in a row" can't filter a blip that already looks like 40 in a row,
+and a new fault counts for only 1/40 of the score when it starts, which works against the 60 s time to detect above.
+
+**Decision (Harith's yes, 2026-12-12):** the score is the reconstruction error of the window's **newest 4 steps**
+(its last minute), averaged over the features. The model, its training and its 40-step input are unchanged: it still
+reads and rebuilds the whole window, and only the error of the last minute counts. The threshold (99.5th percentile)
+and each feature's normal error (for the top-3 signals) are computed on the same newest-4 scores. Each detector.json
+records `newest_steps`. A detector.json without it is refused, so an old whole-window threshold can't be paired with
+newest-step scores.
+
+Same models, same day1, only the scoring changed (false-alarm rate per service: share of scored steps with the alarm
+on):
+
+| service | all 40 steps | newest 4 | newest 1 |
+|---|---|---|---|
+| api-gateway | 0.55 % | 0.10 % | 0.02 % |
+| order-service | 0.95 % | 0.52 % | 0.14 % |
+| inventory-service | 4.73 % | 0.28 % | 0.15 % |
+| payment-service | 1.82 % | 0.10 % | 0.03 % |
+
+**Rejected:**
+- The newest step alone: fewer false alarms still, but one 15 s scrape decides the whole score, so a single noisy
+  reading could breach. 4 steps is the balance between calm and fast.
+- A settle period (no alarms in a fresh cluster's first minutes): with newest-4 scoring it helps little (order
+  0.52 % → 0.46 %) and could hide a real fault. Revisited in 8.4 if day2 shows startup alarms.
+- A higher quantile or more breaches in a row: both make the detector slower and less sensitive without removing
+  the cause.
+
+**Checked on day2, which no model trained on** (same models, same day): any service 32.44 % → 14.48 %; api-gateway
+22.36 % → 13.13 %, inventory-service 11.14 % → 2.48 %, order-service 10.05 % → 4.87 %, payment-service 7.02 % →
+0.19 %. The newest minute more than halves the false alarms on an unseen day too, so it stays. It doesn't reach the
+target on its own: see addendum 4.
+
+## Addendum 4 (2026-12-12): train on two days, measure on a third
+**Found in 8.3b:** with day1's models, day2 missed the < 5 % target (14.48 %, any service). The alarms aren't spread
+over the day: day2's segments 1, 2 and 5 are clean (under 1 % for every service). They sit in segment 3, where under
+exactly day1's load the peak latency was ~2× day1's (gateway p95 ~61 ms against ~33 ms; still far under the 300 ms
+SLO; likely a slower CI machine), and for the gateway in segment 4, where its memory sat ~20 MB above anything day1
+showed. Normal behaviour, just not in day1: this decision's own warning ("CI machines differ, and that noise is now
+part of normal") came true, and one day of 5 machines didn't cover it. Swapped round, models trained on day2 gave
+1.26 % on day1: the wider day contains the narrower one.
+
+**Decision (Harith's go, 2026-12-12):** collect a third normal day (day3, the same workflow), train on **day1 + day2**,
+and measure the false-alarm rate on **day3**, which no model sees. B4's "≥ 24 h of normal traffic" still holds (48 h
+now). Day2 changes from "the false-alarm day" to training data; the 80/20 split stays per segment, so validation
+(and the threshold) now covers 10 machines instead of 5. The release (model-v1) comes after day3's number.
+
+**Cost:** a wider normal can hide a fault whose only sign is what a slow machine also does (latency up ~2× at the
+peak). Step 8.5 measures detection on C01–C12 and will show whether that happens; if it does, the likely answer is in the
+features (e.g. latency relative to load), not in a narrower normal.
+
+**Rejected:**
+- Train on day1 + day2 with no held-out day: the false-alarm rate would be measured on data the models saw, and
+  wouldn't be worth reporting.
+- Narrow the features (drop memory, normalise latency by load) now: it would treat a symptom before knowing whether
+  more data fixes the cause, and needs a new export and new data anyway.
+- Report 14.48 % as the result: honest, but the fix is known and cheap (one more CI day, free on a public repo).

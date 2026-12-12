@@ -21,7 +21,7 @@ import torch
 from pydantic import BaseModel, ConfigDict, Field
 
 from opspilot_detector import dataset
-from opspilot_detector.detector import Detector
+from opspilot_detector.detector import NEWEST, Detector
 from opspilot_detector.features import Features
 from opspilot_detector.model import HIDDEN, LATENT, LAYERS, WINDOW, LstmAutoencoder, feature_errors, train
 
@@ -118,8 +118,9 @@ def train_service(
         )
         seconds = round(time.monotonic() - started, 1)
         # The alarm line and each feature's normal error, from the validation windows the model never trained on
-        val_errors = feature_errors(model, torch.from_numpy(prepared.val)).numpy()
-        detector = Detector.calibrate(service, columns, val_errors)
+        # (scored on each window's newest steps, as the detector will score live windows: ADR 0021 addendum 3)
+        val_errors = feature_errors(model, torch.from_numpy(prepared.val), newest=NEWEST).numpy()
+        detector = Detector.calibrate(service, columns, val_errors, newest_steps=NEWEST)
 
         trained = Trained(
             service=service,
