@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import os
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import torch
@@ -72,10 +73,21 @@ def dataset_hash(paths: list[Path]) -> str:
     return digest.hexdigest()
 
 
-def load_segments(data: Path, step_seconds: int) -> tuple[list[dataset.Segment], list[Path]]:
-    paths = sorted(data.glob("*.csv.gz"))
-    if not paths:
-        raise dataset.DatasetError(f"no *.csv.gz in {data}")
+def load_segments(data: Path | Sequence[Path], step_seconds: int) -> tuple[list[dataset.Segment], list[Path]]:
+    """Every segment in one folder, or in several (one per day: 8.3c trains on day1 + day2, ADR 0021 addendum 4)."""
+    folders = [data] if isinstance(data, Path) else list(data)
+    paths: list[Path] = []
+    for folder in folders:
+        found = sorted(folder.glob("*.csv.gz"))
+        if not found:
+            raise dataset.DatasetError(f"no *.csv.gz in {folder}")
+        paths += found
+    # Each day's files carry its name (day1-segment1 ...): a name twice means a day given twice, and its segments
+    # would count double in training and in the threshold
+    names = [p.name for p in paths]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise dataset.DatasetError(f"{twice[0]} is there twice: was a day given twice?")
     return [dataset.load(p, step_seconds) for p in paths], paths
 
 

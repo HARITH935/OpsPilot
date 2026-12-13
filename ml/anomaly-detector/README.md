@@ -10,11 +10,11 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | [`normal-traffic`](../../.github/workflows/normal-traffic.yml) | the workflow that makes the training data: the chaos lab's cluster, a slice of the day's shopping, then the export | 8.1d |
 | `opspilot_detector/model.py` | the LSTM autoencoder (B4's sizes), its training with early stopping, per-feature errors | 8.2a |
 | `opspilot_detector/dataset.py` | from the exported files to one service's windows: split by time, scaling, gaps left out | 8.2b |
-| `train.py` + `opspilot_detector/training.py` | one model per service on a day of normal data; every run recorded by MLflow (local SQLite) | 8.2c |
+| `train.py` + `opspilot_detector/training.py` | one model per service on one or more days of normal data; every run recorded by MLflow (local SQLite) | 8.2c, 8.3c |
 | [`data/normal/`](data/normal/) | the committed normal days, exactly as exported, and what was seen in them | 8.1e |
 | `opspilot_detector/detector.py` | the alarm: the score (the error of a window's newest minute), threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a, 8.3b |
 | `evaluate.py` + `opspilot_detector/evaluation.py` | the false-alarm rate on a whole normal day, scored step by step the way serving will | 8.3b |
-| training on two days, the release, serving | not built yet | 8.3c–8.4 |
+| the release (`model-v1`), serving | not built yet | 8.3d–8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -96,8 +96,12 @@ per service.
 ## Training (`train.py`)
 ```bash
 uv run python train.py --data data/normal/day1 --out out/day1           # the 4 services (minutes, CPU only)
+uv run python train.py --data data/normal/day1 --data data/normal/day2 --data data/normal/day3 \
+  --out out/day1-day2-day3                                              # several days: --data once per day (8.3c)
 uv run mlflow ui --backend-store-uri sqlite:///out/day1/mlflow.db       # the runs in a browser: http://127.0.0.1:5000
 ```
+With several days, every segment of every day goes in, each split 80/20 by time on its own, and the dataset hash
+covers all their files. A day given twice is refused.
 Per service `out/day1/<service>/` gets `model.pt` (the weights), `scaler.json` and `training.json` (sizes, the loss of
 every epoch, the best epoch, the time). MLflow records the same in `out/day1/mlflow.db`, with the dataset's SHA-256
 as a tag, so a model always says which data made it. No server (ADR 0021 addendum 2: MLflow 3.18 refuses its old
@@ -182,6 +186,50 @@ round, models trained on day2 stay calm on day1 (1.26 % any service, every servi
 variation, not the other way round. So 8.3c trains on day1 + day2 and measures the false-alarm rate on a third day no
 model saw (ADR 0021 addendum 4). The cost to watch in 8.5: a wider normal can make a fault that only doubles latency
 harder to see.
+
+### Leave one day out (8.3c): the target is missed, and why
+With three normal days, each day gets its turn as the one no model saw: train on the other two, measure on it. Fixed
+before any result was seen: report the **average** of the three and the **worst** (ADR 0021 addendum 5).
+
+| Trained on | Tested on | api-gateway | inventory | order | payment | **any service** |
+|---|---|---|---|---|---|---|
+| day1 + day2 | day3 | 10.86 % | 2.08 % | 2.79 % | 0.38 % | **11.69 %** |
+| day1 + day3 | day2 | 0.95 % | 0.83 % | 0.48 % | 0.14 % | **2.38 %** |
+| day2 + day3 | day1 | 0.07 % | 1.08 % | 0.10 % | 0.09 % | **1.34 %** |
+| | | | | | **average** | **5.14 %** |
+| | | | | | **worst** | **11.69 %** |
+
+**The < 5 % target is missed**: just on the average, clearly on the worst day. What the worst day is made of:
+- day3's segments 1, 2, 3 and 5 are clean (0.52–1.38 % any service). **Segment 4 alone is 54.82 %**: 637 of its
+  1,162 steps, 94 % of the day's alarm steps.
+- Segment 4 was the slowest of all 15 segments: for its first 3 hours the p95 latency was ~2.2× day1's under the same
+  load (the gateway's peak p95 0.13 s; at most 0.09 s anywhere else), and it is the only one where order-service ran
+  **3 pods** (never more than 2 in day1 or day2). The alarms blame exactly that: the gateway's p99 / p95, and
+  `pods_ready`, memory and GC for the others. Normal behaviour (the autoscaler doing its job on a slow machine), just
+  never seen in training.
+- Its cold start (the first 30 minutes, data/normal/README.md) explains 118 of those steps; without them day3 is
+  still 9.86 %. The slow peak is the cause, not the artefact.
+
+Why it is reported, not tuned away: the second row shows what more varied training does. Day2, which day1's models
+alone got 14.48 % wrong, drops to 2.38 % once day3 (with a slow peak of its own) is in training. So the cause is
+known, rare slow machines in CI, and two days of 5 machines still don't contain all of them. A higher line or more
+breaches in a row would hide this, and would hide faults with it. The release is trained on all three days, so it has
+seen one slow peak with 3 pods (Harith, 2026-12-13: report it honestly and move on); 8.5 shows what that costs in
+detection.
+
+### The release models: all three days (2026-12-13, the laptop's CPU, 31 min for all four)
+`train.py --data data/normal/day1 --data data/normal/day2 --data data/normal/day3 --out out/day1-day2-day3`: 15
+segments, 18,016 rows, dataset `sha256 114dd2614517…`. Not committed (`out/`); they become `model-v1` in 8.3d.
+
+| Service | Windows (train / val) | Best epoch / ran | Validation loss | Threshold | Time |
+|---|---|---|---|---|---|
+| api-gateway | 13,831 / 3,015 | 20 / 30 | 0.00169 | 0.01049 | 265 s |
+| order-service | 13,831 / 3,015 | 87 / 97 | 0.00166 | 0.00807 | 826 s |
+| inventory-service | 13,831 / 3,015 | 8 / 18 | 0.00207 | 0.01210 | 151 s |
+| payment-service | 13,831 / 3,015 | 62 / 72 | 0.00402 | 0.03209 | 607 s |
+
+Played through the days they trained on: 1.29 % (day1), 1.98 % (day2), 1.82 % (day3, its slow segment included), any
+service. That is a sanity check, not a result: the honest numbers are the held-out ones above.
 
 ## Develop
 ```bash

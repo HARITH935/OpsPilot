@@ -130,6 +130,25 @@ def test_no_segments_is_refused(tmp_path: Path) -> None:
         load_segments(tmp_path, 15)
 
 
+def test_several_days_are_one_dataset(day: Path, tmp_path: Path) -> None:
+    day2 = tmp_path / "day2"
+    day2.mkdir()
+    write_day(day2, name="day2", seed=1)
+    segments, paths = load_segments([day, day2], 15)
+    assert [s.name for s in segments] == ["day1-segment1", "day1-segment2", "day2-segment1", "day2-segment2"]
+    assert dataset_hash(paths) == dataset_hash(sorted(day.glob("*.csv.gz")) + sorted(day2.glob("*.csv.gz")))
+    assert dataset_hash(paths) != dataset_hash(sorted(day.glob("*.csv.gz")))  # day1 alone is another dataset
+    # one folder, given as a list or on its own, is the same
+    assert [s.name for s in load_segments([day], 15)[0]] == [s.name for s in load_segments(day, 15)[0]]
+    with pytest.raises(dataset.DatasetError, match="no"):
+        load_segments([day, tmp_path / "empty"], 15)  # every folder must hold segments
+
+
+def test_a_day_given_twice_is_refused(day: Path) -> None:
+    with pytest.raises(dataset.DatasetError, match="day1-segment1.csv.gz is there twice"):
+        load_segments([day, day], 15)
+
+
 def test_settings_refuse_nonsense() -> None:
     with pytest.raises(ValueError):
         Settings(epochs=0)
@@ -152,6 +171,21 @@ def test_the_command_trains_the_services_asked_for(
     assert (tmp_path / "mlflow.db").exists()
     trained = Trained.model_validate_json((tmp_path / SERVICE / "training.json").read_text())
     assert trained.settings.epochs == 1 and not math.isnan(trained.best_val_loss)
+
+
+def test_the_command_trains_on_several_days(day: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    day2 = tmp_path / "day2"
+    day2.mkdir()
+    write_day(day2, name="day2", seed=1)
+    out = tmp_path / "out"
+    argv = ["--data", str(day), "--data", str(day2), "--out", str(out), "--service", SERVICE, "--epochs", "1"]
+    assert train_cli.main(argv) == 0
+    printed = capsys.readouterr().out
+    assert f"4 segments from {day} + {day2}" in printed
+    assert "644 training / 44 validation windows" in printed  # twice one day's 322 / 22
+    trained = Trained.model_validate_json((out / SERVICE / "training.json").read_text())
+    _, paths = load_segments([day, day2], 15)
+    assert trained.dataset_sha256 == dataset_hash(paths)  # the fingerprint covers both days
 
 
 def test_the_command_refuses_an_unknown_service_and_unusable_data(tmp_path: Path) -> None:

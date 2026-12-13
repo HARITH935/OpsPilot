@@ -1,9 +1,10 @@
-"""Trains the detector: one LSTM autoencoder per service on a day of normal data (step 8.2c, ADR 0021).
+"""Trains the detector: one LSTM autoencoder per service on days of normal data (steps 8.2c, 8.3c; ADR 0021).
 
-    uv run python train.py --data data/normal/day1 --out out/day1
+    uv run python train.py --data data/normal/day1 --data data/normal/day2 --out out/day1-day2
     uv run python train.py --data data/normal/day1 --out out/quick --service order-service --epochs 3
 
---data: a folder of exported segments (*.csv.gz, from the normal-traffic workflow). For each service
+--data: a folder of one day's exported segments (*.csv.gz, from the normal-traffic workflow); repeat it for more
+days (each day is split 80/20 by time per segment, as one). For each service
 <out>/<service>/ gets model.pt, scaler.json, detector.json (the alarm line) and training.json, and MLflow records
 the run in <out>/mlflow.db (a local file, no server).
 Look at the runs, their settings and loss curves in a browser:
@@ -24,7 +25,9 @@ from opspilot_detector.training import Settings, dataset_hash, load_segments, tr
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--data", type=Path, required=True, help="folder with the segments (*.csv.gz)")
+    parser.add_argument(
+        "--data", type=Path, action="append", required=True, help="a folder with one day's segments; repeatable"
+    )
     parser.add_argument("--out", type=Path, required=True, help="folder for the models and mlflow.db")
     parser.add_argument("--service", action="append", help="only this service (repeatable); default: all")
     defaults = Settings()
@@ -50,10 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         segments, paths = load_segments(args.data, features.step_seconds)
         fingerprint = dataset_hash(paths)
-        print(
-            f"{len(segments)} segments from {args.data}, {sum(len(s.times) for s in segments)} rows, "
-            f"sha256 {fingerprint[:12]}"
-        )
+        days = " + ".join(map(str, args.data))
+        rows = sum(len(s.times) for s in segments)
+        print(f"{len(segments)} segments from {days}, {rows} rows, sha256 {fingerprint[:12]}")
         for service in args.service or features.services:
             print(f"{service}: training ...", flush=True)
             t = train_service(segments, features, service, settings, args.out, fingerprint)

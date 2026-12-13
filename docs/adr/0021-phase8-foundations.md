@@ -208,3 +208,33 @@ features (e.g. latency relative to load), not in a narrower normal.
 - Narrow the features (drop memory, normalise latency by load) now: it would treat a symptom before knowing whether
   more data fixes the cause, and needs a new export and new data anyway.
 - Report 14.48 % as the result: honest, but the fix is known and cheap (one more CI day, free on a public repo).
+
+## Addendum 5 (2026-12-13): the false-alarm target is missed; reported, and the release trains on all three days
+**Measured in 8.3c**, scored as serving will (newest minute, 3 in a row), any service:
+- day1 + day2 → day3 (held out): **11.69 %**.
+- Then each day had its turn as the held-out one ("leave one day out"). Fixed *before* those runs were seen: report the
+  average and the worst. day1 + day3 → day2: 2.38 %; day2 + day3 → day1: 1.34 %. **Average 5.14 %, worst 11.69 %:
+  the < 5 % target is missed.**
+- 94 % of day3's alarm steps sit in one segment (segment 4: 54.82 % of its steps; the other four 0.52–1.38 %). It was
+  the slowest of all 15 segments (p95 ~2.2× day1's at the same load) and the only one with 3 order-service pods; the
+  alarms blame latency, `pods_ready`, memory and GC. Its cold start explains 118 steps; without it 9.86 %.
+
+**Decision (Harith, 2026-12-13: "report it honestly, move on"):** no more normal days, no tuning towards the number.
+The release (8.3d) trains on day1 + day2 + day3, so it has seen one slow peak; Phase 8's acceptance line
+"FPR < 5 %" stays unchecked, with these numbers; 8.5 measures detection with this wider normal.
+
+**Why not tune it:** a higher line or more breaches in a row would bring the number under 5 % on these three days by
+making the detector deafer to exactly what a fault looks like (latency up, pods added). More varied data is what
+fixed day2 (14.48 % → 2.38 % once day3 was in training); the honest gap is that 15 CI segments don't contain every
+slow machine.
+
+**The epoch cap stays 100**, decided before day3's number was seen, so models aren't chosen by their test result.
+It was reached twice in 20 trainings (payment 96 of 100 on day1 + day2, order 99 of 100 on day1 + day3; the
+release's models stopped at 18–97 epochs); a 300-epoch trial on payment stopped at 150 with a lower validation loss
+but a higher line, so the cap isn't what limits the false-alarm rate.
+
+**Rejected:**
+- Collect more days until a fold passes: open-ended, ~6 h of CI each, and choosing when to stop by the result is the
+  same mistake as tuning.
+- Features that ignore cluster-wide slowness (latency relative to load or to the other services): may well be the
+  real fix, but it's a redesign with a new export and new data. Noted for after 8.5, if detection shows the need.
