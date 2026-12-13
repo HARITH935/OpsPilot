@@ -1,5 +1,6 @@
 package com.opspilot.gateway.exception;
 
+import com.opspilot.gateway.service.TokenCookie;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -13,6 +14,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthen
 import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -31,9 +33,11 @@ public class SecurityProblemHandler implements AuthenticationEntryPoint, AccessD
     private final AuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
     private final AccessDeniedHandler bearerAccessDenied = new BearerTokenAccessDeniedHandler();
     private final ProblemResponses problems;
+    private final TokenCookie tokenCookie;
 
-    public SecurityProblemHandler(ProblemResponses problems) {
+    public SecurityProblemHandler(ProblemResponses problems, TokenCookie tokenCookie) {
         this.problems = problems;
+        this.tokenCookie = tokenCookie;
     }
 
     // 401. A token that was sent but failed the check is an OAuth2AuthenticationException (e.g. "Jwt expired at ...")
@@ -43,6 +47,11 @@ public class SecurityProblemHandler implements AuthenticationEntryPoint, AccessD
         bearerEntryPoint.commence(request, response, ex);   // 401 + WWW-Authenticate: Bearer ...
         if (ex instanceof OAuth2AuthenticationException) {
             log.info("{} {} refused, bad token: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+            if (TokenCookie.authenticatesWithCookie(request)) {
+                // The browser would send the dead cookie with every request, and even reading the shop would fail
+                // until it expired: delete it, so the next request is simply anonymous
+                tokenCookie.clear(response);
+            }
             problems.write(response, request, HttpStatus.UNAUTHORIZED, "Invalid token",
                     "The token is invalid or has expired: log in again for a new one");
         } else {
@@ -51,10 +60,17 @@ public class SecurityProblemHandler implements AuthenticationEntryPoint, AccessD
         }
     }
 
-    // 403: the token is fine, the role is not enough (e.g. VIEWER on POST /api/products)
+    // 403: the token is fine, the role is not enough (e.g. VIEWER on POST /api/products); or a write with the login
+    // cookie came without the CSRF token (SecurityConfig)
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex)
             throws IOException, ServletException {
+        if (ex instanceof CsrfException) {
+            log.info("{} {} refused: login cookie without the CSRF token", request.getMethod(), request.getRequestURI());
+            problems.write(response, request, HttpStatus.FORBIDDEN, "CSRF token missing",
+                    "A change made with the login cookie needs the X-XSRF-TOKEN header (the XSRF-TOKEN cookie's value)");
+            return;
+        }
         bearerAccessDenied.handle(request, response, ex);   // 403 + WWW-Authenticate: Bearer error="insufficient_scope"
         log.info("{} {} refused: role not allowed", request.getMethod(), request.getRequestURI());
         problems.write(response, request, HttpStatus.FORBIDDEN, "Not allowed",

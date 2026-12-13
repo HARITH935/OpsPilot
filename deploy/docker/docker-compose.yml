@@ -248,6 +248,12 @@ services:
       DEMO_USERS_ENABLED: "true"
       DEMO_USERS_PASSWORD: ${DEMO_USERS_PASSWORD:?set DEMO_USERS_PASSWORD in deploy/docker/.env}
       GATEWAY_CIRCUIT_OPEN_FOR: ${GATEWAY_CIRCUIT_OPEN_FOR:-30s}   # how long an open circuit refuses calls
+      # "Log in with GitHub" (Phase 12.1, ADR 0022): off unless .env switches it on with a GitHub OAuth App's id + secret
+      GITHUB_LOGIN_ENABLED: ${GITHUB_LOGIN_ENABLED:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      ADMIN_GITHUB_LOGINS: ${ADMIN_GITHUB_LOGINS:-}   # these GitHub users get ADMIN, everyone else VIEWER
+      LOGIN_SUCCESS_URL: ${LOGIN_SUCCESS_URL:-/}       # where the browser goes after logging in
       # No JWT key files here: the gateway makes a temporary key pair at every start (logged as a WARN)
     ports:
       - "127.0.0.1:8080:8080"   # the front door

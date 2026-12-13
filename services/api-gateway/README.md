@@ -97,13 +97,15 @@ curl -i -X POST localhost:8080/api/products -H "Authorization: Bearer $TOKEN" -H
 |---|---|
 | `GET` / `HEAD /api/products/**` | open |
 | any other method on `/api/products/**` (today `POST`) | **ADMIN** token |
-| everything else (orders, payments, login, public key, health) | open |
+| `GET /auth/me` | any valid token |
+| everything else (orders, payments, logins, logout, public key, health) | open |
 
 | Situation | Status | `title` |
 |---|---|---|
 | no token where one is needed | **401** + `WWW-Authenticate: Bearer …` | `Login required` |
 | token broken, expired, from another issuer, or signed with another key | **401** + `WWW-Authenticate: Bearer error="invalid_token"…` | `Invalid token` |
 | valid token, role not enough | **403** + `WWW-Authenticate: Bearer error="insufficient_scope"…` | `Not allowed` |
+| a write (`POST`, `PUT`, `DELETE`…) with the GitHub cookie but without the CSRF token | **403** | `CSRF token missing` |
 
 - A token that is sent is **always checked**, even on an open path: a bad token is an error, not "anonymous".
 - Changing anything in a token (e.g. `VIEWER` → `ADMIN` in its claims) breaks its signature → 401.
@@ -117,8 +119,41 @@ curl -i -X POST localhost:8080/api/products -H "Authorization: Bearer $TOKEN" -H
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem   # keep this one secret
   openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
   ```
-- No CSRF protection is needed yet: the token travels in a header, which another website can't make a browser add.
-  Phase 12 moves it into a cookie, and that is looked at again then.
+
+## Log in with GitHub (Phase 12.1, [ADR 0022](../../docs/adr/0022-github-login.md))
+For real people (the demo users are for local runs and the evals). **Off unless `GITHUB_LOGIN_ENABLED=true`**, because
+it needs an OAuth App registered on GitHub (its id + secret). It is the OAuth2 **authorization-code flow**:
+
+1. The browser opens `GET /oauth2/authorization/github`. The gateway answers **302 to github.com** with our client id, a
+   random `state`, and a PKCE challenge (the hash of a secret it keeps). What it must remember goes into the
+   `opspilot_login` cookie: a small JWT signed with the gateway's key, 5 minutes, sent only to the callback path.
+2. The user clicks "Authorize" at GitHub. GitHub sends the browser back to `GET /login/oauth2/code/github?code=…&state=…`.
+3. The gateway checks the state against its cookie, swaps the one-time code (plus our secret and the PKCE secret) for a
+   GitHub access token, asks GitHub who the user is, and **forgets GitHub's token**.
+4. It issues its own JWT: `sub = github:<login>`, roles **ADMIN** if the login is in `ADMIN_GITHUB_LOGINS` (any case),
+   else **VIEWER**. It goes into the **`opspilot_token` cookie** (`HttpOnly; Secure; SameSite=Lax`, 30 min), and the
+   browser is sent on to `LOGIN_SUCCESS_URL`. A failed login (cancelled, wrong state, expired cookie) is sent there with
+   `?login=failed` and no token.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /oauth2/authorization/github` | Starts the login (302 to GitHub). 404 while GitHub login is off |
+| `GET /login/oauth2/code/github` | Where GitHub sends the browser back; ends in a 302 to `LOGIN_SUCCESS_URL` |
+| `GET /auth/me` | `{"subject":"github:octocat","roles":["VIEWER"],"expiresAt":"…"}`; 401 without a token. The page can't read its own `HttpOnly` cookie, so it asks here |
+| `POST /auth/logout` | 204, deletes the cookie (a JWT can't be taken back: it stays valid until it expires, at most 30 min) |
+
+- **Where the token is read:** the `Authorization` header first (demo users, Locust, the evals, the agent), then the
+  cookie. Both are the same kind of JWT and pass the same checks.
+- **CSRF:** a cookie is added by the browser by itself, also to requests another site's page makes. `SameSite=Lax` keeps
+  it off other sites' `POST`s, and as a second lock **every write that relies on the cookie needs the CSRF token**:
+  every response carries the `XSRF-TOKEN` cookie (readable by our own page), which the page sends back in the
+  `X-XSRF-TOKEN` header. Requests with the token in the `Authorization` header don't need it: no other site can make a
+  browser add that header.
+- **A dead cookie** (expired, or from before a restart with a temporary key) answers 401 once and is deleted with it,
+  so the next request is simply anonymous.
+- **Try it locally:** create an OAuth App on GitHub (Settings → Developer settings → OAuth Apps; callback URL
+  `http://localhost:8080/login/oauth2/code/github`), put its id + secret and `GITHUB_LOGIN_ENABLED=true` in
+  `deploy/docker/.env` (see `.env.example`), start the gateway, open `http://localhost:8080/oauth2/authorization/github`.
 
 ## Rate limiting
 Every request to `/api/**` and `/auth/**` is counted against its caller's **budget**. Once the budget is used up, the
@@ -129,10 +164,13 @@ answer is **429 Too Many Requests**, and the request never reaches a service.
 | a caller with a valid token | the token's `sub` (e.g. `demo:admin`) | **20** requests per 1 s | `RATE_LIMIT_USER_REQUESTS` |
 | a caller without a token | IP address | **10** requests per 1 s | `RATE_LIMIT_ANONYMOUS_REQUESTS` |
 | `POST /auth/token` (login) | IP address | **10** tries per **1 min** (password guessing) | `RATE_LIMIT_LOGIN_REQUESTS` |
+| `/auth/me`, `/auth/logout` | as above (token or IP) | the normal budgets, route `auth` | |
 
 - Each route (`orders`, `products`, `payments`) has its own budget. Any other `/api/...` path shares one budget, `other`,
   so a client can't escape the limit (or create endless metric labels) by inventing paths.
-- **Never limited:** `/actuator/**` (health checks, metrics) and `/.well-known/**` (the public key).
+- **Never limited:** `/actuator/**` (health checks, metrics) and `/.well-known/**` (the public key). The GitHub login's
+  two steps aren't limited either, but not on purpose: Spring Security answers them itself, before the rate limiter
+  runs (a known gap, ADR 0022).
 - **Sliding window:** "at most 10 in any 1-second stretch", not "10 per calendar second". With fixed windows a client
   could send 10 at 0.99 s and 10 more at 1.01 s. Each caller is a Redis sorted set holding the times of its counted
   requests. One Lua script (`src/main/resources/ratelimit/sliding-window.lua`) drops the ones older than the window,
@@ -276,6 +314,11 @@ HTTP/2 on each request (`Upgrade: h2c`), which the services don't support. Reque
 | `JWT_PRIVATE_KEY_FILE` / `JWT_PUBLIC_KEY_FILE` | — | PEM files of the signing key pair (both or neither); neither = a temporary key |
 | `DEMO_USERS_ENABLED` | `false` | `true` turns on `POST /auth/token` for viewer / engineer / admin |
 | `DEMO_USERS_PASSWORD` | — | Their shared password, 12+ characters; required when enabled (`deploy/docker/.env` locally) |
+| `GITHUB_LOGIN_ENABLED` | `false` | `true` turns on "Log in with GitHub" |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | — | The GitHub OAuth App's id and secret; both required when enabled. The secret never goes in Git |
+| `ADMIN_GITHUB_LOGINS` | — (nobody) | Comma-separated GitHub user names that get ADMIN; everyone else gets VIEWER |
+| `GITHUB_REDIRECT_URI` | this gateway's `/login/oauth2/code/github` | Where GitHub sends the browser back; must match the OAuth App's callback URL |
+| `LOGIN_SUCCESS_URL` | `/` | Where the browser goes after logging in (the Command Center, Phase 12.4) |
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Where Redis is |
 | `REDIS_PASSWORD` | — (empty) | Redis password (`deploy/docker/.env` locally) |
 | `RATE_LIMIT_ENABLED` | `true` | `false` switches rate limiting off |
@@ -287,15 +330,19 @@ HTTP/2 on each request (`Upgrade: h2c`), which the services don't support. Reque
 ## Packages
 - `config`: `HttpClientConfig` (HTTP/1.1), `SecurityConfig` (the rules), `JwtConfig` (the key pair, the token encoder and
   decoder), `RedisConfig` (fail fast while Redis is down, the Lua script), `ResilienceConfig` (the circuit breakers,
-  time limiters and retries, their metrics and log lines), `JwtProperties` / `DemoUsersProperties` /
-  `RateLimitProperties` / `ResilienceProperties` (the settings, checked at startup)
+  time limiters and retries, their metrics and log lines), `GithubLoginConfig` (GitHub as a login provider, only when
+  switched on), `JwtProperties` / `DemoUsersProperties` / `GithubLoginProperties` / `RateLimitProperties` /
+  `ResilienceProperties` (the settings, checked at startup)
 - `filter`: `RateLimitFilter` (runs after Spring Security, before the routes: counts, adds the headers, answers 429),
   `RouteResilience` (timeout + circuit breaker + retries around each route's call), `ResilienceFilterFunctions`
   (makes it the `Resilience` filter in `application.yml`)
-- `controller`: `AuthController` (`POST /auth/token`), `JwksController` (the public key)
-- `service`: `TokenService` (makes signed tokens), `DemoUsers` (the three demo logins), `SlidingWindowRateLimiter`
-  (runs the Lua script), `ClientIpResolver` (whose IP is it)
-- `dto`: `TokenRequest` / `TokenResponse`
+- `controller`: `AuthController` (`POST /auth/token`), `SessionController` (`/auth/me`, `/auth/logout`),
+  `JwksController` (the public key)
+- `service`: `TokenService` (makes signed tokens), `TokenCookie` (the token cookie, and where a token is read from),
+  `LoginStateCookie` (remembers a GitHub login while the user is at GitHub), `GithubLoginHandler` (our JWT after a
+  GitHub login, or `?login=failed`), `DemoUsers` (the three demo logins), `SlidingWindowRateLimiter` (runs the Lua
+  script), `ClientIpResolver` (whose IP is it)
+- `dto`: `TokenRequest` / `TokenResponse` / `MeResponse`
 - `exception`: `GatewayExceptionHandler` (503 / 504, open circuit, route timeout, failed login), `SecurityProblemHandler` (401 / 403),
   `ProblemResponses` (writes a Problem Details body from code that runs before Spring MVC)
 
