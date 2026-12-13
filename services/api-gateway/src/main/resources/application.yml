@@ -65,6 +65,14 @@ gateway:
   demo-users:
     enabled: ${DEMO_USERS_ENABLED:false}   # viewer / engineer / admin via POST /auth/token: local + evals only
     password: ${DEMO_USERS_PASSWORD:}      # required (12+ characters) when enabled; no default on purpose
+  # "Log in with GitHub" (Phase 12.1, ADR 0022): needs an OAuth App on GitHub, so off unless switched on
+  github-login:
+    enabled: ${GITHUB_LOGIN_ENABLED:false}
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}       # never in Git: deploy/docker/.env locally, a Secret in Kubernetes
+    admin-logins: ${ADMIN_GITHUB_LOGINS:}         # comma-separated GitHub user names that get ADMIN; the rest VIEWER
+    redirect-uri: ${GITHUB_REDIRECT_URI:}         # empty = this gateway's own /login/oauth2/code/github
+    success-url: ${LOGIN_SUCCESS_URL:/}           # where the browser goes after logging in (the Command Center)
   # Sliding-window rate limits (architecture doc B2.4). Each route has its own budget per caller.
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}

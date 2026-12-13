@@ -112,8 +112,32 @@ class StartupChecksTest {
                 .run(context -> assertThat(context).hasFailed());
     }
 
+    @Test
+    void githubLoginSwitchedOffNeedsNothing() {
+        runner.run(context -> assertThat(context.getBean(GithubLoginProperties.class).enabled()).isFalse());
+    }
+
+    @Test
+    void githubLoginSwitchedOnWithoutTheOauthAppStopsTheStart() {
+        runner.withPropertyValues("gateway.github-login.enabled=true", "gateway.github-login.client-id=Ov23li-id")
+                .run(context -> assertThat(context).hasFailed().getFailure()
+                        .rootCause().hasMessageContaining("GITHUB_CLIENT_SECRET"));
+    }
+
+    @Test
+    void theAdminListIsReadAsAListAndTheDefaultsFillIn() {
+        runner.withPropertyValues("gateway.github-login.admin-logins=Admin-One, octocat",
+                        "gateway.github-login.redirect-uri=", "gateway.github-login.success-url=")   // env vars unset
+                .run(context -> {
+                    GithubLoginProperties github = context.getBean(GithubLoginProperties.class);
+                    assertThat(github.adminLoginsLowerCase()).containsExactlyInAnyOrder("admin-one", "octocat");
+                    assertThat(github.redirectUri()).isEqualTo("{baseUrl}/login/oauth2/code/{registrationId}");
+                    assertThat(github.successUrl()).isEqualTo("/");
+                });
+    }
+
     @EnableConfigurationProperties({JwtProperties.class, DemoUsersProperties.class, RateLimitProperties.class,
-            ResilienceProperties.class})
+            ResilienceProperties.class, GithubLoginProperties.class})
     static class Settings {
     }
 }

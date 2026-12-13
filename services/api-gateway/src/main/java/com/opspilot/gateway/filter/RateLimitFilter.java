@@ -116,10 +116,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         + ". Try again in " + decision.resetInSeconds() + " s.");
     }
 
-    // /api/orders/... → "orders", /auth/token → "login", anything else (health, metrics, public key) → null: not limited
+    // /api/orders/... → "orders", /auth/token → "login", /auth/me and /auth/logout → "auth", anything else (health,
+    // metrics, public key) → null: not limited. The GitHub login's two steps never get here: Spring Security answers
+    // them itself, before this filter (a known gap, ADR 0022).
     static String routeOf(String path) {
-        if (path.startsWith("/auth/")) {
+        if (path.equals("/auth/token")) {
             return "login";
+        }
+        if (path.startsWith("/auth/")) {
+            return "auth";    // the Command Center asks /auth/me on every page: the normal budget, not 10 a minute
         }
         if (!path.startsWith("/api/")) {
             return null;

@@ -18,6 +18,9 @@ class RateLimitFilterTest {
     @Test
     void loginHasItsOwnBudget() {
         assertThat(RateLimitFilter.routeOf("/auth/token")).isEqualTo("login");
+        // "Who am I?" and logout are asked often by the Command Center: the normal budget, not login's
+        assertThat(RateLimitFilter.routeOf("/auth/me")).isEqualTo("auth");
+        assertThat(RateLimitFilter.routeOf("/auth/logout")).isEqualTo("auth");
     }
 
     @Test
