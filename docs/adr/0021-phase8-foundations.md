@@ -60,7 +60,7 @@ Facts that shape it:
    Workflow artifacts expire after 90 days; the dataset is the evidence behind every number of Phases 8 and 13.
 6. **One small model per service** (4 × B4's architecture), so which service is abnormal falls out of which model
    fires, and the top 3 signals are that service's own. Scaling is fitted on training data only and clipped when
-   serving. Validation = the last 20 % of each segment, so every part of the day is in both halves. Training runs on a
+   serving (not clipped after all: addendum 7). Validation = the last 20 % of each segment, so every part of the day is in both halves. Training runs on a
    CPU in minutes (~5,800 windows per service, 80 % of them for training), in CI or on the laptop (plain Python, no
    Docker).
 7. **MLflow without a server:** a local file store while training (parameters, metrics, the model), uploaded with the
@@ -275,8 +275,8 @@ published as a GitHub Release on main after 8.3d (Harith's yes, 2026-12-13).
   `opspilot-agent` is a new namespace (restricted, default-deny); the chart's NetworkPolicy lets it be scraped by
   Prometheus and reach Prometheus and Kafka; Kafka's own policy now takes a list of client namespaces.
 
-**Open — decision 6's clipping.** Decision 6 says values outside the training range are clipped when serving. Serving
-doesn't clip, and neither did 8.3's evaluation, so the measured false-alarm rate is for unclipped scores. Clipping
-would make a value at 10× its normal maximum look the same as one just above it: fewer false alarms from harmless
-new highs, but a big fault can look small. Left unclipped until Harith decides; if clipping goes in, the false-alarm
-rate is measured again with it.
+**No clipping** (Harith, 2026-12-13; replaces that part of decision 6). Decision 6 said values outside the training
+range are clipped when serving. 8.3's evaluation never clipped, so its false-alarm rate is for unclipped scores, and
+serving stays that way: what was measured is what runs. Clipping would make a value at 10× its normal maximum look the
+same as one just above it: maybe fewer false alarms from harmless new highs, but a big fault would look small, and
+addendum 5's numbers would have to be measured again.
