@@ -1,0 +1,81 @@
+{{- /* One pod: a second would publish every alarm twice. If it dies, Kubernetes starts another; the new one looks back
+       over the last minutes from Prometheus, so a restart costs a poll or two, not the history (serving.py). */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "detector.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate   # the old pod stops before the new one starts: never two detectors publishing at once
+  selector:
+    matchLabels:
+      {{- include "detector.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "detector.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false   # it never talks to the Kubernetes API
+      enableServiceLinks: false             # no automatic *_PORT variables from the namespace's Services
+      securityContext:                      # passes the "restricted" Pod Security level
+        runAsNonRoot: true
+        runAsUser: 10001                    # the user the image runs as (ml/anomaly-detector/Dockerfile)
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.registry }}/{{ .Values.image.name }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.port | quote }}
+            - name: PROMETHEUS_URL
+              value: {{ .Values.prometheusUrl | quote }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrap | quote }}
+            - name: KAFKA_TOPIC
+              value: {{ .Values.kafka.topic | quote }}
+            - name: HOME   # no home directory in the image; libraries that cache something look here
+              value: /tmp
+            - name: OMP_NUM_THREADS   # PyTorch's threads: one is plenty for 4 small models, and leaves the node's
+              value: "1"              # CPUs to the shop (by default it starts one per CPU of the node)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true    # only /tmp below is writable
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:      # ready once the models are loaded and checked (uvicorn answers only after that)
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24   # 2 minutes
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:     # the poll loop stopped (a bug) or stuck for 2 minutes → restart
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

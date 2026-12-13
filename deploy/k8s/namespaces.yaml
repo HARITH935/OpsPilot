@@ -1,6 +1,5 @@
 # OpsPilot's namespaces (CLAUDE.md §8), with Kubernetes' Pod Security Admission rules. A pod that breaks the
-# namespace's level is refused when it is created. More namespaces (opspilot-agent, ...) come with the
-# phases that need them. Apply: kubectl apply -f deploy/k8s/namespaces.yaml
+# namespace's level is refused when it is created. More namespaces come with the phases that need them. Apply: kubectl apply -f deploy/k8s/namespaces.yaml
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -36,6 +35,17 @@ metadata:
   labels:
     # "restricted" like the other two. node-exporter would break it (it needs the node's filesystem and network), so
     # it is switched off in deploy/k3s/kube-prometheus-stack-values.yaml; everything else in the stack passes.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opspilot-agent   # the control plane's own pods: the anomaly detector (step 8.4), later the agent (Phase 9)
+  labels:
+    # "restricted": the detector runs as user 10001 with nothing extra (deploy/helm/anomaly-detector)
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: v1.36
     pod-security.kubernetes.io/warn: restricted

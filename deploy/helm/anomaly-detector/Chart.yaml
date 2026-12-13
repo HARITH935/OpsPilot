@@ -1,0 +1,6 @@
+apiVersion: v2
+name: anomaly-detector
+description: OpsPilot's anomaly detector (Phase 8, ADR 0021) - LSTM autoencoders on Prometheus, AnomalyDetected to Kafka
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0"

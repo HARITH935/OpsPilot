@@ -37,6 +37,39 @@ spec:
         - protocol: TCP
           port: 53
 ---
+# ── opspilot-agent: nothing in, nothing out, unless allowed (step 8.4) ──────────────────────────────────────────────
+# Like opspilot-apps: the detector's chart adds its allows (Prometheus in; Prometheus and Kafka out)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: opspilot-agent
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: opspilot-agent
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
 # ── opspilot-data: nothing in, unless allowed; going out stays open ────────────────────────────────────────────────
 # Out stays open: the operators and PostgreSQL's pod talk to the Kubernetes API, whose address differs per cluster.
 # The risk that matters here is who gets IN to the data.

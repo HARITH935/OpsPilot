@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-# Builds the four service images for amd64 + arm64, scans each one with Trivy and checks that its OpenTelemetry agent
-# starts. With --push, and only if every check passed, it publishes them to GHCR as
-# ghcr.io/harith935/opspilot-<service>:sha-<first 7 characters of the commit>.
+# Builds the four service images and the anomaly detector's (step 8.4) for amd64 + arm64, scans each one with Trivy
+# and checks it inside: a service's OpenTelemetry agent starts, the detector loads its models. With --push, and only
+# if every check passed, it publishes them to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
+# --services / --detector: only those (images.yml passes what a change can affect); neither = both.
 # For CI (.github/workflows/images.yml): it sets up QEMU, a BuildKit builder and Trivy on a GitHub Ubuntu runner.
 set -euo pipefail
 
 PUSH=false
-if [ "${1:-}" = "--push" ]; then PUSH=true; fi
+SERVICES_TOO=false
+DETECTOR_TOO=false
+for arg in "$@"; do
+  case "$arg" in
+    --push) PUSH=true ;;
+    --services) SERVICES_TOO=true ;;
+    --detector) DETECTOR_TOO=true ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+if ! $SERVICES_TOO && ! $DETECTOR_TOO; then SERVICES_TOO=true; DETECTOR_TOO=true; fi
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 REGISTRY=ghcr.io/harith935
 TAG="sha-${GITHUB_SHA:0:7}"
@@ -36,8 +48,9 @@ sudo tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy
 trivy --version
 echo "::endgroup::"
 
-cd "$(dirname "$0")/../../services"
 failed=()
+cd "$ROOT/services"
+$SERVICES_TOO || SERVICES=()   # nothing to do for the services: the loops below run zero times
 for service in "${SERVICES[@]}"; do
   build=(docker buildx build --build-arg "SERVICE=$service" --label "org.opencontainers.image.revision=$GITHUB_SHA")
 
@@ -71,12 +84,42 @@ for service in "${SERVICES[@]}"; do
   echo "::endgroup::"
 done
 
+DETECTOR=opspilot-anomaly-detector
+if $DETECTOR_TOO; then
+  cd "$ROOT/ml/anomaly-detector"
+  build=(docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA")
+
+  echo "::group::anomaly-detector: build for amd64 + arm64"
+  "${build[@]}" --platform "$PLATFORMS" .
+  echo "::endgroup::"
+
+  echo "::group::anomaly-detector: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
+  "${build[@]}" --platform linux/amd64 --load -t "scan/$DETECTOR:$TAG" .
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "scan/$DETECTOR:$TAG"; then
+    failed+=(anomaly-detector)
+  fi
+  echo "::endgroup::"
+
+  echo "::group::anomaly-detector: the release loads (as the image's own user, read-only, without MLflow)"
+  # The image's model (from the GitHub Release, checksum-pinned) checked file by file and loaded, the way the pod
+  # will at start: proves the serving code imports with only the "serve" packages and every model fits its columns
+  loaded=$(docker run --rm --read-only --entrypoint python "scan/$DETECTOR:$TAG" -c \
+    "from pathlib import Path; from opspilot_detector.serving import load_release; r = load_release(Path('/models/model-v1')); print(r.version, *r.services)" 2>&1 || true)
+  echo "$loaded"
+  if [ "$loaded" != "model-v1 api-gateway inventory-service order-service payment-service" ]; then
+    echo "::error::anomaly-detector: the release did not load in the image"
+    failed+=("anomaly-detector (models)")
+  fi
+  echo "::endgroup::"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
-  echo "::error::Trivy found HIGH or CRITICAL problems, or the agent did not start, in: ${failed[*]} (nothing was published)"
+  echo "::error::Trivy found HIGH or CRITICAL problems, or a check inside the image failed, in: ${failed[*]} (nothing was published)"
   exit 1
 fi
 
 if $PUSH; then
+  cd "$ROOT/services"
   for service in "${SERVICES[@]}"; do
     echo "::group::$service: publish $REGISTRY/opspilot-$service:$TAG"
     # From the cache again: both chips under one name (a manifest list)
@@ -84,4 +127,11 @@ if $PUSH; then
       --platform "$PLATFORMS" --push -t "$REGISTRY/opspilot-$service:$TAG" .
     echo "::endgroup::"
   done
+  if $DETECTOR_TOO; then
+    cd "$ROOT/ml/anomaly-detector"
+    echo "::group::anomaly-detector: publish $REGISTRY/$DETECTOR:$TAG"
+    docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+      --platform "$PLATFORMS" --push -t "$REGISTRY/$DETECTOR:$TAG" .
+    echo "::endgroup::"
+  fi
 fi

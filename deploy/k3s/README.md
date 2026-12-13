@@ -216,3 +216,17 @@ deploy/k3s/chaos-check.sh    # it kills an order pod and the shop recovers; it c
   needs the observability stack too (`obs-up.sh` before `shop-up.sh`): every scenario's signal is a Prometheus query.
   And the shop with the lab's values (`SHOP_VALUES=deploy/helm/opspilot/values-chaos.yaml deploy/k3s/shop-up.sh`): a
   history of 300k old orders, without which C03 and C06 don't show (ADR 0020).
+
+## The anomaly detector (step 8.4, ADR 0021)
+Also **CI only**, in the `chaos` workflow, after Chaos Mesh:
+```bash
+deploy/k3s/detector-up.sh                      # build the image from this checkout, load it into the nodes, install
+deploy/k3s/detector-report.sh chaos-results/detector   # after the scenarios: what it saw, events read back from Kafka
+```
+- `detector-up.sh` builds the image (~1 GB with PyTorch) and `kind load`s it: a pull request's image is never
+  published, so the cluster can't pull it. The chart ([`deploy/helm/anomaly-detector`](../helm/anomaly-detector/))
+  goes into `opspilot-agent`, closed by default like `opspilot-apps`; it may only be scraped by Prometheus and reach
+  Prometheus and Kafka (whose own rule lists it). Ready means more than "up": every service has a score, so all 60
+  queries answer in this cluster.
+- `detector-report.sh` is a report, not a test: whether each scenario was detected, and how fast, is step 8.5's
+  measurement. It fails only if the detector never polled or has events it couldn't deliver.

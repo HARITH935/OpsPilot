@@ -1,0 +1,41 @@
+# The anomaly detector (step 8.4, ADR 0021 decision 9): one pod in opspilot-agent that polls Prometheus every 15 s and
+# publishes AnomalyDetected to Kafka. Install: helm upgrade --install anomaly-detector deploy/helm/anomaly-detector
+#   -n opspilot-agent --set image.tag=...   (deploy/k3s/detector-up.sh does it in the chaos workflow)
+
+image:
+  registry: ghcr.io/harith935
+  name: opspilot-anomaly-detector
+  tag: ""               # required; on main CI publishes sha-<commit>, the chaos workflow builds and loads its own
+  pullPolicy: IfNotPresent
+
+port: 8090              # /healthz/live, /healthz/ready, /metrics, /status
+
+# Where it reads and writes (serve.py). The model is in the image (/models/model-v1, from the GitHub Release).
+prometheusUrl: http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090
+kafka:
+  bootstrap: kafka-kafka-bootstrap.opspilot-data.svc:9092
+  topic: opspilot.incidents
+
+# Prometheus scrapes the detector's own numbers (score, alarm, polls) through a ServiceMonitor, when the cluster has
+# the monitoring stack (as in the services' chart)
+serviceMonitor: true
+
+resources:
+  requests:
+    cpu: 100m           # a poll (60 queries, 4 small models) takes about a second every 15 s
+    memory: 384Mi       # Python + PyTorch + 4 models
+  limits:
+    memory: 1Gi
+
+# Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml); this pod may only be scraped
+# by Prometheus and reach Prometheus and Kafka. Kafka's own rule must also let it in (deploy/helm/kafka values).
+networkPolicy:
+  enabled: true
+  prometheus:
+    namespace: opspilot-obs
+    podLabels: {app.kubernetes.io/name: prometheus}
+    port: 9090
+  kafka:
+    namespace: opspilot-data
+    podLabels: {strimzi.io/cluster: kafka, strimzi.io/name: kafka-kafka}
+    port: 9092

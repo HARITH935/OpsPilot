@@ -15,7 +15,8 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `opspilot_detector/detector.py` | the alarm: the score (the error of a window's newest minute), threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a, 8.3b |
 | `evaluate.py` + `opspilot_detector/evaluation.py` | the false-alarm rate on a whole normal day, scored step by step the way serving will | 8.3b |
 | `release.py` + `opspilot_detector/release.py` | a model version as one reproducible file for a GitHub Release, checked against `features.yaml` and the data | 8.3d |
-| serving | not built yet | 8.4 |
+| `serve.py` + `opspilot_detector/serving.py` | serving: polls Prometheus every 15 s, scores like `evaluate.py`, publishes `AnomalyDetected` to Kafka; `/metrics`, `/status`, health | 8.4 |
+| `Dockerfile`, [chart](../../deploy/helm/anomaly-detector/) | the image (Ubuntu, Python from uv, `model-v1` checksum-pinned) and its Helm chart in `opspilot-agent` | 8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -271,7 +272,77 @@ gh release download model-v1 -p 'model-v1.tar*'
 shasum -a 256 -c model-v1.tar.sha256 && tar -xf model-v1.tar
 uv run python evaluate.py --data data/normal/day3 --models model-v1
 ```
-Serving (8.4) downloads it with this sha256 as its pin.
+Serving (8.4) downloads it with this sha256 as its pin (the `Dockerfile`).
+
+## Serving (`serve.py`, step 8.4)
+The detector, live: one pod in `opspilot-agent` that every 15 s (2 s after each quarter minute)
+
+1. asks Prometheus for the last ~15 minutes of all 60 features: the queries in the **release's own**
+   `features.yaml`, through the same `collect()` as the export, so the models get exactly the numbers they were
+   trained on;
+2. scores each service's newest windows **exactly as `evaluate.py` does** (the saved scaler, empty cells as in
+   training, the error of the newest minute, `Detector.alarms` for 3 in a row). The false-alarm numbers above describe
+   this code: a test compares serving's score with `evaluate.py`'s recipe at every step;
+3. publishes **one `AnomalyDetected` per alarm**, when a service's alarm switches on, not every 15 s while it lasts.
+
+Details that matter (ADR 0021 addendum 7):
+- **It looks 15 s back** (`DELAY`, one scrape interval): the newest step it scores is complete in Prometheus. So an
+  alarm comes at the earliest **47 s** after the first faulty point: 30 s until the third step in a row, 15 s back,
+  2 s past the quarter minute. Measured on a replayed fault: 47 s (62 s when it looked 30 s back).
+- **Catch-up:** each poll fetches enough history to look again at the last 20 steps (5 min). A slow poll, a missed one
+  or a Prometheus outage shorter than that loses no alarm: the test polls once a minute and finds the same alarms,
+  and survives an outage up to the last step it can reach back to.
+- **Nothing lost while Kafka is away:** an undelivered event waits and goes out on a later poll (up to 100, then the
+  oldest is dropped and logged). Delivered = stored by the broker (`acks=all`, idempotent producer).
+- **After a restart** an alarm already on is reported again: better twice than never (the agent's triage merges
+  alerts within 5 min).
+- **Prometheus away** fails a poll (5 s per query at most), logged and counted; anything else is a bug: the poll
+  thread stops, `/healthz/live` fails and Kubernetes restarts the pod, so it can't hide.
+- **One pod** (`Recreate`): two would publish every alarm twice.
+
+The event (Part B §B2.1's envelope, keyed by the incident in `opspilot.incidents`). This one is real, from the
+local run in PROGRESS (every inventory-service number doubled in a replayed day2 segment; numbers shortened):
+```json
+{"eventId": "a9118772-…", "eventType": "AnomalyDetected", "aggregateId": "1880c7e0-…",
+ "occurredAt": "2026-12-13T14:25:32.095791Z", "traceId": null, "version": 1,
+ "payload": {"incidentId": "1880c7e0-…", "service": "inventory-service", "score": 0.1396, "threshold": 0.0121,
+             "topSignals": [{"column": "inventory-service.pods_ready", "error": 0.182, "normal": 0.0000149, "ratio": 12228.7},
+                            {"column": "inventory-service.memory_bytes", "error": 0.204, "normal": 0.000117, "ratio": 1749.7},
+                            {"column": "inventory-service.requests_per_s", "error": 0.477, "normal": 0.000308, "ratio": 1548.3}],
+             "windowStart": "2026-12-13T14:15:30Z", "windowEnd": "2026-12-13T14:25:15Z", "modelVersion": "model-v1"}}
+```
+`ratio` = this signal's error ÷ its usual error on normal data: how unusual it is, which is what the agent reads first.
+(`pods_ready` tops it because the stand-in doubled every inventory column, the pod count too: a made-up fault, not
+a real one. Chaos scenarios give real ones in 8.5.)
+
+| Endpoint | What |
+|---|---|
+| `/healthz/live` | the poll loop is running and finished a poll in the last 2 minutes |
+| `/healthz/ready` | the release is loaded and checked file by file against its manifest (`{"model": "model-v1"}`) |
+| `/metrics` | Prometheus text: `anomaly_detector_score` / `_threshold` / `_alarm` per service, `_alarms_total`, `_polls_total{result}`, `_publish_failures_total`, `_pending_events`, `_dropped_events_total`, `_last_poll_ok_seconds`, `_last_poll_duration_seconds`, `_model_info{version}` (written by hand: 11 metrics need no library) |
+| `/status` | the same as JSON, for a person |
+
+Settings (environment): `MODEL_DIR` (`/models/model-v1` in the image), `PROMETHEUS_URL`, `KAFKA_BOOTSTRAP_SERVERS`,
+`KAFKA_TOPIC` (`opspilot.incidents`), `PORT` (8090); the defaults are the cluster's addresses. Logs: one JSON line
+each, with `incident_id` on an alarm. The Kafka client (librdkafka, C code) logs through Python too, so its lines are
+JSON as well; it repeats "connect … failed" a few times a second while Kafka is away, so a repeat goes out once a
+minute with a count (`OncePerMinute`).
+
+**The image** (`Dockerfile`): Ubuntu 24.04 like the services' images, Python 3.11.18 from uv, only the main
+dependencies and the `serve` group (no MLflow: `training.py` imports it only where a run is recorded), the release
+downloaded with `ADD --checksum=sha256:8a78d188…` (the build fails on any other file), user 10001, read-only root
+filesystem. CI builds it for amd64 + arm64, scans it with Trivy and loads the release inside it as that user
+(`images` workflow); on main it is published as `ghcr.io/harith935/opspilot-anomaly-detector:sha-<commit>`.
+
+**In the cluster:** the chart [`deploy/helm/anomaly-detector`](../../deploy/helm/anomaly-detector/) in `opspilot-agent`
+(closed by default; it may only be scraped by Prometheus and reach Prometheus and Kafka; Kafka's own rule lets it in).
+The `chaos` workflow builds it from the checkout, loads it into the kind nodes and waits until it scores every
+service (`deploy/k3s/detector-up.sh`), and at the end reports what it saw, the events read back from Kafka included
+(`detector-report.sh`, in the `chaos-results` artifact). A pull request that changes the detector also runs C12.
+
+**Locally, without a cluster:** `serve.py` with `MODEL_DIR` at an unpacked release, `PROMETHEUS_URL` at a stand-in
+that replays a committed segment, and Kafka at a closed port (events wait, failures are counted): how 8.4 was first
+run, see PROGRESS.
 
 ## Develop
 ```bash

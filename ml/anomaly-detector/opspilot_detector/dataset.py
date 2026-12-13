@@ -126,7 +126,7 @@ class Scaler(BaseModel):
 
     def transform(self, rows: np.ndarray) -> np.ndarray:
         """(rows, columns) → scaled float32, the type the model takes. Gaps stay NaN; values outside the training
-        range land below 0 or above 1 (clipping them is serving's job, ADR 0021)."""
+        range land below 0 or above 1 (serving doesn't clip them yet: ADR 0021 addendum 7)."""
         if rows.ndim != 2 or rows.shape[1] != len(self.columns):
             raise DatasetError(f"expected rows × {len(self.columns)} columns, got shape {rows.shape}")
         low, high = np.array(self.minimum), np.array(self.maximum)

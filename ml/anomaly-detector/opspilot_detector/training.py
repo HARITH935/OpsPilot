@@ -17,6 +17,7 @@ import os
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,9 +27,11 @@ from opspilot_detector.detector import NEWEST, Detector
 from opspilot_detector.features import Features
 from opspilot_detector.model import HIDDEN, LATENT, LAYERS, WINDOW, LstmAutoencoder, feature_errors, train
 
+# MLflow only where a run is recorded (tracking, train_service), never at import: serving (8.4) loads models with
+# load_model below and its image has no MLflow (~90 packages)
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")  # MLflow 3.18 prints a tip on import; just noise here
-from mlflow.entities import Metric, Param  # noqa: E402  (after the line above, on purpose)
-from mlflow.tracking import MlflowClient  # noqa: E402
+if TYPE_CHECKING:
+    from mlflow.tracking import MlflowClient
 
 EXPERIMENT = "anomaly-detector"
 
@@ -93,6 +96,8 @@ def load_segments(data: Path | Sequence[Path], step_seconds: int) -> tuple[list[
 
 def tracking(out: Path) -> tuple[MlflowClient, str]:
     """The MLflow client on <out>/mlflow.db and the experiment's id (created on first use; files: <out>/mlartifacts)."""
+    from mlflow.tracking import MlflowClient
+
     out.mkdir(parents=True, exist_ok=True)
     client = MlflowClient(tracking_uri=f"sqlite:///{(out / 'mlflow.db').resolve()}")
     experiment = client.get_experiment_by_name(EXPERIMENT)
@@ -109,6 +114,8 @@ def train_service(
     out: Path,
     dataset_sha256: str,
 ) -> Trained:
+    from mlflow.entities import Metric, Param
+
     columns = dataset.service_columns(features, service)
     prepared = dataset.prepare(segments, columns, zero_when_empty=features.zero_when_empty)
     client, experiment_id = tracking(out)
