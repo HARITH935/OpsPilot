@@ -13,7 +13,8 @@ The files are committed exactly as the workflow made them (its artifacts last on
 | Day | Run | Commit / images | Segments (hour of the day) | Used for |
 |---|---|---|---|---|
 | day1 | [48698449721](https://github.com/HARITH935/OpsPilot/actions/runs/48698449721) (2026-12-11) | `72e5c3c` / `sha-fed36ac` | 0–5, 4.8–9.8, 9.6–14.6, 14.4–19.4, 19.2–24.2 | training + validation (8.2c) |
-| day2 | [48959339629](https://github.com/HARITH935/OpsPilot/actions/runs/48959339629) (2026-12-12) | `83af8cd` / `sha-fed36ac` | the same | the false-alarm rate (8.3b): no model trains on it |
+| day2 | [48959339629](https://github.com/HARITH935/OpsPilot/actions/runs/48959339629) (2026-12-12) | `83af8cd` / `sha-fed36ac` | the same | the false-alarm rate in 8.3b; from 8.3c training + validation (ADR 0021 addendum 4) |
+| day3 | [48996394932](https://github.com/HARITH935/OpsPilot/actions/runs/48996394932) (2026-12-12) | `d72cae2` / `sha-fed36ac` | the same | the false-alarm rate (8.3c): no model trains on it |
 
 ## day1, looked at before use
 - **Clean:** in all 5 segments no 5xx, no 4xx other than 429, no open circuit breaker, no restart, no cancelled order,
@@ -47,3 +48,28 @@ The files are committed exactly as the workflow made them (its artifacts last on
 - **Empty cells only where day1 had them:** `order-service.order_list_p95_s` (108 to 876 rows per segment, up to 3.6 h
   in a row at night) and 3 rows of `order-service.saga_p95_s`. Both are in `zero_when_empty` (8.2c), so they're read
   as 0 and no window is lost.
+
+## day3, looked at before use
+- **Run on the same shop:** the same images (`sha-fed36ac`); between day2's commit and day3's, outside the detector's
+  code and docs only the export's install step changed (it no longer installs MLflow, #98). The shop, the load and
+  the exported numbers are made the same way.
+- **Clean in the recording:** in all 5 segments no 5xx, no 4xx other than 429, no open circuit breaker, no restart,
+  no cancelled order, no payment-provider failure. The export exited 0 everywhere.
+- **Locust exited 1 in segments 4 and 5**, a first. Segment 4: 1,771 × 503 and 42 × 504 among ~1.02 M requests,
+  nearly all on the order list (`GET /api/orders?status=`). Segment 5: one 504 among ~538 k. **None of it is in
+  the recording**: the gateway's 5xx share, which counts every response the gateway sends, is 0 in every row, and no
+  breaker is open. They fell in the 15-minute warm-up, where segment 4 jumps from nothing to the day's peak (~58
+  requests/s) on a cold cluster. The recording starts with what's left of that: order-service at 3 pods (never more
+  than 2 on day1 or day2), back to 1 over its first 21 minutes, with a p95 of 100–150 ms in its first two. A real
+  day doesn't start at its peak on a cold cluster, so this start is an artefact of how the data is made. It's kept
+  exactly as exported, and 8.3c reports what it does to the false-alarm rate.
+- **The day's shape** as before: ~5 requests/s at night, ~59 at the peak. Where segments meet, they agree
+  (8.9 → 9.8, 38.5 → 40.1, 59.3 → 58.3, 43.5 → 41.5 requests/s). Inventory-service ran 1–3 pods, order-service 1–3
+  (3 only at segment 4's start). 429s whenever the shop is busy.
+- **Slower at the peak in segment 4** this time: for its first 3 hours the p95 latency was ~2.1–2.3× day1's under the
+  same load (gateway ~89 ms against ~42 ms, order-service ~106 ms against ~47 ms; still under the 300 ms SLO), and
+  the gateway's memory reached ~515 MB, above anything day1 or day2 showed (~500 MB at most). Segment 3, slow on
+  day2, was as fast as day1's. The same kind of variation as day2's, on a different segment: what a held-out day is
+  for.
+- **Empty cells only where the other days had them:** `order-service.order_list_p95_s` (105 to 885 rows per segment,
+  up to 3.6 h in a row at night) and 4 rows of `order-service.saga_p95_s`, both read as 0 (`zero_when_empty`).
