@@ -14,7 +14,8 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | [`data/normal/`](data/normal/) | the committed normal days, exactly as exported, and what was seen in them | 8.1e |
 | `opspilot_detector/detector.py` | the alarm: the score (the error of a window's newest minute), threshold, 3 breaches in a row, the top-3 signals relative to normal | 8.3a, 8.3b |
 | `evaluate.py` + `opspilot_detector/evaluation.py` | the false-alarm rate on a whole normal day, scored step by step the way serving will | 8.3b |
-| the release (`model-v1`), serving | not built yet | 8.3d–8.4 |
+| `release.py` + `opspilot_detector/release.py` | a model version as one reproducible file for a GitHub Release, checked against `features.yaml` and the data | 8.3d |
+| serving | not built yet | 8.4 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -219,7 +220,7 @@ detection.
 
 ### The release models: all three days (2026-12-13, the laptop's CPU, 31 min for all four)
 `train.py --data data/normal/day1 --data data/normal/day2 --data data/normal/day3 --out out/day1-day2-day3`: 15
-segments, 18,016 rows, dataset `sha256 114dd2614517…`. Not committed (`out/`); they become `model-v1` in 8.3d.
+segments, 18,016 rows, dataset `sha256 114dd2614517…`. Not committed (`out/`): they are `model-v1` (below).
 
 | Service | Windows (train / val) | Best epoch / ran | Validation loss | Threshold | Time |
 |---|---|---|---|---|---|
@@ -230,6 +231,47 @@ segments, 18,016 rows, dataset `sha256 114dd2614517…`. Not committed (`out/`);
 
 Played through the days they trained on: 1.29 % (day1), 1.98 % (day2), 1.82 % (day3, its slow segment included), any
 service. That is a sanity check, not a result: the honest numbers are the held-out ones above.
+
+## The release (`release.py`)
+A model version is one file in a GitHub Release (ADR 0021 decision 7: no registry server).
+
+```bash
+uv run python release.py --models out/day1-day2-day3 \
+  --data data/normal/day1 --data data/normal/day2 --data data/normal/day3 --version model-v1 --out out/release
+```
+`model-v1.tar` holds the folder `model-v1/`: `manifest.json` (each service's MLflow run id, alarm line and best
+epoch; the data's fingerprint and its segment files; every file's sha256), `features.yaml` (the queries the models
+were trained on) and `<service>/` with training's 4 files. Unpacked it is a `train.py` output folder, so
+`evaluate.py --models model-v1` takes it as it is. Next to it, `model-v1.tar.sha256` for `shasum -a 256 -c`.
+
+Before writing anything it refuses: a service without a model (it would never alarm), a model `features.yaml` doesn't
+know, a missing file, weights that don't load, columns other than `features.yaml`'s, and models trained on other data
+than the folders given (each `training.json`'s fingerprint against the one recomputed from the files).
+
+**Reproducible:** no dates, no owner, a fixed order, so the same files give the same bytes (a test copies the models
+with other file dates and compares). Anyone can rebuild it from the committed data and the trained models and compare
+the sha256. Not gzipped: gzip saves 9.6 % here (2,058,240 → 1,859,882 bytes; the weights are near-random floats), and
+its bytes depend on the zlib build.
+
+### model-v1 (2026-12-13)
+| | |
+|---|---|
+| file | `model-v1.tar`, 2,058,240 bytes, 18 files |
+| sha256 | `8a78d188b64e9f31628185ce79ee1c9e0b57a64d4456c526a0a3afee636d3a65` |
+| trained on | day1 + day2 + day3: 15 segments, dataset `sha256 114dd2614517…` (the table above) |
+| MLflow runs | api-gateway `7b4baffe`, order-service `b8b2d2f6`, inventory-service `7e6d070b`, payment-service `47a3a81b` (the database stayed on the laptop; each run's settings and loss curves are in its `training.json`) |
+| where | the GitHub Release `model-v1` of this repo, tagged on main after 8.3d |
+| false alarms | on days it never saw: see "Leave one day out" above (missed); on its own days 1.29 / 1.98 / 1.82 % |
+
+Checked before release: rebuilt with the days in another order, the same sha256; all 17 hashes in the manifest match
+the unpacked files; the unpacked release scores day3 line for line like `out/day1-day2-day3`.
+
+```bash
+gh release download model-v1 -p 'model-v1.tar*'
+shasum -a 256 -c model-v1.tar.sha256 && tar -xf model-v1.tar
+uv run python evaluate.py --data data/normal/day3 --models model-v1
+```
+Serving (8.4) downloads it with this sha256 as its pin.
 
 ## Develop
 ```bash

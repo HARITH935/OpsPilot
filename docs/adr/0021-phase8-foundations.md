@@ -238,3 +238,19 @@ but a higher line, so the cap isn't what limits the false-alarm rate.
   same mistake as tuning.
 - Features that ignore cluster-wide slowness (latency relative to load or to the other services): may well be the
   real fix, but it's a redesign with a new export and new data. Noted for after 8.5, if detection shows the need.
+
+## Addendum 6 (2026-12-13): the release's form (8.3d)
+Decision 7 named what `model-vN` holds. Built in 8.3d (`release.py`), with three details it didn't say:
+- **`features.yaml` goes in too**, with a `manifest.json` (each service's MLflow run id, alarm line and best epoch; the
+  data's fingerprint and segment files; every file's sha256). The models only make sense with the exact queries they
+  were trained on, so the version carries them, and serving (8.4) can tell when its own copy has drifted.
+- **One plain `.tar`, reproducible:** no dates, no owner, a fixed order, so anyone can rebuild it from the committed
+  data and the trained models and get the same sha256, the pin serving downloads with. Not gzipped: it saves 9.6 %
+  here and its bytes depend on the zlib build.
+- **Checked before it is written:** a model for every service in `features.yaml` and none other, their columns equal
+  to `features.yaml`'s, and each `training.json`'s data fingerprint equal to the one recomputed from the committed
+  days. The MLflow database is not released (it holds the laptop's paths); each run's settings and loss curves are
+  already in its `training.json`.
+
+`model-v1`: day1 + day2 + day3, 2,058,240 bytes, sha256 `8a78d188b64e9f31628185ce79ee1c9e0b57a64d4456c526a0a3afee636d3a65`,
+published as a GitHub Release on main after 8.3d (Harith's yes, 2026-12-13).
