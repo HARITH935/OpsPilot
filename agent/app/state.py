@@ -1,0 +1,128 @@
+"""What the agent knows about one incident (Part B §B5.1), and the alert that starts one (§B2.1 envelope, §B4 payload).
+
+LangGraph keeps one `IncidentState` per incident (its "thread"), saved by the Postgres checkpointer after every step,
+so an investigation survives a pod restart. Nodes never change the state in place: each returns the fields it changes,
+and LangGraph merges them in (for `alerts` and `timeline` with the reducers below, which add instead of replace).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+# ── The alert: AnomalyDetected as the detector publishes it on opspilot.incidents ──────────────────────────────────
+class _Camel(BaseModel):
+    # Python names in the code, camelCase on the wire (the detector and the Java services write camelCase JSON)
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+
+
+class Signal(_Camel):
+    column: str  # "<service>.<feature>", e.g. "payment-service.restarts"
+    error: float  # this feature's reconstruction error in the alarm's window
+    normal: float  # its typical error on normal data
+    ratio: float  # error / normal: how far out of the ordinary, the worst first
+
+    @property
+    def feature(self) -> str:
+        return self.column.split(".", 1)[-1]
+
+
+class AnomalyDetected(_Camel):
+    incident_id: str  # the detector's id for its alarm; the agent's incident may gather several of them
+    service: str
+    score: float
+    threshold: float
+    top_signals: list[Signal]
+    window_start: datetime
+    window_end: datetime
+    model_version: str
+
+
+class Alert(_Camel):
+    """The envelope (services/common-events' EventEnvelope) with an AnomalyDetected inside. Unknown extra fields
+    are ignored, so a newer detector adding one doesn't stop the agent."""
+
+    event_id: str
+    event_type: Literal["AnomalyDetected"]
+    aggregate_id: str
+    occurred_at: datetime
+    trace_id: str | None = None
+    version: int = 1
+    payload: AnomalyDetected
+
+
+# ── The investigation's pieces (§B5.1; filled from 9.3 on) ─────────────────────────────────────────────────────────
+class Evidence(BaseModel):
+    source: Literal["logs", "metrics", "traces", "changes", "k8s", "memory"]
+    summary: str
+    query: str  # the exact query that produced it: a claim can only cite what anyone can run again
+    data_ref: str
+    timestamp: datetime
+
+
+class Hypothesis(BaseModel):
+    id: str
+    statement: str
+    root_service: str
+    category: str
+    confidence: float = Field(ge=0, le=1)
+    supporting: list[str]  # Evidence it rests on (data_ref)
+    contradicting: list[str]
+
+
+class RemediationPlan(BaseModel):
+    action: Literal[
+        "ROLLBACK_DEPLOYMENT", "RESTART_POD", "SCALE_DEPLOYMENT", "CODE_FIX_PR", "CONFIG_FIX_PR", "NO_ACTION"
+    ]
+    target: str
+    params: dict[str, object]
+    risk: Literal["low", "medium", "high"]
+    rationale: str
+
+
+class TimelineEntry(BaseModel):
+    at: datetime
+    step: str  # the node, e.g. "triage"
+    summary: str
+
+
+# ── Reducers: how a node's answer is merged into what is already there ─────────────────────────────────────────────
+def add_alerts(have: list[Alert], new: list[Alert]) -> list[Alert]:
+    """Adds alerts not seen yet (by eventId), oldest first: Kafka delivers at least once, so the same alert may
+    arrive twice, and it must count once."""
+    seen = {a.event_id for a in have}
+    return sorted([*have, *(a for a in new if a.event_id not in seen)], key=lambda a: a.occurred_at)
+
+
+def add_entries(have: list[TimelineEntry], new: list[TimelineEntry]) -> list[TimelineEntry]:
+    return [*have, *new]
+
+
+Severity = Literal["SEV1", "SEV2", "SEV3"]
+
+
+class IncidentState(BaseModel):
+    """§B5.1, plus `alerts` (every alert that joined, not only the first), `severity` and `status` (both in §B5.6's
+    Incident). `alert` stays the first one, as in §B5.1."""
+
+    incident_id: str
+    alerts: Annotated[list[Alert], add_alerts] = []
+    alert: dict[str, object] = {}
+    severity: Severity | None = None
+    status: Literal["open", "investigating", "resolved"] = "open"
+    affected_services: list[str] = []
+    blast_radius: list[str] = []
+    evidence: list[Evidence] = []
+    hypotheses: list[Hypothesis] = []
+    root_cause: Hypothesis | None = None
+    similar_incidents: list[dict[str, object]] = []
+    plan: RemediationPlan | None = None
+    approval: Literal["pending", "approved", "rejected"] | None = None
+    recovered: bool | None = None
+    step_count: int = 0
+    token_usage: int = 0
+    timeline: Annotated[list[TimelineEntry], add_entries] = []

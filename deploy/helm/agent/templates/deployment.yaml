@@ -1,0 +1,103 @@
+{{- /* One pod (9.1): it reads opspilot.incidents in a consumer group, so a second pod would share the partitions,
+       not duplicate the work; one is simply enough, and the store's lock (app/store.py) keeps two safe anyway.
+       Recreate: the old pod has left the group before the new one joins, so no alert waits on a rebalance. */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agent.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agent.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false   # 9.1 never talks to the Kubernetes API (the read-only access comes in 9.2)
+      enableServiceLinks: false             # no automatic *_PORT variables from the namespace's Services
+      securityContext:                      # passes the "restricted" Pod Security level
+        runAsNonRoot: true
+        runAsUser: 10001                    # the user the image runs as (agent/Dockerfile)
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.registry }}/{{ .Values.image.name }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.port | quote }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrap | quote }}
+            - name: INCIDENTS_TOPIC
+              value: {{ .Values.kafka.incidentsTopic | quote }}
+            - name: TIMELINE_TOPIC
+              value: {{ .Values.kafka.timelineTopic | quote }}
+            - name: CONSUMER_GROUP
+              value: {{ .Values.kafka.consumerGroup | quote }}
+            # The database, in libpq's own variables: psycopg (through libpq) reads them, our code never does
+            - name: PGHOST
+              value: {{ .Values.database.host | quote }}
+            - name: PGPORT
+              value: {{ .Values.database.port | quote }}
+            - name: PGDATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.secret }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.secret }}
+                  key: password
+            - name: PGCONNECT_TIMEOUT   # an unreachable database fails a connection in 5 s, not libpq's "forever"
+              value: "5"
+            - name: PGAPPNAME           # shown in Postgres' own list of connections (pg_stat_activity)
+              value: opspilot-agent
+            - name: HOME                # no home directory in the image; libraries that cache something look here
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true    # only /tmp below is writable
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:      # the tables are created or migrated before uvicorn answers at all
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24   # 2 minutes
+          readinessProbe:    # the database answers
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:     # the consumer loop stopped on a bug → restart
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

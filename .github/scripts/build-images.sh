@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# Builds the four service images and the anomaly detector's (step 8.4) for amd64 + arm64, scans each one with Trivy
-# and checks it inside: a service's OpenTelemetry agent starts, the detector loads its models. With --push, and only
-# if every check passed, it publishes them to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
-# --services / --detector: only those (images.yml passes what a change can affect); neither = both.
+# Builds the four service images, the anomaly detector's (step 8.4) and the agent's (step 9.1) for amd64 + arm64, scans
+# each one with Trivy and checks it inside: a service's OpenTelemetry agent starts, the detector loads its models, the
+# agent's app imports. With --push, and only if every check passed, it publishes them to GHCR as
+# ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
+# --services / --detector / --agent: only those (images.yml passes what a change can affect); none = all.
 # For CI (.github/workflows/images.yml): it sets up QEMU, a BuildKit builder and Trivy on a GitHub Ubuntu runner.
 set -euo pipefail
 
 PUSH=false
 SERVICES_TOO=false
 DETECTOR_TOO=false
+AGENT_TOO=false
 for arg in "$@"; do
   case "$arg" in
     --push) PUSH=true ;;
     --services) SERVICES_TOO=true ;;
     --detector) DETECTOR_TOO=true ;;
+    --agent) AGENT_TOO=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-if ! $SERVICES_TOO && ! $DETECTOR_TOO; then SERVICES_TOO=true; DETECTOR_TOO=true; fi
+if ! $SERVICES_TOO && ! $DETECTOR_TOO && ! $AGENT_TOO; then SERVICES_TOO=true; DETECTOR_TOO=true; AGENT_TOO=true; fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 REGISTRY=ghcr.io/harith935
@@ -113,6 +116,35 @@ if $DETECTOR_TOO; then
   echo "::endgroup::"
 fi
 
+AGENT=opspilot-agent
+if $AGENT_TOO; then
+  cd "$ROOT/agent"
+  build=(docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA")
+
+  echo "::group::agent: build for amd64 + arm64"
+  "${build[@]}" --platform "$PLATFORMS" .
+  echo "::endgroup::"
+
+  echo "::group::agent: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
+  "${build[@]}" --platform linux/amd64 --load -t "scan/$AGENT:$TAG" .
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "scan/$AGENT:$TAG"; then
+    failed+=(agent)
+  fi
+  echo "::endgroup::"
+
+  echo "::group::agent: the app imports (as the image's own user, read-only, without the test packages)"
+  # The whole app with only its runtime packages, and the two compiled parts it can't run without: libpq (psycopg's
+  # binary build) and librdkafka (confluent-kafka). Nothing connects: no database or Kafka is needed here.
+  imported=$(docker run --rm --read-only --entrypoint python "scan/$AGENT:$TAG" -c \
+    "import app.main, psycopg, confluent_kafka; print('agent', psycopg.pq.__impl__, 'libpq', psycopg.pq.version() // 10000, 'librdkafka', confluent_kafka.libversion()[0])" 2>&1 || true)
+  echo "$imported"
+  if ! grep -qE '^agent binary libpq [0-9]+ librdkafka [0-9.]+$' <<<"$imported"; then
+    echo "::error::agent: the app did not import in the image"
+    failed+=("agent (import)")
+  fi
+  echo "::endgroup::"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "::error::Trivy found HIGH or CRITICAL problems, or a check inside the image failed, in: ${failed[*]} (nothing was published)"
   exit 1
@@ -132,6 +164,13 @@ if $PUSH; then
     echo "::group::anomaly-detector: publish $REGISTRY/$DETECTOR:$TAG"
     docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
       --platform "$PLATFORMS" --push -t "$REGISTRY/$DETECTOR:$TAG" .
+    echo "::endgroup::"
+  fi
+  if $AGENT_TOO; then
+    cd "$ROOT/agent"
+    echo "::group::agent: publish $REGISTRY/$AGENT:$TAG"
+    docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+      --platform "$PLATFORMS" --push -t "$REGISTRY/$AGENT:$TAG" .
     echo "::endgroup::"
   fi
 fi

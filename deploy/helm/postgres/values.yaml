@@ -18,7 +18,8 @@ resources:
   limits:
     memory: 512Mi    # like the Compose container; PostgreSQL itself is set to 128 MB of shared buffers by default
 
-# One database per service, owned by its own login (database-per-service, ADR 0003; same names as in Compose).
+# One database per service, owned by its own login (database-per-service, ADR 0003; same names as in Compose),
+# and one for the agent (ADR 0024 decision 7).
 # "secret" = the basic-auth Secret with that login's password, in the same namespace: created from deploy/docker/.env
 # by deploy/k3s/secrets-from-env.sh locally, a Sealed Secret in the cloud (Phase 5).
 databases:
@@ -31,13 +32,18 @@ databases:
   - name: payments
     owner: payments_user
     secret: payments-db
+  - name: agent                # the agent's incidents: LangGraph's checkpoints + its de-duplication tables (9.1)
+    owner: agent_user
+    secret: agent-db
 
 # Network rules (templates/network-policy.yaml, step 4.6b): who may connect to the PostgreSQL pods
 networkPolicy:
   enabled: true
-  clients:                    # the services that log in (port 5432): their namespace and app.kubernetes.io/name
-    namespace: opspilot-apps
-    apps: [order-service, inventory-service, payment-service]
+  clients:                    # who logs in (port 5432): a namespace and app.kubernetes.io/name values in it, each
+    - namespace: opspilot-apps
+      apps: [order-service, inventory-service, payment-service]
+    - namespace: opspilot-agent
+      apps: [agent]           # the agent (9.1): its checkpoints
   # CloudNativePG's operator (same namespace) must reach every instance on 8000 (its status API) and 5432
   operatorLabels: {app.kubernetes.io/name: cloudnative-pg}
   # Prometheus (step 6.1c), for the metrics port 9187 only: the Prometheus pods of the observability stack, nothing
