@@ -226,7 +226,8 @@ deploy/k3s/detector-report.sh chaos-results/detector   # after the scenarios: wh
 - `detector-up.sh` builds the image (~1 GB with PyTorch) and `kind load`s it: a pull request's image is never
   published, so the cluster can't pull it. The chart ([`deploy/helm/anomaly-detector`](../helm/anomaly-detector/))
   goes into `opspilot-agent`, closed by default like `opspilot-apps`; it may only be scraped by Prometheus and reach
-  Prometheus and Kafka (whose own rule lists it). Ready means more than "up": every service has a score, so all 60
-  queries answer in this cluster.
+  Prometheus and Kafka (whose own rule lists it). Ready means more than "up": a poll done, so all 60 queries answer
+  in this cluster. Not "every service scored": that needs 10 minutes of complete data, and shoppers run only during a
+  scenario; `/status` says which columns are empty (`emptyInNewestWindow`). Scoring the scenarios is step 8.5.
 - `detector-report.sh` is a report, not a test: whether each scenario was detected, and how fast, is step 8.5's
   measurement. It fails only if the detector never polled or has events it couldn't deliver.

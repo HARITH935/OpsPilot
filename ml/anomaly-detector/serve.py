@@ -141,6 +141,7 @@ def create_app(settings: Settings | None = None, watcher: Watcher | None = None)
                     "alarm": state.alarm,
                     "seenUntil": None if state.seen_until is None else _iso(state.seen_until),
                     "published": state.published,
+                    "emptyInNewestWindow": state.empty,  # column → empty steps of 40: why there is no score
                 }
                 for service, state in w.states.items()
             },

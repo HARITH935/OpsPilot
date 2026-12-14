@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The anomaly detector on the kind cluster (step 8.4, ADR 0021 decision 9): its image built from this checkout and
 # loaded into the nodes (a pull request's image is never published), the chart installed in opspilot-agent, then
-# checked: ready, and every service scored from Prometheus (so all 60 queries answer in this cluster, not just "up").
+# checked: ready, and a poll done (all 60 queries answered by this cluster's Prometheus, not just "up"). Not "every
+# service scored": a score needs 10 minutes of complete data (one 40-step window), and before the scenarios nobody
+# shops, so some features are empty; /status says which (emptyInNewestWindow).
 # Needs kind-up.sh (namespaces, network rules), obs-up.sh (Prometheus) and shop-up.sh (Kafka, the shop) first.
 # For CI (the chaos workflow): Docker builds the image, ~1 GB with PyTorch. Usage: deploy/k3s/detector-up.sh
 set -euo pipefail
@@ -30,15 +32,16 @@ forward=$!
 trap 'kill $forward 2> /dev/null || true' EXIT
 status() { curl -sf -m 5 http://localhost:18090/status; }
 
-# Every service scored at least once: its 13-17 queries answered, its window complete. 3 minutes at most (12 polls).
-for _ in $(seq 1 36); do
-  if status | jq -e '[.services[] | .score != null] | all' > /dev/null 2>&1; then break; fi
+# A poll done: every query answered (one without data is an answer; an error or no Prometheus is not). 2 minutes at
+# most (8 polls).
+for _ in $(seq 1 24); do
+  if status | jq -e '.polls.ok >= 1' > /dev/null 2>&1; then break; fi
   sleep 5
 done
 status | jq . || true
-if ! status | jq -e '[.services[] | .score != null] | all and .polls.ok >= 1' > /dev/null; then
-  echo "::error::the detector didn't score every service within 3 minutes (a query without data, or Prometheus unreachable)"
+if ! status | jq -e '.polls.ok >= 1' > /dev/null; then
+  echo "::error::the detector finished no poll within 2 minutes (Prometheus unreachable, or a query refused)"
   kubectl logs --namespace opspilot-agent deploy/anomaly-detector --tail=50 || true
   exit 1
 fi
-echo "The detector scores every service: $(status | jq -r '[.services | to_entries[] | "\(.key) \(.value.score)"] | join(", ")')"
+echo "The detector polls Prometheus. Scored now: $(status | jq -r '[.services | to_entries[] | "\(.key) \(.value.score // "not yet")"] | join(", ")')"

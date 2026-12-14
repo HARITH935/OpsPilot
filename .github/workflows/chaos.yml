@@ -55,8 +55,6 @@ jobs:
           # A pull request runs C11 (the quickest, a pod kill) and every scenario file it adds or changes
           if [ "$EVENT" = "pull_request" ]; then
             ids="C11"
-            # A change to the detector also runs C12 (provider failures): a fault it should see, so the PR shows an alarm
-            if echo "$changed" | grep -qE "$detector"; then ids="$ids C12"; fi
             for file in $(echo "$changed" | grep -E '^chaos/scenarios/C[0-9]{2}\.yaml$' || true); do
               if [ -f "$file" ]; then ids="$ids $(basename "$file" .yaml)"; fi   # not a deleted one
             done
@@ -121,7 +119,8 @@ jobs:
         run: deploy/k3s/chaos-up.sh
       - name: Chaos Mesh breaks pods in opspilot-apps, and nowhere else
         run: deploy/k3s/chaos-check.sh http://localhost
-      # Step 8.4: built from this checkout, loaded into the nodes, ready only once it scores every service
+      # Step 8.4: built from this checkout, loaded into the nodes, ready once it has polled Prometheus. It scores a
+      # service only after 10 min of complete data, and shoppers run only during a scenario: scoring the scenarios is 8.5
       - name: The anomaly detector
         run: deploy/k3s/detector-up.sh
       # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the

@@ -22,6 +22,12 @@ kubectl exec --namespace opspilot-data "$broker" -- /opt/kafka/bin/kafka-console
   > "$out/incidents.jsonl" 2> "$out/consumer.log" || true   # it exits non-zero when the timeout ends the read
 
 echo "Polls: $(jq -c .polls "$out/status.json"), waiting to be delivered: $(jq .pending "$out/status.json")"
+# Per service: its newest score, or why there is none (the columns with empty steps in its newest 40)
+jq -r '.services | to_entries[] | "  \(.key): score \(.value.score // "none")" +
+       (if (.value.emptyInNewestWindow | length) > 0
+        then "; empty in its newest window: " +
+             ([.value.emptyInNewestWindow | to_entries[] | "\(.key | split(".")[1]) \(.value)/40"] | join(", "))
+        else "" end)' "$out/status.json" || true
 echo "AnomalyDetected on opspilot.incidents: $(grep -c . "$out/incidents.jsonl" || true)"
 jq -r '"  \(.payload.windowEnd)  \(.payload.service)  \(.payload.score / .payload.threshold * 10 | floor / 10)× the line  " +
        ([.payload.topSignals[] | "\(.column | split(".")[1]) \(.ratio | floor)×"] | join(", "))' "$out/incidents.jsonl" || true

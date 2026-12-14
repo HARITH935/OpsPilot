@@ -316,11 +316,17 @@ def test_a_gap_in_the_newest_window_means_no_score(release: Release, segment: da
     values = segment.values.copy()
     row = FIRST + 5
     values[row, segment.columns.index("api-gateway.requests_per_s")] = np.nan  # not one that reads empty as 0
+    zero = next(c for c in sorted(release.features.zero_when_empty) if c.startswith("api-gateway."))
+    values[row, segment.columns.index(zero)] = np.nan  # read as 0, as in training: not a gap
     gappy = dataset.Segment("gappy", segment.times, segment.columns, values)
     watcher, _, _, clock = watcher_for(gappy, release)
     poll_at(watcher, clock, int(segment.times[row]))
     assert watcher.states["api-gateway"].score is None and not watcher.states["api-gateway"].alarm
+    assert watcher.states["api-gateway"].empty == {"api-gateway.requests_per_s": 1}  # /status says why
     assert watcher.states["payment-service"].score is not None  # the other services are scored as usual
+    assert watcher.states["payment-service"].empty == {}
+    poll_at(watcher, clock, int(segment.times[row + WINDOW]))  # the gap has left the newest window
+    assert watcher.states["api-gateway"].score is not None and watcher.states["api-gateway"].empty == {}
 
 
 def test_metrics_are_prometheus_text(release: Release, segment: dataset.Segment) -> None:
@@ -453,6 +459,7 @@ def test_the_app_serves_health_metrics_and_status(release: Release, segment: dat
         assert json.loads(_get(f"{base}/healthz/ready")[1]) == {"status": "ready", "model": "model-v1"}
         status = json.loads(_get(f"{base}/status")[1])
         assert status["services"][FAULTY]["alarm"] is True and status["model"] == "model-v1"
+        assert status["services"][FAULTY]["emptyInNewestWindow"] == {}  # nothing missing: it has a score
         with urllib.request.urlopen(f"{base}/metrics", timeout=5) as answer:
             assert answer.headers["Content-Type"].startswith("text/plain; version=0.0.4")
             assert 'anomaly_detector_model_info{version="model-v1"} 1.0' in answer.read().decode()

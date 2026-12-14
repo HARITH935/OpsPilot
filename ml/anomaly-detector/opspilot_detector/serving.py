@@ -199,6 +199,9 @@ class ServiceState:
     score: float | None = None  # the newest step's score (None: a gap in its window)
     alarm: bool = False  # the alarm at the newest step
     published: int = 0  # AnomalyDetected events delivered for this service
+    # Why there is no score: each column with empty cells in the newest window, and how many of its steps are empty
+    # (all of them: that series has no data; a few: a short gap). Shown on /status.
+    empty: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -293,6 +296,12 @@ class Watcher:
             state.seen_until = int(ends[-1])
             state.score = None if math.isnan(scores[-1]) else float(scores[-1])
             state.alarm = bool(on[-1])
+            columns = served.scaler.columns
+            rows = dataset.read_empty_as_zero(
+                dataset.columns_of(live, columns), columns, self.release.features.zero_when_empty
+            )
+            missing = np.isnan(rows[-WINDOW:]).sum(axis=0)
+            state.empty = {column: int(n) for column, n in zip(columns, missing, strict=True) if n}
         return events
 
     def _event(

@@ -16,7 +16,13 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
 # UV_COMPILE_BYTECODE: the .pyc files made now, since the running container can't write (read-only root filesystem).
 # UV_LINK_MODE=copy: real files in /opt/venv, not links into uv's cache (which stays in this stage).
 WORKDIR /src
-RUN uv python install 3.11.18
+# Without the interpreter's own pip (and the wheels ensurepip keeps to reinstall it): uv installs the packages, nothing
+# here ever runs pip, and pip carries old copies of urllib3 and msgpack inside it, which Trivy flags (5 HIGH, PR #106).
+# The last test stops the build if a pip is still there.
+RUN uv python install 3.11.18 \
+ && cd /opt/python/cpython-3.11.18-* \
+ && rm -rf lib/python3.11/site-packages/pip lib/python3.11/site-packages/pip-*.dist-info lib/python3.11/ensurepip/_bundled bin/pip* \
+ && test -z "$(find . -maxdepth 4 -path '*site-packages/pip*')"
 COPY pyproject.toml uv.lock ./
 # Only what serving needs: the main dependencies and the "serve" group. No MLflow (training), no pytest / ruff.
 # --locked: refused if uv.lock doesn't match pyproject.toml, so the image never resolves versions of its own.

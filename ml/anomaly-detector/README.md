@@ -336,9 +336,12 @@ filesystem. CI builds it for amd64 + arm64, scans it with Trivy and loads the re
 
 **In the cluster:** the chart [`deploy/helm/anomaly-detector`](../../deploy/helm/anomaly-detector/) in `opspilot-agent`
 (closed by default; it may only be scraped by Prometheus and reach Prometheus and Kafka; Kafka's own rule lets it in).
-The `chaos` workflow builds it from the checkout, loads it into the kind nodes and waits until it scores every
-service (`deploy/k3s/detector-up.sh`), and at the end reports what it saw, the events read back from Kafka included
-(`detector-report.sh`, in the `chaos-results` artifact). A pull request that changes the detector also runs C12.
+The `chaos` workflow builds it from the checkout, loads it into the kind nodes and waits until it has polled
+Prometheus (`deploy/k3s/detector-up.sh`), and at the end reports what it saw, the events read back from Kafka included
+(`detector-report.sh`, in the `chaos-results` artifact). **It doesn't score the scenarios yet:** a score needs 10
+minutes of complete data, and the lab's shoppers only run during a scenario (a few minutes each), so the traffic
+features stay empty; `/status` lists the empty columns per service (`emptyInNewestWindow`, empty steps of 40).
+Giving it the traffic it was trained under is step 8.5, which grades it on C01–C12.
 
 **Locally, without a cluster:** `serve.py` with `MODEL_DIR` at an unpacked release, `PROMETHEUS_URL` at a stand-in
 that replays a committed segment, and Kafka at a closed port (events wait, failures are counted): how 8.4 was first

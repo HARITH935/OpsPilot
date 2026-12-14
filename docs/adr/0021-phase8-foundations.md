@@ -273,7 +273,12 @@ published as a GitHub Release on main after 8.3d (Harith's yes, 2026-12-13).
   Metrics are Prometheus text written by hand (11 lines of format, no library).
 - **The image** downloads the release by its sha256 pin and has no MLflow (imported only where a run is recorded).
   `opspilot-agent` is a new namespace (restricted, default-deny); the chart's NetworkPolicy lets it be scraped by
-  Prometheus and reach Prometheus and Kafka; Kafka's own policy now takes a list of client namespaces.
+  Prometheus and reach Prometheus and Kafka; Kafka's own policy now takes a list of client namespaces. The image has
+  no pip (unused, and its own copies of urllib3 / msgpack failed Trivy).
+- **In the chaos lab it runs but can't score yet:** its first CI run polled fine (13 polls, 0 failed) with every score
+  empty. A score needs 10 minutes of complete data; the lab's shoppers start with each scenario and stop after it, so
+  the traffic features are empty most of the time. So the workflow waits for a poll, not a score, and `/status` names
+  the empty columns. Running the scenarios under the traffic the detector was trained on is part of 8.5.
 
 **No clipping** (Harith, 2026-12-13; replaces that part of decision 6). Decision 6 said values outside the training
 range are clipped when serving. 8.3's evaluation never clipped, so its false-alarm rate is for unclipped scores, and
