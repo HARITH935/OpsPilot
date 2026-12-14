@@ -34,6 +34,13 @@ doesn't answer, the runner logs it and carries on.
 A scenario passes only if all of that happened. The result (times, signal values, errors) is printed, and with
 `--results DIR` written as `DIR/Cxx.json`.
 
+**Grading the anomaly detector** (step 8.5, [ADR 0023](../docs/adr/0023-grading-the-detector.md)):
+`--warmup-at-least 720 --hold-at-least 420` makes every scenario shop at least 12 min before its fault (the
+detector scores only after 10 min of complete data) and keep the fault in at least 7 min once it shows (the SLO rules
+wait 5 min before they fire). A scenario's own longer warm-up or duration still wins; both values go into the result
+(`warmup_seconds`, `held_seconds`), with the ground truth's `root_service`. The `chaos` workflow does this when run by
+hand with "grade the anomaly detector" ticked: four clusters, three scenarios each, then `ml/anomaly-detector/grade.py`.
+
 ## Commands (from this folder)
 
 ```bash
@@ -53,7 +60,7 @@ uv run python run.py --scenario C11 --grafana http://localhost:13000 --prometheu
 
 | File | What it does |
 |---|---|
-| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`. Exit code 0 only if every scenario passed |
+| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`, `--warmup-at-least`, `--hold-at-least`. Exit code 0 only if every scenario passed |
 | `scenarios/Cxx.yaml` | One scenario each, as data; the format is in [scenarios/README.md](scenarios/README.md) |
 | `opspilot_chaos/scenario.py` | The scenario format as Pydantic models: a typo, an unknown category or two actions in one step is refused |
 | `opspilot_chaos/safety.py` | The namespace fence: every target must be in `opspilot-apps` |

@@ -17,6 +17,7 @@ looks like on the CI cluster, and raises an alarm when the present doesn't fit. 
 | `release.py` + `opspilot_detector/release.py` | a model version as one reproducible file for a GitHub Release, checked against `features.yaml` and the data | 8.3d |
 | `serve.py` + `opspilot_detector/serving.py` | serving: polls Prometheus every 15 s, scores like `evaluate.py`, publishes `AnomalyDetected` to Kafka; `/metrics`, `/status`, health | 8.4 |
 | `Dockerfile`, [chart](../../deploy/helm/anomaly-detector/) | the image (Ubuntu, Python from uv, `model-v1` checksum-pinned) and its Helm chart in `opspilot-agent` | 8.4 |
+| `grade.py` + `opspilot_detector/grading.py` | the model against the three SLO rules on the chaos scenarios: detected, time to detect, right service, false alarms before | 8.5 |
 
 ## The features (`features.yaml`)
 One file, read twice: by the export (training data) and later by the detector itself (serving), so both compute
@@ -346,6 +347,24 @@ Giving it the traffic it was trained under is step 8.5, which grades it on C01â€
 **Locally, without a cluster:** `serve.py` with `MODEL_DIR` at an unpacked release, `PROMETHEUS_URL` at a stand-in
 that replays a committed segment, and Kafka at a closed port (events wait, failures are counted): how 8.4 was first
 run, see PROGRESS.
+
+## Grading on the chaos scenarios (`grade.py`, step 8.5)
+Does the model see the 12 faults of the chaos lab, how fast, and does it do better than the three SLO alert rules
+(p95 latency, 5xx rate, saga time)? [ADR 0023](../../docs/adr/0023-grading-the-detector.md) set the rules before the
+first graded run:
+- the lab shops at least 12 min before each fault (the model needs 10 min of complete data) and keeps each fault in at
+  least 7 min once it shows (the rules wait 5 min before they fire);
+- **detected** = an alarm between the fault going in and 2 min after its revert; **time to detect** from the fault
+  going in to that first alarm (each side includes its own waiting: 3 in a row, `for: 5m`);
+- **right service** = the first alarm names the scenario's root cause (where that is one of the four services);
+- an alarm in the 5 min before a fault is a **false alarm**, counted beside the result.
+
+```bash
+gh workflow run chaos -f grade=true          # 4 clusters Ã— 3 scenarios, ~1.5 h; then the grade job's table
+uv run python grade.py --run <C01-C03 folder> --run <C04-C06 folder> ... --out out/grades   # the same, locally
+```
+Each `--run` is one cluster's `chaos-results` folder: the runner's `Cxx.json` and `detector/` (the events read back
+from Kafka, the rules' `ALERTS` history), as `detector-report.sh` saves them.
 
 ## Develop
 ```bash
