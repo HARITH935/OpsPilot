@@ -45,6 +45,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--grafana", help="Grafana URL, to mark each fault on the dashboards (GRAFANA_ADMIN_PASSWORD)")
     parser.add_argument("--cooldown", type=float, default=60, help="seconds of rest after each scenario (default 60)")
     parser.add_argument("--results", type=Path, help="a folder for one JSON result per scenario")
+    parser.add_argument(
+        "--warmup-at-least",
+        type=float,
+        default=0,
+        metavar="SECONDS",
+        help="shop at least this long before each fault (the detector needs 10 min to score: 720 when grading it)",
+    )
+    parser.add_argument(
+        "--hold-at-least",
+        type=float,
+        default=0,
+        metavar="SECONDS",
+        help="keep each fault in at least this long once it shows (the SLO rules wait 5 min: 420 when grading)",
+    )
     args = parser.parse_args(argv)
 
     scenarios = scenario.load_all()
@@ -75,9 +89,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ok    {s.id} {s.name} (load: {s.load.describe()})")
             for number, action in enumerate(s.inject, start=1):
                 print(f"        {number}. {action.describe()}")
+            warmup = max(float(s.load.warmup), args.warmup_at_least)  # as the runner does it
+            if warmup:
+                print(f"        first: {warmup:g} s of shopping")
             print(
                 f"        then: signal `{s.signal.query}` > {s.signal.above:g} within {s.signal.within} s, "
-                f"keep {s.duration} s, revert, wait for the shop"
+                f"keep {max(float(s.duration), args.hold_at_least):g} s, revert, wait for the shop"
             )
         return 1 if failed else 0
 
@@ -100,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         LocustTraffic(HERE.parent / "loadgen", args.shop),
         lambda: order_once(args.shop),
         cooldown=args.cooldown,
+        warmup_at_least=args.warmup_at_least,
+        hold_at_least=args.hold_at_least,
         annotations=GrafanaAnnotations(args.grafana, "admin", grafana_password) if args.grafana else None,
         log=lambda line: print(line, flush=True),
     )

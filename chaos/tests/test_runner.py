@@ -29,7 +29,7 @@ def scenario(**overrides: object) -> Scenario:
     return Scenario.model_validate(data)
 
 
-def make(cluster: FakeCluster, rule, order: str = "CONFIRMED", annotations=None, log=None):  # noqa: ANN001
+def make(cluster: FakeCluster, rule, order="CONFIRMED", annotations=None, log=None, warmup_at_least=0, hold_at_least=0):  # noqa: ANN001
     clock, traffic = FakeClock(), FakeTraffic()
     runner = Runner(
         cluster,
@@ -37,6 +37,8 @@ def make(cluster: FakeCluster, rule, order: str = "CONFIRMED", annotations=None,
         traffic,
         lambda: order,
         cooldown=0,
+        warmup_at_least=warmup_at_least,
+        hold_at_least=hold_at_least,
         annotations=annotations,
         log=log or (lambda _: None),
         sleep=clock.sleep,
@@ -83,6 +85,32 @@ def test_the_warm_up_shops_before_the_quiet_check() -> None:
 
     assert runner.run(scenario(load={"users": 10, "order_lists": 3, "warmup": 90})).passed
     assert traffic.started == [10] and seen[0] >= 90  # the first look at the signal is after 90 s of shopping
+
+
+def test_a_graded_run_shops_at_least_its_warm_up_before_every_fault() -> None:
+    for own, at_least, expected in ((0, 720, 720), (90, 720, 720), (300, 200, 300), (90, 0, 90), (0, 0, 0)):
+        cluster, seen = FakeCluster(), []
+        holder: dict[str, FakeClock] = {}
+        runner, clock, _ = make(
+            cluster,
+            lambda: seen.append(holder["clock"].t) or failing_while_set(cluster)(),  # noqa: B023 (used at once)
+            warmup_at_least=at_least,
+        )
+        holder["clock"] = clock
+        result = runner.run(scenario(load={"warmup": own}))
+        assert result.passed and result.warmup_seconds == expected, (own, at_least)
+        assert seen[0] == expected  # the first look at the signal comes after exactly that much shopping
+        assert result.root_service == "payment-service"  # graded later without the scenario file
+
+
+def test_a_graded_run_holds_every_fault_at_least_its_minimum() -> None:
+    for duration, at_least, expected in ((60, 420, 420), (60, 0, 60), (600, 420, 600)):
+        cluster = FakeCluster()
+        runner, clock, _ = make(cluster, failing_while_set(cluster), hold_at_least=at_least)
+        result = runner.run(scenario(duration=duration))
+        assert result.passed and result.held_seconds == expected, (duration, at_least)
+        assert len(result.signal_during) == -(-expected // SAMPLE)  # sampled all the way through
+        assert clock.t >= expected and "PAYMENT_FAILURE_RATE" not in cluster.env["payment-service"]
 
 
 def test_a_signal_the_load_alone_makes_is_caught_after_the_warm_up() -> None:
