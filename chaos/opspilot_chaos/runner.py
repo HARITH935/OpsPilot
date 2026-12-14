@@ -34,8 +34,11 @@ class Result(BaseModel):
     """What happened, for the log, the CI summary and later the evals (Phase 13)."""
 
     id: str
+    root_service: str  # the ground truth's root cause, so a result can be graded on its own (8.5, ADR 0023)
     passed: bool = False
     started_at: str
+    warmup_seconds: float = 0  # shopping before the quiet check: the scenario's own, or the run's longer one
+    held_seconds: float = 0  # how long the fault stayed in once it showed: its duration, or the run's longer one
     injected_at: str | None = None
     signal_before: float | None = None
     pods_before: dict[str, int] = {}  # replicas of the touched Deployments when the fault starts (HPA)
@@ -83,6 +86,12 @@ class Runner:
         quiet_wait: float = 180,  # seconds the signal may take to settle before the fault
         recover_timeout: float = 300,  # seconds for rollouts + an order after the revert
         cooldown: float = 60,  # seconds of rest before the next scenario
+        # Shopping before every fault, at least: the anomaly detector needs 10 min of complete data to score, so a
+        # graded run (8.5, ADR 0023) uses 720 s; 0 = only each scenario's own warm-up, as in ordinary runs
+        warmup_at_least: float = 0,
+        # And held at least this long once it shows: the SLO rules wait 5 min ("for") before they fire, so a graded
+        # run holds each fault 420 s to give them a fair chance (ADR 0023); 0 = each scenario's own duration
+        hold_at_least: float = 0,
         annotations: Annotations | None = None,  # marks each fault on the Grafana dashboards (none: not marked)
         log: Callable[[str], None] = print,
         sleep: Callable[[float], None] = time.sleep,
@@ -90,13 +99,14 @@ class Runner:
     ) -> None:
         self.cluster, self.prometheus, self.traffic, self.order_once = cluster, prometheus, traffic, order_once
         self.quiet_wait, self.recover_timeout, self.cooldown = quiet_wait, recover_timeout, cooldown
+        self.warmup_at_least, self.hold_at_least = warmup_at_least, hold_at_least
         self.annotations = annotations or NoAnnotations()
         self.log, self.sleep, self.now = log, sleep, now
 
     # ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     def run(self, scenario: Scenario) -> Result:
-        result = Result(id=scenario.id, started_at=_utc())
+        result = Result(id=scenario.id, root_service=scenario.ground_truth.root_service, started_at=_utc())
         try:
             safety.check(scenario)
         except safety.NotAllowed as e:
@@ -116,9 +126,10 @@ class Runner:
 
     def _break_and_revert(self, scenario: Scenario, result: Result) -> None:
         signal = scenario.signal
-        if scenario.load.warmup:
-            self.log(f"      warm-up: {scenario.load.warmup} s of shopping before the fault")
-            self.sleep(scenario.load.warmup)
+        result.warmup_seconds = max(float(scenario.load.warmup), self.warmup_at_least)
+        if result.warmup_seconds:
+            self.log(f"      warm-up: {result.warmup_seconds:g} s of shopping before the fault")
+            self.sleep(result.warmup_seconds)
         result.signal_before = self._wait_for(
             lambda v: v is None or v <= signal.above, signal.query, self.quiet_wait, "before the fault"
         )
@@ -229,11 +240,12 @@ class Runner:
         return pods
 
     def _hold(self, scenario: Scenario, result: Result) -> None:
-        """Leaves the fault on for `duration` seconds, noting the signal every SAMPLE seconds: a real fault keeps it
-        up, a one-off spike (e.g. a new pod's slow start) doesn't."""
+        """Leaves the fault on for `duration` seconds (or the run's longer hold), noting the signal every SAMPLE
+        seconds: a real fault keeps it up, a one-off spike (e.g. a new pod's slow start) doesn't."""
+        result.held_seconds = duration = max(float(scenario.duration), self.hold_at_least)
         held = 0.0
-        while held < scenario.duration:
-            step = min(SAMPLE, scenario.duration - held)
+        while held < duration:
+            step = min(SAMPLE, duration - held)
             self.sleep(step)
             held += step
             value = self.prometheus.value(scenario.signal.query)

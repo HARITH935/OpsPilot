@@ -21,7 +21,15 @@ kubectl exec --namespace opspilot-data "$broker" -- /opt/kafka/bin/kafka-console
   --bootstrap-server localhost:9092 --topic opspilot.incidents --from-beginning --timeout-ms 15000 \
   > "$out/incidents.jsonl" 2> "$out/consumer.log" || true   # it exits non-zero when the timeout ends the read
 
+# The three SLO rules' alerts over the last 3 hours (Prometheus' ALERTS series: a point every 15 s while one fires),
+# to grade the model against them (8.5, ADR 0023). Through the API server, like the runner's kubectl proxy.
+end=$(date +%s)
+query='ALERTS{alertstate="firing",alertname=~"LatencyP95AboveSLO|ErrorRateAboveSLO|SagaSlowerThanSLO"}'
+kubectl get --raw "/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy/api/v1/query_range?query=$(jq -rn --arg q "$query" '$q | @uri')&start=$((end - 10800))&end=$end&step=15" \
+  > "$out/alerts.json" || echo '{}' > "$out/alerts.json"   # an empty answer makes grading fail loudly, not pass
+
 echo "Polls: $(jq -c .polls "$out/status.json"), waiting to be delivered: $(jq .pending "$out/status.json")"
+echo "SLO alerts that fired: $(jq -r '[.data.result[]?.metric | "\(.alertname)\(if .job then " (\(.job))" else "" end)"] | if length == 0 then "none" else join(", ") end' "$out/alerts.json")"
 # Per service: its newest score, or why there is none (the columns with empty steps in its newest 40)
 jq -r '.services | to_entries[] | "  \(.key): score \(.value.score // "none")" +
        (if (.value.emptyInNewestWindow | length) > 0

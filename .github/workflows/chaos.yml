@@ -6,6 +6,8 @@
 # all of them. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take over an hour.
 # Step 8.4: the anomaly detector (ADR 0021 decision 9) watches every run, built from the checkout and installed after
 # Chaos Mesh (detector-up.sh); what it saw is reported at the end (detector-report.sh, in the chaos-results artifact).
+# Step 8.5 (ADR 0023): by hand with "grade the anomaly detector" ticked, four clusters run three scenarios each, every
+# fault after 12 min of shopping and held at least 7 min; then the grade job compares the model with the SLO rules.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
 # in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, this file, the tools
 # script), and by hand (Actions → chaos → Run workflow).
@@ -17,6 +19,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:   # the "Run workflow" button: always runs everything
+    inputs:
+      grade:
+        description: "Grade the anomaly detector (8.5): 4 clusters × 3 scenarios, 12-min warm-up, 7-min hold (~1.5 h)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +39,8 @@ jobs:
     outputs:
       chaos: ${{ steps.diff.outputs.chaos }}
       scenarios: ${{ steps.diff.outputs.scenarios }}
+      grade: ${{ steps.diff.outputs.grade }}
+      groups: ${{ steps.diff.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +48,16 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          GRADE: ${{ inputs.grade }}
         run: |
+          # The clusters: one called "chaos" (its check keeps that name), or four when grading the detector (ADR 0023)
+          if [ "$GRADE" = true ]; then
+            echo "grade=true" >> "$GITHUB_OUTPUT"
+            echo 'groups=[{"name":"C01-C03","scenarios":"C01 C02 C03"},{"name":"C04-C06","scenarios":"C04 C05 C06"},{"name":"C07-C09","scenarios":"C07 C08 C09"},{"name":"C10-C12","scenarios":"C10 C11 C12"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo "grade=false" >> "$GITHUB_OUTPUT"
+            echo 'groups=[{"name":"chaos","scenarios":""}]' >> "$GITHUB_OUTPUT"   # "": the scenarios output below
+          fi
           if [ "$EVENT" = "workflow_dispatch" ]; then echo "chaos=true" >> "$GITHUB_OUTPUT"; fi
           if [ "$EVENT" != "pull_request" ]; then echo "scenarios=all" >> "$GITHUB_OUTPUT"; fi
           [ "$EVENT" = "workflow_dispatch" ] && exit 0
@@ -67,6 +85,11 @@ jobs:
     needs: changes
     # Skipped (= passed) when nothing it uses changed; if the check broke, it runs anyway
     if: ${{ !cancelled() && needs.changes.outputs.chaos != 'false' }}
+    name: ${{ matrix.group.name }}
+    strategy:
+      fail-fast: false   # a graded cluster that fails still has three scenarios' worth of results
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.groups || '[{"name":"chaos","scenarios":""}]') }}
     runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + the observability stack + Chaos Mesh
     # A pull request runs two or three scenarios (~25 min in all); main and the button run every one (~6 min each)
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 150 }}
@@ -127,7 +150,8 @@ jobs:
       # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
       - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
         env:
-          SCENARIOS: ${{ needs.changes.outputs.scenarios }}
+          SCENARIOS: ${{ matrix.group.scenarios || needs.changes.outputs.scenarios }}
+          GRADE: ${{ needs.changes.outputs.grade }}
         run: |
           kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
           proxy=$!
@@ -155,6 +179,9 @@ jobs:
           export DEMO_USERS_PASSWORD
           # "all", or ids like "C11 C12"; empty only if the changes job broke: then the quick one
           if [ "$SCENARIOS" = all ]; then which=(--all); else read -ra which <<< "--scenario ${SCENARIOS:-C11}"; fi
+          # Grading (ADR 0023): 12 min of shopping before each fault (the detector needs 10 min of complete data),
+          # each fault held at least 7 min (the SLO rules wait 5 min before they fire)
+          if [ "$GRADE" = true ]; then which+=(--warmup-at-least 720 --hold-at-least 420); fi
           cd chaos
           status=0
           uv run python run.py "${which[@]}" "${grafana[@]}" --prometheus "$PROMETHEUS" --shop http://localhost \
@@ -176,7 +203,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: chaos-results
+          name: chaos-results${{ needs.changes.outputs.grade == 'true' && format('-{0}', matrix.group.name) || '' }}
           path: chaos-results/
           if-no-files-found: ignore
           retention-days: 30
@@ -199,6 +226,46 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: chaos-logs
+          name: chaos-logs${{ needs.changes.outputs.grade == 'true' && format('-{0}', matrix.group.name) || '' }}
           path: chaos-logs/
           retention-days: 7
+
+  # Step 8.5 (ADR 0023): the four clusters' results → the model against the three SLO rules, as a table on the run's
+  # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure.
+  grade:
+    needs: [changes, chaos]
+    if: ${{ !cancelled() && needs.changes.outputs.grade == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read   # gh run download: this run's artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: ml/anomaly-detector/uv.lock
+      - name: The four clusters' results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --pattern 'chaos-results-*' --dir graded
+          ls graded
+      - name: The model against the SLO rules
+        working-directory: ml/anomaly-detector
+        run: |
+          uv sync --locked --no-default-groups
+          runs=()
+          for folder in ../../graded/*/; do runs+=(--run "$folder"); done
+          uv run --no-sync python grade.py "${runs[@]}" --out ../../grades
+          cat ../../grades/grades.md >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: grades
+          path: grades/
+          if-no-files-found: ignore
+          retention-days: 90

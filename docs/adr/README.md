@@ -26,3 +26,5 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0019](0019-a-calmer-hpa.md) | A calmer, realistic HPA: CPU requests that match use (120m), a 2-min scale-up window | 2026-12-09 |
 | [0020](0020-faults-in-the-schema.md) | Faults in the schema: repeatable migrations behind a flag (C03), and a shop with history (C06) | 2026-12-09 |
 | [0021](0021-phase8-foundations.md) | Phase 8 foundations: learn "normal" on the CI cluster where the detector runs; one day as 5 parallel jobs | 2026-12-10 |
+| [0022](0022-github-login.md) | Log in with GitHub: a stateless gateway, a token cookie, CSRF tokens | 2026-12-13 |
+| [0023](0023-grading-the-detector.md) | Grading the detector on the chaos scenarios: a 12-min warm-up, faults held 7 min, four clusters in parallel | 2026-12-14 |
