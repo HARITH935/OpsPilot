@@ -285,3 +285,26 @@ range are clipped when serving. 8.3's evaluation never clipped, so its false-ala
 serving stays that way: what was measured is what runs. Clipping would make a value at 10× its normal maximum look the
 same as one just above it: maybe fewer false alarms from harmless new highs, but a big fault would look small, and
 addendum 5's numbers would have to be measured again.
+
+## Addendum 8 (2026-12-14): one more normal day, with the rule written down first (8.6)
+**Why this reopens addendum 5:** Harith, 2026-12-14: finish Phase 8 properly. Addendum 5 rejected "more days until a
+fold passes" because stopping by the result is the same mistake as tuning. This is one day, with the rule fixed here,
+before it exists.
+
+**The rule (fixed before the run starts):**
+- Collect exactly one more day, `day4`, with the unchanged `normal-traffic` workflow (`hours=5`, 5 segments), from
+  `main`. Nothing in the load, the chart or the features changes. The workflow can't make a runner slow or add order
+  pods: those depend on the machine each segment lands on, so day4 is another draw from the same conditions, not a
+  designed stress.
+- Score `model-v1` (day1 + day2 + day3, sha256 `8a78d188…`) on day4 with `evaluate.py`, as serving scores it. No model
+  has seen day4. **Pass: any service's false-alarm rate < 5 %** (the same "any service" measure as addendum 5).
+- **No second extra day, whatever the result.** No change to the threshold, the breaches in a row, the epoch cap or
+  the features before this number is seen.
+- If it passes: Phase 8's line is checked, with day4's number *and* addendum 5's (the earlier miss stays in the record).
+  If it fails: reported again, Phase 8 stays closed with the miss, and the feature redesign (addendum 5, "Rejected")
+  is the only road left, a new step for after Phase 9.
+- Either way day4 is then committed and a `model-v2` (days 1-4) may be released by the same recipe as 8.3d. That's
+  a separate step: it changes the detector serving uses, so it needs Harith's yes.
+
+**What a pass would and wouldn't show:** one unseen day under 5 % says the models cope with the variation of four
+days, not that they always will. That is the honest size of the claim.
