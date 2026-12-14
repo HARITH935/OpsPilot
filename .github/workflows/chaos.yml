@@ -4,8 +4,11 @@
 # scenarios of chaos/scenarios run (chaos/run.py): each is injected, must show in Prometheus, is always reverted, and
 # the shop must take orders again. On a pull request: C11 plus the scenario files it changes; on main and by hand:
 # all of them. Its own workflow, not part of k8s (Harith's choice, 2026-12-09): all 12 scenarios take over an hour.
+# Step 8.4: the anomaly detector (ADR 0021 decision 9) watches every run, built from the checkout and installed after
+# Chaos Mesh (detector-up.sh); what it saw is reported at the end (detector-report.sh, in the chaos-results artifact).
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
-# in loadgen/, the lab's values-chaos.yaml, this file, the tools script), and by hand (Actions → chaos → Run workflow).
+# in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, this file, the tools
+# script), and by hand (Actions → chaos → Run workflow).
 name: chaos
 
 on:
@@ -42,7 +45,9 @@ jobs:
           [ "$EVENT" = "workflow_dispatch" ] && exit 0
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)'; then
+          detector='^(ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|pyproject\.toml$|uv\.lock$)|deploy/helm/anomaly-detector/|deploy/k3s/detector-)'
+          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
+            || echo "$changed" | grep -qE "$detector"; then
             echo "chaos=true" >> "$GITHUB_OUTPUT"
           else
             echo "chaos=false" >> "$GITHUB_OUTPUT"
@@ -114,6 +119,10 @@ jobs:
         run: deploy/k3s/chaos-up.sh
       - name: Chaos Mesh breaks pods in opspilot-apps, and nowhere else
         run: deploy/k3s/chaos-check.sh http://localhost
+      # Step 8.4: built from this checkout, loaded into the nodes, ready once it has polled Prometheus. It scores a
+      # service only after 10 min of complete data, and shoppers run only during a scenario: scoring the scenarios is 8.5
+      - name: The anomaly detector
+        run: deploy/k3s/detector-up.sh
       # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the
       # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
       - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
@@ -159,6 +168,10 @@ jobs:
             if [ -n "$marks" ]; then echo "$marks"; else echo "::warning::no chaos marks found in Grafana"; fi
           fi
           exit $status
+      # What the detector saw: its status, metrics and log, and every AnomalyDetected read back from Kafka
+      - name: What the anomaly detector saw
+        if: ${{ !cancelled() }}
+        run: deploy/k3s/detector-report.sh chaos-results/detector
       # One JSON per scenario (times, signal values, errors), kept also when it passed: the numbers for Phase 13
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -176,7 +189,7 @@ jobs:
           kubectl get podchaos,networkchaos,stresschaos -A --output yaml > chaos-logs/experiments.yaml 2>&1 || true
           kubectl get deployments,statefulsets,replicasets --namespace opspilot-apps --output wide > chaos-logs/apps.txt 2>&1 || true
           kubectl get namespaces --output yaml > chaos-logs/namespaces.yaml 2>&1 || true
-          for namespace in chaos-mesh opspilot-apps opspilot-data; do
+          for namespace in chaos-mesh opspilot-apps opspilot-data opspilot-agent; do
             for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
               file="chaos-logs/$namespace-${pod#pod/}"
               kubectl describe --namespace "$namespace" "$pod" > "$file.describe.txt" 2>&1 || true

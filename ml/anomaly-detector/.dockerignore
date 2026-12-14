@@ -1,0 +1,11 @@
+# What `docker build` in ml/anomaly-detector/ never sends to the builder: the image takes only pyproject.toml,
+# uv.lock, opspilot_detector/ and serve.py, and its model from the GitHub Release (not from out/).
+.venv/
+out/
+data/
+tests/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+**/.env
+**/.env.*

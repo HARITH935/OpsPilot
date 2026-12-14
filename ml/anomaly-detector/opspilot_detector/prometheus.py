@@ -40,17 +40,19 @@ def parse_matrix(body: dict[str, Any]) -> dict[int, float]:
 
 
 class HttpPrometheus:
-    """Prometheus at a URL: in CI a port-forward to the cluster's Prometheus (http://localhost:9090)."""
+    """Prometheus at a URL: in CI a port-forward to the cluster's Prometheus (http://localhost:9090); for serving
+    (8.4) its Service in the cluster, with a short timeout, so a hung Prometheus fails a poll fast."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, timeout: float = TIMEOUT) -> None:
         self._url = url.rstrip("/")
+        self._timeout = timeout
 
     def range(self, query: str, start: int, end: int, step: int) -> dict[int, float]:
         # POST, form-encoded: the long queries stay out of the URL (and out of any proxy's log)
         form = urllib.parse.urlencode({"query": query, "start": start, "end": end, "step": step}).encode()
         request = urllib.request.Request(f"{self._url}/api/v1/query_range", data=form, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (our own Prometheus URL)
+            with urllib.request.urlopen(request, timeout=self._timeout) as answer:  # noqa: S310 (our own Prometheus URL)
                 return parse_matrix(json.load(answer))
         except urllib.error.HTTPError as e:  # Prometheus says why in a JSON body (400 for bad PromQL)
             try:

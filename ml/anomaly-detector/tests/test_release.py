@@ -14,28 +14,9 @@ import release as release_cli
 from opspilot_detector import features as feature_file
 from opspilot_detector.evaluation import services_in
 from opspilot_detector.release import FILES, Manifest, ReleaseError, build
-from opspilot_detector.training import Settings, Trained, dataset_hash, load_model, load_segments, train_service
+from opspilot_detector.training import Trained, dataset_hash, load_model, load_segments
 
 SERVICES = sorted(feature_file.load().services)
-
-
-@pytest.fixture(scope="module")
-def day(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    folder = tmp_path_factory.mktemp("day1")
-    write_day(folder)
-    return folder
-
-
-@pytest.fixture(scope="module")
-def models(day: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Every service trained for one epoch on the made-up day: a train.py output folder."""
-    out = tmp_path_factory.mktemp("models")
-    segments, paths = load_segments(day, 15)
-    for service in SERVICES:
-        train_service(
-            segments, feature_file.load(), service, Settings(epochs=1, batch_size=32), out, dataset_hash(paths)
-        )
-    return out
 
 
 def members(archive: Path) -> dict[str, tarfile.TarInfo]:

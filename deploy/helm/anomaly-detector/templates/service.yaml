@@ -1,0 +1,15 @@
+{{- /* The detector's address in the cluster, for Prometheus (through the ServiceMonitor) and for a person (/status).
+       Nothing calls it for its work: it pulls from Prometheus and pushes to Kafka. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "detector.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "detector.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.port }}
+      targetPort: http

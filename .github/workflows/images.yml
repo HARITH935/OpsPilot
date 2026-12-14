@@ -1,8 +1,9 @@
-# Container images of the four services (amd64 + arm64), scanned with Trivy.
+# Container images of the four services and the anomaly detector (step 8.4) (amd64 + arm64), scanned with Trivy.
 # - Pull request to main: build + scan, nothing published. A PR can only be merged when this passes (required check
 #   "images").
-# - Push to main: build + scan, then publish to GHCR as ghcr.io/harith935/opspilot-<service>:sha-<short commit>.
-# Both run only when the images can have changed (services/, this file, the script).
+# - Push to main: build + scan, then publish to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<short commit>.
+# Both run only when the images can have changed (services/; the detector's code, Dockerfile or packages; this file,
+# the script), and build only the ones that can have.
 name: images
 
 on:
@@ -26,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       images: ${{ steps.diff.outputs.images }}
+      targets: ${{ steps.diff.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,11 +36,15 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(services/|\.github/workflows/images\.yml$|\.github/scripts/build-images\.sh$)'; then
-            echo "images=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "images=false" >> "$GITHUB_OUTPUT"
+          both='^(\.github/workflows/images\.yml$|\.github/scripts/build-images\.sh$)'
+          targets=""
+          if echo "$changed" | grep -qE "^services/|$both"; then targets="--services"; fi
+          if echo "$changed" | grep -qE "^ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then
+            targets="$targets --detector"
           fi
+          echo "Images to build: ${targets:-none}"
+          if [ -n "$targets" ]; then echo "images=true" >> "$GITHUB_OUTPUT"; else echo "images=false" >> "$GITHUB_OUTPUT"; fi
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   # Pull requests: build for both chips and scan, publish nothing (read-only token)
   images:
@@ -46,17 +52,19 @@ jobs:
     # Skipped (= passed) when nothing image-related changed; if the check broke, it runs anyway
     if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.changes.outputs.images != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45   # the services and the detector (PyTorch unpacked for arm64 under emulation)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: .github/scripts/build-images.sh
+      - env:
+          TARGETS: ${{ needs.changes.outputs.targets }}   # empty only if the check broke: then both
+        run: .github/scripts/build-images.sh $TARGETS   # unquoted on purpose: "--services --detector" = two options
 
   # Push to main: the same, then publish. Only this job may write packages.
   publish:
     needs: changes
     if: ${{ github.event_name == 'push' && !cancelled() && needs.changes.outputs.images != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write   # push to ghcr.io/harith935/*
@@ -67,4 +75,6 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-      - run: .github/scripts/build-images.sh --push
+      - env:
+          TARGETS: ${{ needs.changes.outputs.targets }}
+        run: .github/scripts/build-images.sh --push $TARGETS

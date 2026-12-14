@@ -60,7 +60,7 @@ Facts that shape it:
    Workflow artifacts expire after 90 days; the dataset is the evidence behind every number of Phases 8 and 13.
 6. **One small model per service** (4 × B4's architecture), so which service is abnormal falls out of which model
    fires, and the top 3 signals are that service's own. Scaling is fitted on training data only and clipped when
-   serving. Validation = the last 20 % of each segment, so every part of the day is in both halves. Training runs on a
+   serving (not clipped after all: addendum 7). Validation = the last 20 % of each segment, so every part of the day is in both halves. Training runs on a
    CPU in minutes (~5,800 windows per service, 80 % of them for training), in CI or on the laptop (plain Python, no
    Docker).
 7. **MLflow without a server:** a local file store while training (parameters, metrics, the model), uploaded with the
@@ -254,3 +254,34 @@ Decision 7 named what `model-vN` holds. Built in 8.3d (`release.py`), with three
 
 `model-v1`: day1 + day2 + day3, 2,058,240 bytes, sha256 `8a78d188b64e9f31628185ce79ee1c9e0b57a64d4456c526a0a3afee636d3a65`,
 published as a GitHub Release on main after 8.3d (Harith's yes, 2026-12-13).
+
+## Addendum 7 (2026-12-13): serving (8.4)
+`serve.py` + `opspilot_detector/serving.py`, one pod in `opspilot-agent`. What it decides that B4 and this ADR didn't:
+- **It scores exactly as `evaluate.py` does**: the release's own `features.yaml` through the same `collect()`, the
+  same scaling and empty cells, the newest minute's error (addendum 3), `Detector.alarms`. A test compares the two at
+  every step of a day, so the false-alarm numbers of addendum 5 describe serving, not a cousin of it.
+- **15 s back, 20 steps of catch-up:** every quarter minute (+ 2 s) it scores up to the step one scrape interval old,
+  and fetches enough history to look again at the last 5 minutes. Earliest alarm: 47 s after the first faulty point
+  (measured; 62 s when it looked 30 s back). A slow poll or a short Prometheus outage loses nothing.
+- **One `AnomalyDetected` per alarm**, when it switches on, keyed by its `incidentId` in `opspilot.incidents`, in
+  B2.1's envelope, with `modelVersion`. Undelivered events wait (up to 100, then the oldest is dropped and counted);
+  after a restart an alarm that is already on is sent again (triage merges alerts within 5 min).
+- **One replica, `Recreate`:** two pods would send every alarm twice. Prometheus errors fail a poll; any other error
+  stops the poll thread, `/healthz/live` fails and the pod restarts.
+- **Kafka client: confluent-kafka** (librdkafka; Harith's yes, 2026-12-13): `acks=all` + idempotent producer, the
+  client most used from Python. Its C-side log is routed into the JSON log, repeats once a minute with a count.
+  Metrics are Prometheus text written by hand (11 lines of format, no library).
+- **The image** downloads the release by its sha256 pin and has no MLflow (imported only where a run is recorded).
+  `opspilot-agent` is a new namespace (restricted, default-deny); the chart's NetworkPolicy lets it be scraped by
+  Prometheus and reach Prometheus and Kafka; Kafka's own policy now takes a list of client namespaces. The image has
+  no pip (unused, and its own copies of urllib3 / msgpack failed Trivy).
+- **In the chaos lab it runs but can't score yet:** its first CI run polled fine (13 polls, 0 failed) with every score
+  empty. A score needs 10 minutes of complete data; the lab's shoppers start with each scenario and stop after it, so
+  the traffic features are empty most of the time. So the workflow waits for a poll, not a score, and `/status` names
+  the empty columns. Running the scenarios under the traffic the detector was trained on is part of 8.5.
+
+**No clipping** (Harith, 2026-12-13; replaces that part of decision 6). Decision 6 said values outside the training
+range are clipped when serving. 8.3's evaluation never clipped, so its false-alarm rate is for unclipped scores, and
+serving stays that way: what was measured is what runs. Clipping would make a value at 10× its normal maximum look the
+same as one just above it: maybe fewer false alarms from harmless new highs, but a big fault would look small, and
+addendum 5's numbers would have to be measured again.

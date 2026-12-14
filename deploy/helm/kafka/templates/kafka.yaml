@@ -48,14 +48,16 @@ spec:
         # Who may connect (step 4.6b): Strimzi turns this list into the "from" of its NetworkPolicy for this port.
         # Without it, Strimzi opens 9092 to every pod in the cluster.
         networkPolicyPeers:
+          {{- range .Values.networkPolicy.clients }}
           - namespaceSelector:
               matchLabels:
-                kubernetes.io/metadata.name: {{ .Values.networkPolicy.clients.namespace }}
+                kubernetes.io/metadata.name: {{ .namespace }}
             podSelector:
               matchExpressions:
                 - key: app.kubernetes.io/name
                   operator: In
-                  values: {{ toJson .Values.networkPolicy.clients.apps }}
+                  values: {{ toJson .apps }}
+          {{- end }}
           - podSelector:
               matchLabels:
                 app.kubernetes.io/component: helm-test
