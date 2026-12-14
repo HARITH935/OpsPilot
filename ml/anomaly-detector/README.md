@@ -366,6 +366,10 @@ uv run python grade.py --run <C01-C03 folder> --run <C04-C06 folder> ... --out o
 Each `--run` is one cluster's `chaos-results` folder: the runner's `Cxx.json` and `detector/` (the events read back
 from Kafka, the rules' `ALERTS` history), as `detector-report.sh` saves them.
 
+**The first graded run (2026-12-14): the model 11 of 12, median 64.1 s; the SLO rules 2 of 12, median 497.5 s.**
+Table, raw results and what the table doesn't say:
+[results/model-v1-chaos-2026-12-14/](results/model-v1-chaos-2026-12-14/README.md).
+
 ## Develop
 ```bash
 uv run pytest -q && uv run ruff check . && uv run ruff format --check .

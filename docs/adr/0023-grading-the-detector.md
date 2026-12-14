@@ -55,3 +55,19 @@ only needs them to have been shopping long enough.
   before are not part of it.
 - Not decided here: what to do if the model misses the target. As with the false-alarm miss (ADR 0021 addendum 5),
   it is reported, with where it misses, before anything is tuned.
+
+## Addendum 1 (2026-12-14): the first graded run
+[`chaos` 49250332712](https://github.com/HARITH935/OpsPilot/actions/runs/49250332712), graded exactly as decided above;
+the raw results and the table are in
+[`ml/anomaly-detector/results/model-v1-chaos-2026-12-14/`](../../ml/anomaly-detector/results/model-v1-chaos-2026-12-14/README.md)
+(re-graded from the committed files: identical to CI's).
+
+- **Model: 11 of 12 detected, the ≥ 10 target met**, median 64.1 s; first alarm on the root-cause service 7 of 11;
+  3 alarms in the 5 min before a fault. **SLO rules: 2 of 12**, median 497.5 s, 1 of 11 on the root cause, none before.
+- The grades stay as graded. Read afterwards, and reported beside them, not used to change them: the 3 alarms before a
+  fault all came from one cluster (C07–C09), on inventory-service, at the first moment the model could score in each
+  warm-up (cause unknown); C07's first in-window alarm is that pattern, though a later one does follow from the fault;
+  C08's miss can't be explained from this run (only the final alarm state is saved); C11's wrong service is a 4 ms tie
+  within one poll; and the model also reacts to a rollout's fresh pod, so an ordinary deploy would probably alarm.
+- Not changed now (no tuning after seeing the answer, as with addendum 5 of ADR 0021). Saving each service's alarm
+  state over time would answer C08's question on a next run.
