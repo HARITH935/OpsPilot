@@ -1,0 +1,81 @@
+# ADR 0024 — Phase 9 foundations: evidence by code, the LLM to reason, tools over MCP, a free LLM budget
+
+- **Status:** Accepted (Harith, 2026-12-14: "LLM-light", "Langfuse Cloud, free plan", "Direct SDKs", "Inside the
+  agent's pod")
+- **Date:** 2026-12-14
+- **Changes:** Part B §B5.2 (the specialists' ReAct loops), §B5.3 (where the MCP servers run); the tech stack's
+  "Langfuse" is Langfuse Cloud, not self-hosted
+
+## Context
+Phase 9 builds the agent of Part B §B5: an `AnomalyDetected` comes in on `opspilot.incidents`, the agent investigates
+(metrics, logs, traces, Kubernetes state, recent changes), builds the service dependency graph, forms and checks
+root-cause hypotheses, and ends with a root cause backed by cited evidence. Acceptance: the right root cause with
+cited evidence on ≥ 8 of the 12 chaos scenarios.
+
+What constrains it:
+1. **The LLM budget.** No card, no money (ADR 0016), so Gemini's free tier. Its limits are per Google project and per
+   model, and they are small: published figures range from ~20 requests a day for the strongest Flash model to ~500
+   for Flash-Lite (Google's own page only points to AI Studio's view of each project). B5.2 lets each of the five
+   specialists run a ReAct loop of up to 5 tool calls: ~30+ LLM calls per incident, ~400 for one run of the 12
+   scenarios: more than a free day.
+2. **Where it runs.** Like the detector (ADR 0021 decision 9): on the three-node kind cluster in CI, next to the chaos
+   scenarios. The laptop can't hold the cluster. The CI cluster is near its memory limit with the shop, the
+   observability stack (Prometheus, Loki, Jaeger, Grafana), Chaos Mesh and the detector.
+3. **Langfuse** (the tech stack's LLM tracing) self-hosted is six parts, ClickHouse alone ~8 GB: not on that cluster.
+4. **LangChain's MCP support** was just rewritten and is in beta; its Gemini integration is another package on top.
+
+## Decision
+1. **LLM-light: code gathers the evidence, the LLM reasons over it.** Each specialist (metrics, logs, traces, k8s,
+   changes) runs a **fixed set of queries** chosen by code for the alerting service and its neighbours (the model's
+   top signals, error logs, error traces, pod restarts and events, the Deployments' recent revisions) and turns each
+   answer into an `Evidence` item that records the exact query. The dependency graph and blast radius are plain code
+   (NetworkX over Jaeger's dependencies, BFS + walking upstream to the deepest failing service, B5.2). The LLM is
+   called only to **form hypotheses** from the evidence, to **verify** them (each claim must cite an evidence item,
+   B5.2's reflection), and, when confidence stays below 0.7, to **pick one targeted probe** from the same tools
+   (function calling, at most 3 rounds). ~3–6 LLM calls per incident, ~60 per 12-scenario run.
+2. **Gemini through Google's own SDK (`google-genai`), the graph in LangGraph, tools through the official `mcp` SDK.
+   No LangChain.** Fewer packages, nothing in beta, every model call and tool call visible in our own code.
+   `GEMINI_MODEL` from the environment (the free model with the most requests a day on Harith's project, read in AI
+   Studio), `GEMINI_API_KEY` as a GitHub secret (CI) / Kubernetes Secret (cluster), never in Git.
+3. **The five MCP servers run inside the agent's pod**, started by the agent as child processes and spoken to over
+   real MCP (stdio): prometheus, loki, jaeger, kubernetes, github, all **read-only** (B5.3). One pod, one read-only
+   ServiceAccount; Phase 10's executor, the only thing allowed to write, gets its own pod and ServiceAccount.
+4. **Langfuse Cloud, free plan.** Harith creates the account; `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` /
+   `LANGFUSE_HOST` as secrets. Each incident = one Langfuse trace (every node, every LLM call with its prompt, tokens
+   and answer). Only lab data goes there (synthetic shop traffic), never a secret. Without the keys the agent runs and
+   simply doesn't trace.
+5. **Guardrails** (B5.2, §9): at most 25 graph steps per incident, a token budget per incident and a daily one,
+   `LLM_KILL_SWITCH=true` stops every model call, tools time out after 10 s and their answers are cut to 4 KB, an
+   identical prompt is answered from a cache instead of the model.
+6. **Recorded incidents for tests.** In CI the agent can record every tool answer and every model answer of an
+   investigation (a "cassette"). Replayed, the same investigation runs on the laptop and in unit tests without a
+   cluster and without spending the LLM budget; a prompt change that asks something new fails loudly ("not
+   recorded") instead of calling the model.
+7. **State and its home:** LangGraph's Postgres checkpointer in a new database `agent` of the existing CloudNativePG
+   cluster (its own user, as the services have); B5.1's Pydantic state. Steps go out as `AgentStepCompleted` on
+   `opspilot.timeline` (B2.2) — the dashboard reads them in Phase 12, and the graded run reads them back now.
+8. **How it is graded** is fixed in its own step before the first graded run, as ADR 0023 did for the detector: at
+   least the root service and category against the scenario's `ground_truth`, and every claim of the root cause
+   citing an evidence item.
+
+**The steps:**
+- 9.1 The agent service: FastAPI, the Kafka consumer (confluent-kafka, as the detector), B5.1's state, triage
+  (severity, de-duplication within 5 min), the Postgres checkpointer, a Helm chart in `opspilot-agent`; no LLM yet.
+- 9.2 The five MCP servers (read-only; timeouts, 4 KB answers), each tested against recorded answers.
+- 9.3 Dependency analysis (Jaeger → NetworkX, BFS, upstream walk) and the five specialists' fixed queries → `Evidence`.
+- 9.4 The LLM part: `google-genai`, hypothesis generation, the verifier, the targeted probe; guardrails and cache.
+- 9.5 Langfuse Cloud tracing; cassettes (record in CI, replay in tests).
+- 9.6 In the graded chaos run: the agent investigates every scenario; grading rules first; ≥ 8/12; Phase 9 wrap-up.
+
+## What Harith does
+- A Gemini API key from Google AI Studio (free, no card) → GitHub secret `GEMINI_API_KEY`; note which free model has
+  the most requests a day for the project (AI Studio's rate-limit view) → `GEMINI_MODEL`. Needed from 9.4.
+- A Langfuse Cloud account (free Hobby plan) → its keys as GitHub secrets. Needed from 9.5.
+
+## Consequences
+- The agent stays inside the free tier: one graded run ≈ 60 model calls instead of ≈ 400, and tests cost none.
+- Less "agentic" than B5.2's five ReAct loops: the LLM doesn't choose the first queries, code does. What it gains:
+  every investigation asks the same first questions, so a wrong root cause is traceable to evidence or reasoning,
+  and the evidence-grounding rate (B7) is high by construction. The targeted probe keeps a bounded agentic step.
+- Prompts and evidence leave CI for Langfuse Cloud (lab data only).
+- Not learned here: self-hosting Langfuse (ClickHouse, S3). Say so if asked.
