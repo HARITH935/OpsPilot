@@ -12,26 +12,13 @@ from test_consumer import FakePublisher, graded_lines, in_time_order, message
 
 from app.consumer import Handler
 from app.graph import build_graph, current, serializer
+from app.pool import open_pool
 from app.store import PostgresStore
 
 pytestmark = [
     pytest.mark.postgres,
     pytest.mark.skipif(os.environ.get("AGENT_TEST_POSTGRES") != "1", reason="no test database"),
 ]
-
-
-def open_pool() -> Any:
-    import psycopg_pool
-    from psycopg.rows import dict_row
-
-    # the same settings as app.main.build_parts
-    return psycopg_pool.ConnectionPool(
-        "",
-        min_size=1,
-        max_size=4,
-        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
-        open=True,
-    )
 
 
 def start(pool: Any) -> Handler:

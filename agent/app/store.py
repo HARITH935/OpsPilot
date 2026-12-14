@@ -17,19 +17,21 @@ from typing import Protocol
 from app.state import Alert
 from app.triage import DEDUP_WINDOW, joins
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS agent_incidents (
-    incident_id    text PRIMARY KEY,
-    first_alert_at timestamptz NOT NULL,
-    last_alert_at  timestamptz NOT NULL
-);
-CREATE INDEX IF NOT EXISTS agent_incidents_last_alert_at ON agent_incidents (last_alert_at);
-CREATE TABLE IF NOT EXISTS agent_alerts (
-    event_id    text PRIMARY KEY,
-    incident_id text NOT NULL REFERENCES agent_incidents,
-    received_at timestamptz NOT NULL DEFAULT now()
-);
-"""
+# One statement per string: the pool prepares every query (prepare_threshold=0, app/pool.py), and Postgres can't
+# prepare a string that holds several statements ("cannot insert multiple commands into a prepared statement")
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS agent_incidents (
+        incident_id    text PRIMARY KEY,
+        first_alert_at timestamptz NOT NULL,
+        last_alert_at  timestamptz NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS agent_incidents_last_alert_at ON agent_incidents (last_alert_at)",
+    """CREATE TABLE IF NOT EXISTS agent_alerts (
+        event_id    text PRIMARY KEY,
+        incident_id text NOT NULL REFERENCES agent_incidents,
+        received_at timestamptz NOT NULL DEFAULT now()
+    )""",
+)
 
 ASSIGN_LOCK = 9_100_001  # any fixed number: one assignment at a time, even with two agent pods
 
@@ -52,7 +54,8 @@ class PostgresStore:
 
     def setup(self) -> None:
         with self._pool.connection() as conn:  # type: ignore[attr-defined]
-            conn.execute(SCHEMA)
+            for statement in SCHEMA:
+                conn.execute(statement)
 
     def ping(self) -> None:
         with self._pool.connection() as conn:  # type: ignore[attr-defined]

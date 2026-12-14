@@ -64,19 +64,11 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     import psycopg
     import psycopg_pool
     from langgraph.checkpoint.postgres import PostgresSaver
-    from psycopg.rows import dict_row
 
+    from app.pool import open_pool
     from app.timeline import KafkaPublisher
 
-    # conninfo "" = everything from the PG* variables. The checkpointer needs autocommit + dict rows (its docs);
-    # prepare_threshold=0: no server-side prepared statements, which a pooled connection can't rely on
-    pool = psycopg_pool.ConnectionPool(
-        "",
-        min_size=1,
-        max_size=4,
-        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
-        open=True,
-    )
+    pool = open_pool()
     checkpointer = PostgresSaver(pool, serde=serializer())  # type: ignore[arg-type]
     checkpointer.setup()  # its own tables, created or migrated: idempotent
     store = PostgresStore(pool)

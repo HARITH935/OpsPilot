@@ -16,12 +16,9 @@ POSTGRES = os.environ.get("AGENT_TEST_POSTGRES") == "1"
 
 
 def postgres_pool() -> object:
-    import psycopg_pool
-    from psycopg.rows import dict_row
+    from app.pool import open_pool
 
-    return psycopg_pool.ConnectionPool(
-        "", min_size=1, max_size=2, kwargs={"autocommit": True, "row_factory": dict_row}, open=True
-    )
+    return open_pool(max_size=2)  # the app's own settings (app/pool.py)
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.postgres)])
