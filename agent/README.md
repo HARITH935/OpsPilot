@@ -4,7 +4,8 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Step 9.1 (this far):** the service and its first node, triage. No LLM yet, no tools yet.
+**Steps 9.1–9.2 (this far):** the service and its first node, triage (9.1); the five read-only tool servers it will
+investigate with (9.2, [mcp_servers/](mcp_servers/README.md)), not yet called by the graph (9.3). No LLM yet.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph: triage ──► checkpoint (Postgres)
@@ -23,6 +24,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`; settings from the environment; JSON log lines |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
+| [`mcp_servers/`](mcp_servers/README.md) | the five MCP tool servers (prometheus, loki, jaeger, kubernetes, github), read-only, each answer ≤ 4 KB; started by the agent as child processes (9.2) |
 
 ## Choices worth knowing
 - **One incident per fault, not per alarm.** An alert joins the incident whose alerts span a time within 5 minutes of
@@ -52,9 +54,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 68 tests; the 8 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 111 tests; the 8 on Postgres skip here
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
+deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
 ```
 CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Postgres 16 in a service container;
-`images` builds and scans the image; `k8s` installs it on the three-node cluster and runs `agent-check.sh`.
+`images` builds and scans the image (and imports every tool server in it); `k8s` installs it on the three-node
+cluster and runs `agent-check.sh` and `mcp-check.sh`.

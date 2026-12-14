@@ -1,4 +1,5 @@
-# What `docker build` in agent/ never sends to the builder: the image takes only pyproject.toml, uv.lock and app/.
+# What `docker build` in agent/ never sends to the builder: the image takes only pyproject.toml, uv.lock, app/ and
+# mcp_servers/.
 .venv/
 tests/
 **/__pycache__/

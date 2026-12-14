@@ -1,0 +1,43 @@
+{{- /* The agent's own identity in the cluster, and what it may read (step 9.2, CLAUDE.md §9: agents are read-only).
+       In each namespace of tools.kubernetes.namespaces a Role allows get and list on what an investigation looks at:
+       pods and their logs, events, Deployments and their ReplicaSets (the revisions). Nothing else: no Secrets, no
+       ConfigMaps, no exec into a pod, no write of any kind. Phase 10's executor gets its own ServiceAccount. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+{{- range .Values.tools.kubernetes.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Chart.Name }}-read
+  namespace: {{ . }}
+  labels:
+    {{- include "agent.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]          # the core API: pods, pods/log (a pod's log is a subresource), events
+    resources: [pods, pods/log, events]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Chart.Name }}-read
+  namespace: {{ . }}
+  labels:
+    {{- include "agent.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Chart.Name }}-read
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Chart.Name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
