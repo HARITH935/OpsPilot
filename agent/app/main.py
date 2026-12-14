@@ -1,0 +1,203 @@
+"""The agent as a service (step 9.1, ADR 0024).
+
+    uv run uvicorn app.main:app --port 9000      # or: uv run python -m app.main (the image's command)
+
+Settings from the environment:
+KAFKA_BOOTSTRAP_SERVERS  default kafka-kafka-bootstrap.opspilot-data.svc:9092
+INCIDENTS_TOPIC          default opspilot.incidents (AnomalyDetected in)
+TIMELINE_TOPIC           default opspilot.timeline (AgentStepCompleted out)
+CONSUMER_GROUP           default opspilot-agent
+PORT                     default 9000
+PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD   the database, read by libpq itself (never by our code)
+
+Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
+GET /api/incidents/{id} (an incident's whole state, read-only).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import BaseModel
+
+from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
+from app.graph import build_graph, config, serializer
+from app.store import PostgresStore, Store
+
+log = logging.getLogger("agent")
+
+
+class Settings(BaseModel):
+    kafka_bootstrap_servers: str = "kafka-kafka-bootstrap.opspilot-data.svc:9092"
+    incidents_topic: str = "opspilot.incidents"
+    timeline_topic: str = "opspilot.timeline"
+    consumer_group: str = "opspilot-agent"
+    port: int = 9000
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
+        return cls(**{name: env[name.upper()] for name in cls.model_fields if name.upper() in env})
+
+
+@dataclass
+class Parts:
+    store: Store
+    graph: Any
+    handler: Handler
+    loop: ConsumerLoop
+
+
+def build_parts(settings: Settings) -> tuple[Parts, Any]:
+    """The real parts: one connection pool shared by the store and LangGraph's checkpointer, Kafka in and out.
+    Returns the pool too, to close it at shutdown."""
+    import psycopg
+    import psycopg_pool
+    from langgraph.checkpoint.postgres import PostgresSaver
+
+    from app.pool import open_pool
+    from app.timeline import KafkaPublisher
+
+    pool = open_pool()
+    checkpointer = PostgresSaver(pool, serde=serializer())  # type: ignore[arg-type]
+    checkpointer.setup()  # its own tables, created or migrated: idempotent
+    store = PostgresStore(pool)
+    store.setup()
+    graph = build_graph(checkpointer)
+    handler = Handler(
+        store=store,
+        graph=graph,
+        publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
+        transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
+    )
+    consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
+    return Parts(store, graph, handler, ConsumerLoop(consumer, handler)), pool
+
+
+def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
+    """The app. Tests hand in the parts (in-memory store and checkpointer, fake Kafka)."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        s = settings or Settings.from_env()
+        pool = None
+        p = parts
+        if p is None:
+            p, pool = build_parts(s)
+        app.state.parts = p
+        log.info("reading %s as group %s; steps to %s", s.incidents_topic, s.consumer_group, s.timeline_topic)
+        p.loop.start()
+        yield
+        p.loop.stop()
+        if pool is not None:
+            pool.close()
+
+    app = FastAPI(title="OpsPilot agent", lifespan=lifespan)
+
+    @app.get("/healthz/live")
+    def live() -> Response:
+        if app.state.parts.loop.alive:
+            return JSONResponse({"status": "alive"})
+        return JSONResponse({"status": "consumer stopped"}, status_code=503)
+
+    @app.get("/healthz/ready")
+    def ready() -> Response:
+        try:
+            app.state.parts.store.ping()
+        except Exception as e:  # any reason the database can't answer: not ready, say why
+            return JSONResponse({"status": "database unreachable", "error": str(e)[:200]}, status_code=503)
+        return JSONResponse({"status": "ready"})
+
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return PlainTextResponse(metrics_text(app.state.parts.handler.counters), media_type="text/plain; version=0.0.4")
+
+    @app.get("/status")
+    def status() -> dict[str, object]:
+        c: Counters = app.state.parts.handler.counters
+        return {
+            "alerts": c.alerts,
+            "stepsPublished": c.steps_published,
+            "publishFailures": c.publish_failures,
+            "retries": c.retries,
+        }
+
+    @app.get("/api/incidents/{incident_id}")
+    def incident(incident_id: str) -> dict[str, object]:
+        values = app.state.parts.graph.get_state(config(incident_id)).values
+        if not values:
+            raise HTTPException(status_code=404, detail=f"no incident {incident_id}")
+        from app.state import IncidentState
+
+        return IncidentState.model_validate(values).model_dump(mode="json")
+
+    return app
+
+
+def metrics_text(c: Counters) -> str:
+    lines = [
+        "# HELP agent_alerts_total AnomalyDetected messages read, by what became of them",
+        "# TYPE agent_alerts_total counter",
+        *(f'agent_alerts_total{{result="{k}"}} {v}' for k, v in c.alerts.items()),
+        "# HELP agent_steps_published_total AgentStepCompleted events delivered to the timeline topic",
+        "# TYPE agent_steps_published_total counter",
+        f"agent_steps_published_total {c.steps_published}",
+        "# HELP agent_step_publish_failures_total steps that didn't reach the timeline topic (kept in the checkpoint)",
+        "# TYPE agent_step_publish_failures_total counter",
+        f"agent_step_publish_failures_total {c.publish_failures}",
+        "# HELP agent_retries_total alerts read again because the database couldn't be reached",
+        "# TYPE agent_retries_total counter",
+        f"agent_retries_total {c.retries}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class JsonLines(logging.Formatter):
+    """One JSON object per line (CLAUDE.md §7), with incident_id when a line is about one."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line: dict[str, object] = {
+            "timestamp": datetime.fromtimestamp(record.created, UTC)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
+            "level": record.levelname,
+            "service": "agent",
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        incident_id = getattr(record, "incident_id", None)
+        if incident_id:
+            line["incident_id"] = incident_id
+        if record.exc_info:
+            line["error"] = self.formatException(record.exc_info)
+        return json.dumps(line)
+
+
+def setup_logging() -> None:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonLines())
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+
+
+app = create_app()  # for `uvicorn app.main:app`; nothing connects until the app starts
+
+
+def main() -> None:
+    setup_logging()
+    settings = Settings.from_env()
+    # log_config=None: uvicorn's own lines go through the JSON handler too; no access log (a probe every 10 s)
+    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port, log_config=None, access_log=False)  # noqa: S104
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,52 @@
+# The agent (step 9.1, ADR 0024): one pod in opspilot-agent that reads AnomalyDetected from Kafka, keeps each incident
+# in Postgres (LangGraph's checkpoints) and publishes its steps to opspilot.timeline. Install:
+#   helm upgrade --install agent deploy/helm/agent -n opspilot-agent --set image.tag=...   (deploy/k3s/agent-up.sh)
+
+image:
+  registry: ghcr.io/harith935
+  name: opspilot-agent
+  tag: ""               # required; on main CI publishes sha-<commit>, the chaos workflow builds and loads its own
+  pullPolicy: IfNotPresent
+
+port: 9000              # /healthz/live, /healthz/ready, /metrics, /status, /api/incidents/{id}
+
+kafka:
+  bootstrap: kafka-kafka-bootstrap.opspilot-data.svc:9092
+  incidentsTopic: opspilot.incidents   # AnomalyDetected in
+  timelineTopic: opspilot.timeline     # AgentStepCompleted out
+  consumerGroup: opspilot-agent
+
+# Its own database in the shop's CloudNativePG cluster (deploy/helm/postgres values: databases). The login comes from
+# the basic-auth Secret "agent-db" in this namespace (deploy/k3s/secrets-from-env.sh); the agent never sees it as
+# a setting, libpq reads PGUSER / PGPASSWORD itself.
+database:
+  host: postgres-rw.opspilot-data.svc   # the primary's Service
+  port: 5432
+  name: agent
+  secret: agent-db
+
+serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
+
+resources:
+  requests:
+    cpu: 50m            # waits on Kafka almost all the time; an alert is a few milliseconds of work in 9.1
+    memory: 192Mi       # Python + LangGraph + the Kafka and Postgres clients
+  limits:
+    memory: 512Mi
+
+# Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml); this pod may only be scraped
+# by Prometheus and reach Kafka and Postgres. Their own rules must also let it in (deploy/helm/kafka and
+# deploy/helm/postgres values, networkPolicy.clients).
+networkPolicy:
+  enabled: true
+  prometheus:
+    namespace: opspilot-obs
+    podLabels: {app.kubernetes.io/name: prometheus}
+  kafka:
+    namespace: opspilot-data
+    podLabels: {strimzi.io/cluster: kafka, strimzi.io/name: kafka-kafka}
+    port: 9092
+  postgres:
+    namespace: opspilot-data
+    podLabels: {cnpg.io/cluster: postgres}
+    port: 5432

@@ -1,0 +1,17 @@
+{{- /* Prometheus scrapes /metrics every 15 s: alerts read and what became of them, steps published (app/main.py).
+       Only when the cluster knows the ServiceMonitor type (the monitoring stack is installed). */}}
+{{- if and .Values.serviceMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "agent.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+{{- end }}

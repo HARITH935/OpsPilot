@@ -15,16 +15,19 @@ spec:
       cnpg.io/cluster: {{ .Release.Name }}   # the label CloudNativePG puts on this Cluster's pods
   policyTypes: [Ingress]
   ingress:
-    # The services, and this chart's helm test: PostgreSQL's port
+    # The clients, and this chart's helm test: PostgreSQL's port. Each client entry is one "from" item: that namespace
+    # AND those pods; the items between them mean OR.
     - from:
+        {{- range $np.clients }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.clients.namespace }}
+              kubernetes.io/metadata.name: {{ .namespace }}
           podSelector:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: {{ toJson $np.clients.apps }}
+                values: {{ toJson .apps }}
+        {{- end }}
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: helm-test

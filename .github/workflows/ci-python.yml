@@ -1,5 +1,5 @@
-# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/ and ml/anomaly-detector/, lint and
-# format check for e2e/.
+# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/, ml/anomaly-detector/ and agent/,
+# lint and format check for e2e/.
 # Runs on every pull request to main and every push to main. A PR can only be merged when this passes
 # (branch protection, required checks "python-loadgen", "python-e2e" and "python-chaos").
 name: ci-python
@@ -29,6 +29,7 @@ jobs:
       e2e: ${{ steps.diff.outputs.e2e }}
       chaos: ${{ steps.diff.outputs.chaos }}
       ml: ${{ steps.diff.outputs.ml }}
+      agent: ${{ steps.diff.outputs.agent }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,11 +43,12 @@ jobs:
             echo "e2e=true" >> "$GITHUB_OUTPUT"
             echo "chaos=true" >> "$GITHUB_OUTPUT"
             echo "ml=true" >> "$GITHUB_OUTPUT"
+            echo "agent=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          for project in loadgen e2e chaos ml; do
+          for project in loadgen e2e chaos ml agent; do
             if echo "$changed" | grep -qE "^($project/|\.github/workflows/ci-python\.yml$)"; then
               echo "$project=true" >> "$GITHUB_OUTPUT"
             else
@@ -140,3 +142,49 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python export.py --list > /dev/null   # the real features.yaml loads (60 features)
+
+  # The agent (Phase 9, ADR 0024): triage, the graph, the consumer, the app; and the database path for real: the
+  # Postgres store and LangGraph's Postgres checkpointer against Postgres 16 (the shop's version), incl. a "restart".
+  python-agent:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.agent != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16.15-alpine   # as in deploy/docker/docker-compose.yml
+        env:
+          POSTGRES_USER: agent_user
+          POSTGRES_PASSWORD: test-only   # a throwaway database that lives as long as this job
+          POSTGRES_DB: agent
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agent_user -d agent"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      AGENT_TEST_POSTGRES: "1"   # the tests marked "postgres" run instead of being skipped
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: agent
+      PGUSER: agent_user
+      PGPASSWORD: test-only
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: agent/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q -rs   # -rs: a skipped test says why, so a Postgres test skipped here would show
+      - name: No Postgres test was skipped
+        run: |
+          if uv run pytest -q -m postgres -rs 2>&1 | tee /tmp/pg.txt | grep -q "skipped"; then
+            cat /tmp/pg.txt; echo "::error::a Postgres test was skipped"; exit 1
+          fi
+          tail -1 /tmp/pg.txt

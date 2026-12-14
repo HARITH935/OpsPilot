@@ -1,9 +1,10 @@
-# Container images of the four services and the anomaly detector (step 8.4) (amd64 + arm64), scanned with Trivy.
+# Container images of the four services, the anomaly detector (step 8.4) and the agent (step 9.1) (amd64 + arm64),
+# scanned with Trivy.
 # - Pull request to main: build + scan, nothing published. A PR can only be merged when this passes (required check
 #   "images").
 # - Push to main: build + scan, then publish to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<short commit>.
-# Both run only when the images can have changed (services/; the detector's code, Dockerfile or packages; this file,
-# the script), and build only the ones that can have.
+# Both run only when the images can have changed (services/; the detector's or the agent's code, Dockerfile or
+# packages; this file, the script), and build only the ones that can have.
 name: images
 
 on:
@@ -42,6 +43,9 @@ jobs:
           if echo "$changed" | grep -qE "^ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then
             targets="$targets --detector"
           fi
+          if echo "$changed" | grep -qE "^agent/(app/|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then
+            targets="$targets --agent"
+          fi
           echo "Images to build: ${targets:-none}"
           if [ -n "$targets" ]; then echo "images=true" >> "$GITHUB_OUTPUT"; else echo "images=false" >> "$GITHUB_OUTPUT"; fi
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
@@ -52,12 +56,12 @@ jobs:
     # Skipped (= passed) when nothing image-related changed; if the check broke, it runs anyway
     if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.changes.outputs.images != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45   # the services and the detector (PyTorch unpacked for arm64 under emulation)
+    timeout-minutes: 45   # the services, the detector (PyTorch unpacked for arm64 under emulation) and the agent
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env:
           TARGETS: ${{ needs.changes.outputs.targets }}   # empty only if the check broke: then both
-        run: .github/scripts/build-images.sh $TARGETS   # unquoted on purpose: "--services --detector" = two options
+        run: .github/scripts/build-images.sh $TARGETS   # unquoted on purpose: "--services --agent" = two options
 
   # Push to main: the same, then publish. Only this job may write packages.
   publish:

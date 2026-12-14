@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates the Kubernetes Secrets of the local kind cluster from deploy/docker/.env: the same passwords as the Compose
-# stack (the three database logins, Redis, the demo users), Grafana's admin login, plus the gateway's JWT key pair.
+# stack (the three database logins, Redis, the demo users), plus the agent's database login, Grafana's admin login and
+# the gateway's JWT key pair.
 # Nothing secret goes into Git, onto a command line or onto the screen. The cloud cluster gets Sealed Secrets
 # instead (Phase 5, ADR 0010).
 # Run after kind-up.sh (deploy/k3s/shop-up.sh does); running it again updates the Secrets and keeps the key pair.
@@ -28,6 +29,7 @@ env_value() {
 orders_password=$(env_value ORDERS_DB_PASSWORD)
 inventory_password=$(env_value INVENTORY_DB_PASSWORD)
 payments_password=$(env_value PAYMENTS_DB_PASSWORD)
+agent_password=$(env_value AGENT_DB_PASSWORD)
 redis_password=$(env_value REDIS_PASSWORD)
 demo_users_password=$(env_value DEMO_USERS_PASSWORD)
 grafana_password=$(env_value GRAFANA_ADMIN_PASSWORD)
@@ -65,6 +67,9 @@ for namespace in opspilot-data opspilot-apps; do
   db_secret "$namespace" inventory "$inventory_password"
   db_secret "$namespace" payments "$payments_password"
 done
+# The agent's database login (step 9.1): for CloudNativePG, and in opspilot-agent for the agent itself
+db_secret opspilot-data agent "$agent_password"
+db_secret opspilot-agent agent "$agent_password"
 
 password_secret redis "$redis_password"                    # Redis; the gateway and inventory-service log in with it
 password_secret gateway-demo-users "$demo_users_password"  # the demo users viewer / engineer / admin (local only)

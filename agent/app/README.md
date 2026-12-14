@@ -1,5 +1,4 @@
 # agent/app
 
-FastAPI app, LangGraph graph, nodes and `IncidentState`. Built in Phase 9.
-
-> Placeholder — created in Phase 0.
+The agent's code: FastAPI app, LangGraph graph and nodes, `IncidentState`, the Kafka consumer. What each file does:
+[../README.md](../README.md).

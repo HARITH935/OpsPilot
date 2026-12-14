@@ -57,10 +57,11 @@ kafkaExporter:
   podMonitor: true     # Prometheus scrapes it (only where the Prometheus Operator is installed)
 
 # Network rules (step 4.6b): who may connect to port 9092. Strimzi writes its own NetworkPolicy for the broker; these
-# peers narrow it from "every pod" to the three services, the anomaly detector (8.4) and this chart's helm test.
+# peers narrow it from "every pod" to the three services, the anomaly detector (8.4), the agent (9.1) and this
+# chart's helm test.
 networkPolicy:
   clients:
     - namespace: opspilot-apps
       apps: [order-service, inventory-service, payment-service]
     - namespace: opspilot-agent
-      apps: [anomaly-detector]   # publishes AnomalyDetected to opspilot.incidents
+      apps: [anomaly-detector, agent]   # the detector publishes AnomalyDetected; the agent reads it (9.1)

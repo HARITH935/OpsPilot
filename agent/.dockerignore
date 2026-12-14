@@ -1,0 +1,8 @@
+# What `docker build` in agent/ never sends to the builder: the image takes only pyproject.toml, uv.lock and app/.
+.venv/
+tests/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+**/.env
+**/.env.*

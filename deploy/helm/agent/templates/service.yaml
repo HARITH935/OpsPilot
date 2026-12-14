@@ -1,0 +1,15 @@
+{{- /* The agent's address in the cluster: for Prometheus (through the ServiceMonitor), a person (/status), and from
+       Phase 12 the gateway (/api/incidents). It takes its work from Kafka, not from calls. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "agent.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.port }}
+      targetPort: http
