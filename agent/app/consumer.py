@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -19,6 +21,7 @@ from app.graph import current, has_alert, run_alert
 from app.state import Alert
 from app.store import Store
 from app.timeline import Publisher, PublishError, step_event
+from app.tools import Tools
 
 log = logging.getLogger("agent")
 
@@ -37,6 +40,7 @@ class Counters:
     steps_published: int = 0
     publish_failures: int = 0
     retries: int = 0
+    investigations: int = 0  # rounds of evidence gathering (9.3)
 
 
 @dataclass
@@ -46,6 +50,7 @@ class Handler:
     publisher: Publisher
     counters: Counters = field(default_factory=Counters)
     transient: tuple[type[BaseException], ...] = ()  # errors that mean "try again" (psycopg.OperationalError)
+    tools: Callable[[], AbstractContextManager[Tools]] | None = None  # a tool session per alert; None: no investigation
 
     def handle(self, value: bytes | None) -> Outcome:
         try:
@@ -67,7 +72,12 @@ class Handler:
             log.info("alert %s already in incident %s", alert.event_id, incident_id, extra={"incident_id": incident_id})
             return "duplicate"
         before = 0 if created else len(current(self.graph, incident_id).timeline)
-        state = run_alert(self.graph, incident_id, alert)
+        if self.tools is None:
+            state = run_alert(self.graph, incident_id, alert)
+        else:
+            with self.tools() as tools:  # servers start only if the graph investigates; all stop here
+                state = run_alert(self.graph, incident_id, alert, tools)
+        self.counters.investigations += sum(1 for e in state.timeline[before:] if e.step == "gather")
         for entry in state.timeline[before:]:
             log.info("%s: %s", entry.step, entry.summary, extra={"incident_id": incident_id})
             event = step_event(state, entry)

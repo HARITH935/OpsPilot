@@ -20,10 +20,11 @@ import json
 import logging
 import os
 import sys
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -34,6 +35,7 @@ from pydantic import BaseModel
 from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
 from app.store import PostgresStore, Store
+from app.tools import Tools, stdio_tools
 
 log = logging.getLogger("agent")
 
@@ -58,6 +60,22 @@ class Parts:
     loop: ConsumerLoop
 
 
+def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
+    """A fresh session with the five tool servers for each alert (they start on first use), if the pod has their
+    settings (PROMETHEUS_URL as the sign; the chart sets all five). MCP_RECORD_DIR: their HTTP answers are saved there,
+    for the replay tests (CI only)."""
+    if not env.get("PROMETHEUS_URL"):
+        return None
+    record = Path(env["MCP_RECORD_DIR"]) if env.get("MCP_RECORD_DIR") else None
+
+    def session() -> AbstractContextManager[Tools]:
+        if record is not None:
+            record.mkdir(parents=True, exist_ok=True)  # the servers append to <record>/<server>.jsonl
+        return stdio_tools(env, record)
+
+    return session
+
+
 def build_parts(settings: Settings) -> tuple[Parts, Any]:
     """The real parts: one connection pool shared by the store and LangGraph's checkpointer, Kafka in and out.
     Returns the pool too, to close it at shutdown."""
@@ -79,6 +97,7 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         graph=graph,
         publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
         transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
+        tools=tools_factory(os.environ),
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     return Parts(store, graph, handler, ConsumerLoop(consumer, handler)), pool
@@ -130,6 +149,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             "stepsPublished": c.steps_published,
             "publishFailures": c.publish_failures,
             "retries": c.retries,
+            "investigations": c.investigations,
         }
 
     @app.get("/api/incidents/{incident_id}")
@@ -158,6 +178,9 @@ def metrics_text(c: Counters) -> str:
         "# HELP agent_retries_total alerts read again because the database couldn't be reached",
         "# TYPE agent_retries_total counter",
         f"agent_retries_total {c.retries}",
+        "# HELP agent_investigations_total rounds of evidence gathering: dependency analysis and the five specialists",
+        "# TYPE agent_investigations_total counter",
+        f"agent_investigations_total {c.investigations}",
     ]
     return "\n".join(lines) + "\n"
 

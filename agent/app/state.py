@@ -60,8 +60,10 @@ class Evidence(BaseModel):
     source: Literal["logs", "metrics", "traces", "changes", "k8s", "memory"]
     summary: str
     query: str  # the exact query that produced it: a claim can only cite what anyone can run again
-    data_ref: str
-    timestamp: datetime
+    data_ref: str  # its id within the incident, e.g. "logs:3f2a91c0": what a hypothesis cites
+    timestamp: datetime  # the moment the data describes (the alert's window for metrics, logs, traces)
+    detail: str = ""  # what the tool answered (compact JSON, at most 4 KB): what the LLM reads and claims are checked
+    #                   against; `summary` is one line for people (added to B5.1 with Harith's yes, 2026-12-15)
 
 
 class Hypothesis(BaseModel):
@@ -102,6 +104,16 @@ def add_entries(have: list[TimelineEntry], new: list[TimelineEntry]) -> list[Tim
     return [*have, *new]
 
 
+def add_evidence(have: list[Evidence], new: list[Evidence]) -> list[Evidence]:
+    """The five specialists write at the same moment (LangGraph runs them in parallel): each adds its items."""
+    return [*have, *new]
+
+
+def add_steps(have: int, new: int) -> int:
+    """Each node counts itself (returns 1), parallel ones included: the guardrail's "at most 25 steps" (9.4)."""
+    return have + new
+
+
 Severity = Literal["SEV1", "SEV2", "SEV3"]
 
 
@@ -116,13 +128,15 @@ class IncidentState(BaseModel):
     status: Literal["open", "investigating", "resolved"] = "open"
     affected_services: list[str] = []
     blast_radius: list[str] = []
-    evidence: list[Evidence] = []
+    root_candidates: list[str] = []  # the dependency analysis' answer (9.3): where the trouble likely starts
+    investigated: list[str] = []  # services already looked at: a later alert from one of them starts no new round
+    evidence: Annotated[list[Evidence], add_evidence] = []
     hypotheses: list[Hypothesis] = []
     root_cause: Hypothesis | None = None
     similar_incidents: list[dict[str, object]] = []
     plan: RemediationPlan | None = None
     approval: Literal["pending", "approved", "rejected"] | None = None
     recovered: bool | None = None
-    step_count: int = 0
+    step_count: Annotated[int, add_steps] = 0
     token_usage: int = 0
     timeline: Annotated[list[TimelineEntry], add_entries] = []
