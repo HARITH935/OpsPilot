@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import re
 import ssl
 import time
 import urllib.error
@@ -227,6 +226,9 @@ def _reason(text: str) -> str:
         for key in ("error", "message", "reason"):
             if isinstance(body.get(key), str):
                 return str(body[key])
+        nested = body.get("error")  # Jaeger's API v3: {"error": {"httpCode": 400, "message": "..."}}
+        if isinstance(nested, dict) and isinstance(nested.get("message"), str):
+            return str(nested["message"])
     return text
 
 
@@ -242,14 +244,40 @@ class Exchange(BaseModel):
     text: str
 
 
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 REDACTED_EMAIL = "someone@example.com"
+
+
+def redacted(text: str) -> str:
+    """A JSON answer with the value of every field named "email" replaced (GitHub's commits carry their authors'),
+    anything else unchanged. By field, not by pattern: the first recording replaced "address-like" text and so also
+    hit "n+@pytest.fixture" inside a diff (a "\n" before a decorator), which broke the JSON."""
+    try:
+        body = json.loads(text)
+    except json.JSONDecodeError:
+        return text  # logs and other text: left as they are
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")) if _replace_emails(body) else text
+
+
+def _replace_emails(node: Any) -> bool:
+    changed = False
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "email" and isinstance(value, str) and value != REDACTED_EMAIL:
+                node[key] = REDACTED_EMAIL
+                changed = True
+            else:
+                changed = _replace_emails(value) or changed
+    elif isinstance(node, list):
+        for item in node:
+            changed = _replace_emails(item) or changed
+    return changed
 
 
 class Recorder:
     """Wraps the real Http and appends every exchange to a JSON-lines file (MCP_RECORD_FILE). Used by check.py in the
-    k8s workflow: what the real Prometheus, Loki, ... answered becomes the tests' recorded answers. E-mail addresses
-    (GitHub's commits carry their authors') are replaced before anything is written: recordings end up in Git."""
+    k8s workflow: what the real Prometheus, Loki, ... answered becomes the tests' recorded answers. E-mail fields
+    (GitHub's commits carry their authors') are replaced before anything is written: recordings end up in Git. The
+    tool itself gets the answer untouched."""
 
     def __init__(self, inner: Http, file: Path, server: str) -> None:
         self._inner = inner
@@ -264,7 +292,7 @@ class Recorder:
             path=path,
             params=dict(params or {}),
             status=fetched.status,
-            text=EMAIL.sub(REDACTED_EMAIL, fetched.text),
+            text=redacted(fetched.text),
         )
         with self._file.open("a", encoding="utf-8") as out:
             out.write(exchange.model_dump_json() + "\n")

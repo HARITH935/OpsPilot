@@ -28,7 +28,7 @@ now=$(python3 -c 'import time; print(time.time_ns())')
 resource='{"attributes": [{"key": "service.name", "value": {"stringValue": "mcp-check"}}]}'
 exception='{"key": "exception.type", "value": {"stringValue": "PlantedFailure"}},
            {"key": "exception.message", "value": {"stringValue": "planted by mcp-check.sh"}}'
-# status code 2 = ERROR (OTLP); Jaeger shows it as error=true, which find_error_traces filters on
+# status code 2 = ERROR (OTLP); Jaeger's API v3 matches it with error=true, which find_error_traces asks for
 span='{"traceId": "'$trace_id'", "spanId": "'$span_id'", "name": "planted operation", "kind": 2,
        "startTimeUnixNano": "'$((now - 20000000))'", "endTimeUnixNano": "'$now'",
        "status": {"code": 2, "message": "planted failure"},

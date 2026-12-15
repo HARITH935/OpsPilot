@@ -100,10 +100,17 @@ How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.
   template with the one before, because the chaos faults are exactly such changes (an env var, an image).
 - **Network:** the agent may reach Prometheus, Loki and Jaeger by pod label, and TCP 443/6443 at any address: the
   Kubernetes API and GitHub (Gemini and Langfuse need the same later). opspilot-obs has no rules of its own.
-- **Jaeger through the JSON API its web UI reads** (`/api/traces`, `/api/dependencies`), which can filter traces
-  on `error=true` and knows the dependency links. obs-check.sh keeps using `/api/v3`.
+- **Jaeger: traces through API v3, the dependency links through the web UI's JSON API.** Planned was the web UI's
+  API for all three tools (`/api/traces`, `/api/dependencies`). The first CI run showed Jaeger 2.23 had removed that
+  API's trace search: `/api/traces?service=…` answered "404 page not found", and the tool read a 404 as "no traces"
+  and passed without finding anything. So `find_error_traces` and `get_trace` use `/api/v3/traces` (OTLP JSON, the
+  API obs-check.sh reads; `query.attributes={"error":"true"}` matches a span whose status is ERROR), and only
+  `/api/dependencies`, which v3 lacks, stays on the old API. "No traces" is now only Jaeger's own JSON answer
+  (`{"error": {"httpCode": 404, "message": "No traces found"}}`); any other 404 is an error the agent sees.
 - **`open_pull_request` waits for Phase 10:** it writes. 9.2 is read-only.
 - **The recorded answers come from the CI cluster:** `mcp-check.sh` plants a failing trace and an error log, proves the
   read-only rights with `kubectl auth can-i`, runs every tool over MCP in the agent's pod, and uploads what the
-  real systems answered. E-mail addresses (GitHub's commits carry their authors') are replaced as they are recorded:
-  recordings end up in Git.
+  real systems answered. E-mail fields (GitHub's commits carry their authors') are replaced as they are recorded:
+  recordings end up in Git. By field name in the JSON, not by an address-shaped pattern: the pattern of the first CI
+  run also matched `n+@pytest.fixture` inside a diff (the `n` of a `\n`), cut the escape in half and left a broken
+  recording.

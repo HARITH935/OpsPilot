@@ -213,10 +213,28 @@ def test_recorded_answers_replay_without_their_headers(local: str, tmp_path: Pat
 
 
 def test_recordings_never_keep_an_email_address(tmp_path: Path) -> None:
-    commits = '[{"commit": {"author": {"name": "A", "email": "first.last+tag@mail.example.org"}}, "x": "a@b"}]'
-    replay = Replay([Exchange(server="github", at="", path="/commits", params={}, status=200, text=commits)])
+    # The first CI recording's mistake, kept as a test: a diff's text holds "\n+@pytest.fixture", which an
+    # address-shaped pattern took for an e-mail address. Only fields named "email" may change, and the JSON stays valid.
+    commit = {
+        "commit": {"author": {"name": "A", "email": "first.last+tag@mail.example.org"}},
+        "files": [{"patch": "+\n+@pytest.fixture\n+def running(): ...  # write to dev@team.example.org"}],
+    }
+    texts = [json.dumps(commit), "2026-12-14 INFO mail from ops@shop.example.com\n"]
+    replay = Replay(
+        [Exchange(server="t", at="", path=f"/{i}", params={}, status=200, text=t) for i, t in enumerate(texts)]
+    )
     file = tmp_path / "github.jsonl"
-    Recorder(replay, file, "github").get("/commits")
-    (recorded,) = Replay.from_file(file).exchanges
-    assert "mail.example.org" not in recorded.text and '"email": "someone@example.com"' in recorded.text
-    assert '"x": "a@b"' in recorded.text  # not an address: left alone
+    recorder = Recorder(replay, file, "github")
+    assert recorder.get("/0").text == texts[0]  # the tool itself gets the answer untouched
+    recorder.get("/1")
+    first, second = Replay.from_file(file).exchanges
+    body = json.loads(first.text)
+    assert body["commit"]["author"]["email"] == "someone@example.com"
+    assert body["files"] == commit["files"]  # the decorator, and an address inside code, left alone
+    assert second.text == texts[1]  # not JSON: left alone
+
+
+def test_jaeger_v3_errors_are_read_from_their_nested_message() -> None:
+    v3 = '{"error":{"httpCode":400,"message":"malformed parameter query.startTimeMin"}}'
+    with pytest.raises(ToolError, match="Jaeger answered 400: malformed parameter query.startTimeMin"):
+        json_of(Fetched(400, v3), "Jaeger")

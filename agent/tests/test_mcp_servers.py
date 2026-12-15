@@ -264,80 +264,90 @@ def test_loki_refuses_a_service_name_that_would_change_the_query() -> None:
 
 
 # ── jaeger ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-US = T0 * 1_000_000
+NS = T0 * 1_000_000_000
+TRACE = "f" * 32
 
 
 def span(
     span_id: str,
-    process: str,
     operation: str,
     start_ms: float,
     duration_ms: float,
-    parent: str | None = None,
-    tags: list[dict[str, Any]] | None = None,
-    logs: list[dict[str, Any]] | None = None,
+    parent: str = "",
+    status: dict[str, Any] | None = None,
+    events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """One span as API v3 answers it (OTLP JSON): hex ids, times as nanoseconds in strings."""
+    begin = NS + int(start_ms * 1_000_000)
     return {
-        "traceID": "f" * 32,
-        "spanID": span_id,
-        "operationName": operation,
-        "processID": process,
-        "references": [{"refType": "CHILD_OF", "traceID": "f" * 32, "spanID": parent}] if parent else [],
-        "startTime": US + int(start_ms * 1000),
-        "duration": int(duration_ms * 1000),
-        "tags": tags or [],
-        "logs": logs or [],
+        "traceId": TRACE,
+        "spanId": span_id,
+        "parentSpanId": parent,
+        "name": operation,
+        "startTimeUnixNano": str(begin),
+        "endTimeUnixNano": str(begin + int(duration_ms * 1_000_000)),
+        "status": status or {},
+        "events": events or [],
     }
 
 
-FAILED_TRACE = {
-    "traceID": "f" * 32,
-    "processes": {
-        "p1": {"serviceName": "api-gateway"},
-        "p2": {"serviceName": "order-service"},
-        "p3": {"serviceName": "payment-service"},
-    },
-    "spans": [
-        span("s1", "p1", "POST /api/orders", 0, 120.4),
-        span("s2", "p2", "POST /api/orders", 2, 110, "s1"),
-        span("s3", "p2", "SELECT orders", 5, 3, "s2"),
-        span(
-            "s4",
-            "p3",
-            "orders.events process",
-            40,
-            60,
-            "s2",
-            tags=[{"key": "error", "type": "bool", "value": True}, {"key": "otel.status_code", "value": "ERROR"}],
-            logs=[
-                {
-                    "timestamp": US,
-                    "fields": [
-                        {"key": "event", "value": "exception"},
-                        {"key": "exception.type", "value": "java.lang.IllegalStateException"},
-                        {"key": "exception.message", "value": "provider down"},
-                    ],
-                }
-            ],
-        ),
+def resource(service: str, *spans: dict[str, Any]) -> dict[str, Any]:
+    attributes = [{"key": "service.name", "value": {"stringValue": service}}]
+    return {"resource": {"attributes": attributes}, "scopeSpans": [{"scope": {"name": "otel"}, "spans": list(spans)}]}
+
+
+EXCEPTION = {
+    "name": "exception",
+    "timeUnixNano": str(NS),
+    "attributes": [
+        {"key": "exception.type", "value": {"stringValue": "java.lang.IllegalStateException"}},
+        {"key": "exception.message", "value": {"stringValue": "provider down"}},
     ],
 }
+FAILED_TRACE = {
+    "result": {
+        "resourceSpans": [
+            resource(
+                "order-service", span("s2", "POST /api/orders", 2, 110, "s1"), span("s3", "SELECT orders", 5, 3, "s2")
+            ),
+            resource(
+                "payment-service",
+                span("s4", "orders.events process", 40, 60, "s2", {"code": 2}, [EXCEPTION]),  # 2 = STATUS_CODE_ERROR
+            ),
+            resource("api-gateway", span("s1", "POST /api/orders", 0, 120.4)),
+        ]
+    }
+}
+NO_TRACES = {"error": {"httpCode": 404, "message": "No traces found"}}
 
 
 def test_jaeger_error_traces_summarised_with_their_failures() -> None:
     http = Replay(
         [
             made(
-                "/api/traces",
-                {"data": [FAILED_TRACE], "errors": None},
-                service="payment-service",
-                limit="10",
-                tags='{"error": "true"}',
-            )
+                "/api/v3/traces",
+                FAILED_TRACE,
+                **{
+                    "query.serviceName": "payment-service",
+                    "query.searchDepth": "10",
+                    "query.attributes": '{"error": "true"}',
+                },
+            ),
+            made(
+                "/api/v3/traces",
+                NO_TRACES,
+                404,
+                **{
+                    "query.serviceName": "inventory-service",
+                    "query.searchDepth": "10",
+                    "query.attributes": '{"error": "true"}',
+                },
+            ),
         ],
         jaeger.VOLATILE,
     )
-    got = answer(call(jaeger.build(http, clock=lambda: NOW), "find_error_traces", {"service": "payment-service"}))
+    server = jaeger.build(http, clock=lambda: NOW)
+    got = answer(call(server, "find_error_traces", {"service": "payment-service"}))
     (trace,) = got["traces"]
     assert trace["root"] == "api-gateway: POST /api/orders" and trace["spans"] == 4
     assert trace["services"] == ["api-gateway", "order-service", "payment-service"]
@@ -349,14 +359,37 @@ def test_jaeger_error_traces_summarised_with_their_failures() -> None:
         }
     ]
     assert trace["duration_ms"] == 120.4 and trace["start"] == "2026-12-14T10:00:00Z"
-    assert http.asked[0][1]["start"] == str(US - 15 * 60 * 1_000_000)
+    assert http.asked[0][1]["query.startTimeMin"] == "2026-12-14T09:45:00Z"
+    assert http.asked[0][1]["query.startTimeMax"] == "2026-12-14T10:00:00Z"
+    assert answer(call(server, "find_error_traces", {"service": "inventory-service"}))["traces"] == []  # none: no error
+
+
+def test_jaeger_a_missing_route_is_an_error_not_an_empty_answer() -> None:
+    # The first CI run's lesson: Jaeger 2.x had removed the old search, and "404 page not found" read as "no traces".
+    http = Replay(
+        [
+            made(
+                "/api/v3/traces",
+                "404 page not found\n",
+                404,
+                **{
+                    "query.serviceName": "order-service",
+                    "query.searchDepth": "10",
+                    "query.attributes": '{"error": "true"}',
+                },
+            )
+        ],
+        jaeger.VOLATILE,
+    )
+    message = error(call(jaeger.build(http, clock=lambda: NOW), "find_error_traces", {"service": "order-service"}))
+    assert "Jaeger answered 404: 404 page not found" in message
 
 
 def test_jaeger_trace_lists_failing_spans_first_then_the_longest() -> None:
     http = Replay(
         [
-            made(f"/api/traces/{'f' * 32}", {"data": [FAILED_TRACE]}),
-            made(f"/api/traces/{'0' * 32}", {"data": None, "errors": [{"code": 404, "msg": "trace not found"}]}, 404),
+            made(f"/api/v3/traces/{TRACE}", FAILED_TRACE),
+            made(f"/api/v3/traces/{'0' * 32}", NO_TRACES, 404),
         ]
     )
     server = jaeger.build(http, clock=lambda: NOW)
@@ -367,7 +400,9 @@ def test_jaeger_trace_lists_failing_spans_first_then_the_longest() -> None:
         ("order-service", "POST /api/orders"),
     ]
     assert got["spans"][0]["parent"] == "order-service" and got["spans"][0]["start_ms"] == 40.0
+    assert got["spans"][0]["message"] == "java.lang.IllegalStateException: provider down"
     assert got["spans"][3]["parent"] is None  # SELECT orders: called from inside order-service itself
+    assert got["duration_ms"] == 120.4 and got["services"] == ["api-gateway", "order-service", "payment-service"]
     assert "Jaeger has no trace" in error(call(server, "get_trace", {"trace_id": "0" * 32}))
     assert "validation error" in error(call(server, "get_trace", {"trace_id": "../../api/services"}))
 

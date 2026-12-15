@@ -10,7 +10,7 @@ All five are **read-only**.
 |---|---|---|
 | `prometheus.py` | `query_promql(query, at?)`, `query_range(query, minutes, step_seconds, end?)`, `list_alerts()` | Prometheus' HTTP API |
 | `loki.py` | `query_logql(query, minutes, limit, end?)`, `top_errors(service, minutes, limit, end?)` | Loki's HTTP API |
-| `jaeger.py` | `find_error_traces(service, minutes, limit, end?)`, `get_trace(trace_id)`, `service_dependencies(minutes, end?)` | the JSON API Jaeger's web UI reads |
+| `jaeger.py` | `find_error_traces(service, minutes, limit, end?)`, `get_trace(trace_id)`, `service_dependencies(minutes, end?)` | traces from API v3 (`/api/v3/traces`, OTLP JSON); the links from the web UI's `/api/dependencies` |
 | `kubernetes.py` | `get_pods(namespace, app?)`, `get_events(namespace, minutes, name?)`, `get_logs(pod, namespace, tail, previous, container?)`, `rollout_history(deployment, namespace)` | the Kubernetes API, with the pod's own ServiceAccount |
 | `github.py` | `recent_commits(hours, path?, ref, limit)`, `get_diff(sha)`, `get_file(path, ref, start_line, lines)` | GitHub's REST API (the public repository) |
 
@@ -44,7 +44,7 @@ server, `memory` (`similar_incidents`, `get_runbook`), comes with incident memor
 
 ## Tested against recorded answers
 `common.Recorder` appends every HTTP exchange (request, status, body; **never the headers**, which carry the tokens;
-e-mail addresses replaced) to a JSON-lines file when `MCP_RECORD_FILE` is set. `mcp-check.sh` records one full run of `check.py` against the CI
+JSON fields named `email` replaced) to a JSON-lines file when `MCP_RECORD_FILE` is set. `mcp-check.sh` records one full run of `check.py` against the CI
 cluster and uploads the files (artifact `mcp-recorded`). The tests then answer each request from those files
 (`common.Replay`): no network involved, and a request that was never recorded fails loudly. Times that depend on "now"
 (a window's start and end) are left out when matching.
