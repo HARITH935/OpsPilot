@@ -35,6 +35,15 @@ fi
 if [[ -n ${AGENT_RECORD_DIR:-} ]]; then
   extra+=(--set "tools.recordDir=$AGENT_RECORD_DIR")
 fi
+# The LLM's key (step 9.4), if GEMINI_API_KEY is set: in CI the repository's secret (Harith's free Gemini key; a fork's
+# pull request doesn't get it, and the agent then stops at the evidence). The same pipe. AGENT_LLM_OFF=true installs it
+# with the kill switch on: agent-check.sh then costs no quota, and investigation-check.sh switches it on for its alert.
+if [[ -n ${GEMINI_API_KEY:-} ]]; then
+  kubectl create secret generic agent-gemini --namespace opspilot-agent \
+      --from-file key=<(printf '%s' "$GEMINI_API_KEY") --dry-run=client -o yaml | kubectl apply -f -
+  extra+=(--set llm.apiKeySecret=agent-gemini)
+fi
+extra+=(--set "llm.killSwitch=${AGENT_LLM_OFF:-false}")
 if ! helm upgrade --install --reset-values agent deploy/helm/agent --namespace opspilot-agent \
     --set image.tag="$TAG" ${extra[@]+"${extra[@]}"} --wait --timeout 5m; then
   kubectl describe pods --namespace opspilot-agent -l app.kubernetes.io/name=agent | tail -30 || true

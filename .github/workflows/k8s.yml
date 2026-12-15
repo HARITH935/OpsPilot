@@ -6,7 +6,9 @@
 # end; steps 6.1, 6.2a), with our dashboards and SLO alert rules (6.5; the rules first tested by promtool), and the
 # agent built from the checkout and put through its paces (agent-up.sh, agent-check.sh; step 9.1), its five read-only
 # tool servers against the real systems (mcp-check.sh; step 9.2, answers recorded for the tests), and an investigation
-# of the cluster's real data (investigation-check.sh; step 9.3, recorded for the replay test). Runs on every pull
+# of the cluster's real data (investigation-check.sh; step 9.3, recorded for the replay test), in which the LLM reasons
+# over the evidence with Harith's free Gemini key (step 9.4: the one alert of this workflow that may spend quota, ~2-8
+# calls; agent-check.sh runs with the kill switch on). Runs on every pull
 # request to main and every push to main that can change what it installs (deploy/helm, deploy/k3s, deploy/k8s,
 # loadgen, agent, this file, the tools script). A PR can only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -112,6 +114,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}   # for its github tool server (read-only here: permissions above)
           AGENT_RECORD_DIR: /tmp/investigation-recorded   # its tools' answers, for investigation-check.sh (9.3)
+          # The LLM (9.4): the repository's secret, a Kubernetes Secret through a pipe; a fork's PR has none and the
+          # agent then stops at the evidence. Installed with the kill switch on: agent-check.sh asks it nothing.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AGENT_LLM_OFF: "true"
       - name: An alert becomes an incident, is investigated, counts once, joins, and survives a restart
         run: deploy/k3s/agent-check.sh
       # From outside the cluster, like a customer: the runner's localhost:80 → kind → Traefik → Gateway API → the shop
@@ -156,7 +162,8 @@ jobs:
           retention-days: 14
       # Step 9.3: the agent investigates one hand-made alert on this cluster's real data (after the load test and the
       # pod kills): every source answers, Jaeger's real graph with the saga's circle, order-service found behind the
-      # gateway. What its tools answered, the alert and the incident are kept for the replay test (agent/tests).
+      # gateway. What its tools answered, the alert and the incident are kept for the replay test (agent/tests). With the
+      # key it switches the LLM on for its alert and checks the reasoning (9.4): cited ids real, reviewed, concluded.
       - name: The agent investigates the cluster's real data
         run: deploy/k3s/investigation-check.sh investigation-recorded
         env:

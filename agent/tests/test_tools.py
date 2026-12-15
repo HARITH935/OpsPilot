@@ -45,6 +45,26 @@ def test_a_call_answers_with_text_structure_and_the_exact_query(tools: McpTools)
     assert tools.started == ["prometheus"]  # loki not asked for: not started
 
 
+def test_describe_lists_each_servers_tools_as_it_declares_them() -> None:
+    """What the probe (9.4) offers the LLM; a server that can't start is left out instead of failing the list."""
+    broken = StdioServerParameters(command=sys.executable, args=["-c", "raise SystemExit(3)"])
+    targets = {"prometheus": recorded(prometheus, "prometheus"), "loki": recorded(loki, "loki"), "gone": broken}
+    with McpTools(targets) as session:
+        specs = session.describe()
+        assert session.describe() is specs  # asked once per session
+    by_name = {(s.server, s.name): s for s in specs}
+    assert set(by_name) == {
+        ("prometheus", "query_promql"),
+        ("prometheus", "query_range"),
+        ("prometheus", "list_alerts"),
+        ("loki", "query_logql"),
+        ("loki", "top_errors"),
+    }
+    promql = by_name[("prometheus", "query_promql")]
+    assert "PromQL" in promql.description and promql.parameters["required"] == ["query"]
+    assert promql.parameters["properties"]["query"]["maxLength"] == 2000  # the server's own argument rules
+
+
 def test_failures_come_back_as_answers_not_exceptions(tools: McpTools) -> None:
     bad_query = tools.call("prometheus", "query_promql", {"query": "sum("})
     assert not bad_query.ok and "parse error" in bad_query.text and bad_query.data == {}

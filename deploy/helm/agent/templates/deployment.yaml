@@ -92,6 +92,22 @@ spec:
             - name: MCP_RECORD_DIR      # CI: the tools' HTTP answers saved for replay tests (headers never)
               value: {{ . | quote }}
             {{- end }}
+            # The LLM (9.4): without a key the investigation stops at the evidence, as in 9.3
+            {{- with .Values.llm.apiKeySecret }}
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: key
+            {{- end }}
+            - name: GEMINI_MODEL
+              value: {{ .Values.llm.model | quote }}
+            - name: LLM_KILL_SWITCH     # true: not one model call (CLAUDE.md §9); incidents are escalated instead
+              value: {{ .Values.llm.killSwitch | quote }}
+            - name: LLM_INCIDENT_TOKENS
+              value: {{ .Values.llm.incidentTokens | int | quote }}
+            - name: LLM_DAILY_TOKENS
+              value: {{ .Values.llm.dailyTokens | int | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true    # only /tmp below is writable

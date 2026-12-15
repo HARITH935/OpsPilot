@@ -38,6 +38,16 @@ tools:
     tokenSecret: ""                  # optional: a Secret in this namespace with the key "token"
   recordDir: ""   # CI only: every HTTP answer the investigations' tools get is saved here, for replay tests (9.3)
 
+# The LLM that reasons over the evidence (step 9.4, ADR 0024): Gemini's free tier, so every limit here guards a small
+# daily quota. The key comes from a Secret in this namespace (key "key"; agent-up.sh makes one from GEMINI_API_KEY),
+# never from a value. Without it the agent investigates but doesn't reason.
+llm:
+  apiKeySecret: ""                  # e.g. agent-gemini
+  model: gemini-3.5-flash-lite      # Harith's choice (2026-12-15): the most free requests a day
+  killSwitch: false                 # true: no model call at all; incidents are escalated with the reason
+  incidentTokens: 200000            # per incident: ~25 pieces of evidence (≤ 4 KB each) read 2-8 times
+  dailyTokens: 3000000              # per day (UTC), all incidents together
+
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
 resources:

@@ -1,0 +1,408 @@
+"""The investigation's second half (Part B §B5.2, step 9.4, ADR 0024 decision 1): the LLM reasons over the evidence
+that code gathered, and code checks every claim it makes.
+
+    gather → hypotheses → verifier ─┬─ (confident, or 3 probes done, or near 25 steps) ─→ conclude → END
+                                    └─ (best < 0.7) → probe → verifier
+
+- **hypotheses:** the model reads every piece of evidence (summary, exact query, the tool's answer) and forms 1-3
+  root-cause hypotheses: which service, which category, how sure, and the ids of the evidence for and against.
+- **verifier** (B5.2's reflection): a second call, as a sceptical reviewer. Is each claim backed by what it cites?
+  Does other evidence contradict it? A verdict (supported / unsure / refuted), a new confidence, and the one check
+  that would settle it.
+- **probe:** when no hypothesis reaches 0.7, the model picks ONE tool call (function calling) from the read-only tools
+  the MCP servers declare; code runs it, the answer becomes evidence, and the verifier looks again. At most 3 per
+  incident.
+- **conclude:** a root cause only if the verifier called it "supported" with confidence ≥ 0.7 (status diagnosed);
+  otherwise escalated, with the reason and the best guess, for a human.
+
+What code enforces, not the model: an answer's shape is a JSON schema in which root_service can only be a service
+the evidence names, category one of the chaos scenarios' categories, and a cited id one of the evidence ids
+(constrained output). Then, again in code: ids that don't exist are removed, a hypothesis left without support is
+rejected, "unsure" can't count as confident. If the model can't be asked (kill switch, budget, an error), the
+incident is escalated and the reason is on its timeline: the agent never guesses without the model.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from langgraph.runtime import Runtime
+
+from app.investigation import Context, anchor, evidence_of
+from app.llm import Function, Guarded, LlmRequest, LlmUnavailable
+from app.state import Evidence, Hypothesis, IncidentState, TimelineEntry
+from app.tools import Tools
+from mcp_servers.common import clip, iso
+
+CONFIDENT = 0.7  # B5.2: below this the verifier loop probes
+MAX_PROBES = 3  # B5.2: "loops < 3"
+MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per incident
+MAX_HYPOTHESES = 3
+
+# The categories of the chaos scenarios' ground truth (chaos/scenarios/C01-C12, B6), what 9.6 grades against. The
+# meanings are general SRE ones, not the scenarios' injections.
+CATEGORIES = {
+    "config_error": "a wrong setting (an environment variable, a URL, a key or secret) stops a service or breaks it",
+    "code_bug": "a defect in code that runs (e.g. a memory leak, an exception on some path), not tied to a new release",
+    "faulty_release": "a newly deployed version misbehaves: errors or slowness that begin with a rollout",
+    "missing_index": "the database lacks an index a query needs: slow queries, latency growing with data",
+    "misconfigured_pool": "a pool (database connections, threads) is too small: requests wait for a connection",
+    "slow_consumer": "a message consumer falls behind: Kafka lag grows",
+    "resource_saturation": "CPU or memory is exhausted: throttling, slowness, out-of-memory kills",
+    "network_latency": "the network between components is slow: latency without errors in the services' own work",
+    "dependency_down": "a dependency (a database, a cache, the message broker) is unreachable or gone",
+    "external_dependency": "an outside provider the shop calls (e.g. payments) fails or is slow; the shop is healthy",
+    "transient": "a short disruption that healed by itself (e.g. a pod killed and replaced)",
+}
+SOURCE_OF = {"prometheus": "metrics", "loki": "logs", "jaeger": "traces", "kubernetes": "k8s", "github": "changes"}
+
+SYSTEM = """You are the diagnosis step of OpsPilot, which investigates incidents in a small e-commerce shop on \
+Kubernetes: an api-gateway in front of order-service, inventory-service and payment-service, which run an order saga \
+over Kafka and keep their data in PostgreSQL; inventory-service caches products in Redis. An anomaly detector raised \
+the alert. Code has already asked Prometheus, Loki, Jaeger, Kubernetes and GitHub fixed questions; each answer is a \
+piece of evidence with an id in square brackets.
+
+Rules:
+- Base every claim on the evidence and cite the ids exactly as given. Never invent an id, a number or an event.
+- Errors travel upstream: a caller (like api-gateway) often only passes on the failure of a service it calls. Prefer \
+the deepest service that is itself failing.
+- A Kubernetes change (a new revision, a changed environment variable, a new image) shortly before the trouble is \
+strong evidence; so are crash logs, failing traces and pods that are not ready.
+- Healthy-looking evidence counts too: it can contradict a hypothesis. The alert says that something was unusual, \
+not why.
+- Check whether the trouble is still going on. If the metrics show the services healthy at the alert's moment (no 5xx, \
+normal latency, pods ready, no restarts in the window), a hypothesis about an ongoing fault must explain that; a \
+disruption that healed by itself (e.g. pods replaced) is "transient".
+- Warnings while a process starts (connections retried during boot, probes failing until it is ready) are normal \
+unless they continue.
+- Confidence is your honest probability that the hypothesis is the root cause. Use 0.9 only when the evidence leaves \
+little doubt, and stay low when the evidence is thin or only the alert itself points somewhere."""
+
+
+# ── Nodes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def hypotheses(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+    services, ids = known_services(state), [e.data_ref for e in state.evidence]
+    prompt = (
+        f"{_header(state)}\n\nCategories:\n{_categories()}\n\nEvidence:\n{_render(state.evidence, details=True)}\n\n"
+        f"Form 1 to {MAX_HYPOTHESES} root-cause hypotheses, the most likely first."
+    )
+    request = LlmRequest("hypotheses", SYSTEM, prompt, schema=_hypotheses_schema(services, ids))
+    try:
+        answer = _llm(runtime).ask(request, state.token_usage)
+    except LlmUnavailable as e:
+        return _step(runtime, "hypotheses", f"no hypotheses: {e}", hypotheses=[])
+    found, notes = [], []
+    for n, raw in enumerate(_objects(answer.data, "hypotheses")[:MAX_HYPOTHESES], start=1):
+        h, note = _grounded(f"h{n}", raw, raw, services, set(ids))
+        if note:
+            notes.append(note)
+        if h is not None:
+            found.append(h)
+    found.sort(key=lambda h: -h.confidence)
+    line = "; ".join(_line(h) for h in found) or "none survived the checks"
+    return _step(
+        runtime,
+        "hypotheses",
+        f"{len(found)} hypotheses: {line}" + (f" (dropped: {'; '.join(notes)})" if notes else "") + _spent(answer),
+        hypotheses=found,
+        token_usage=state.token_usage + answer.tokens,
+    )
+
+
+def verifier(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+    services, ids = known_services(state), [e.data_ref for e in state.evidence]
+    listed = "\n".join(
+        f"{h.id}: {h.statement} (service {h.root_service}, category {h.category}, confidence {h.confidence:.2f}; "
+        f"supporting {', '.join(h.supporting) or 'none'}; contradicting {', '.join(h.contradicting) or 'none'})"
+        for h in state.hypotheses
+    )
+    prompt = (
+        f"{_header(state)}\n\nHypotheses to check:\n{listed}\n\nEvidence:\n{_render(state.evidence, details=True)}\n\n"
+        "You did not write these hypotheses: check each as a sceptical reviewer, since one who agrees by default is "
+        "useless. Is every claim backed by the evidence it cites? Does other evidence contradict it? A hypothesis "
+        "with contradicting evidence it doesn't explain is at most unsure. For each: a verdict (supported, unsure or "
+        "refuted), a new confidence, the ids that support and that contradict it, the reason in one sentence, and the "
+        "one check (a query) that would most raise or lower your confidence."
+    )
+    schema = _reviews_schema([h.id for h in state.hypotheses], ids)
+    try:
+        answer = _llm(runtime).ask(LlmRequest("verify", SYSTEM, prompt, schema=schema), state.token_usage)
+    except LlmUnavailable as e:  # unverified: nothing may count as confident
+        capped = [h.model_copy(update={"confidence": min(h.confidence, CONFIDENT - 0.01)}) for h in state.hypotheses]
+        return _step(runtime, "verifier", f"not verified: {e}", hypotheses=capped, next_check="")
+    reviews = {r.get("id"): r for r in _objects(answer.data, "reviews")}
+    kept, notes = [], []
+    for h in state.hypotheses:
+        review = reviews.get(h.id)
+        if review is None:  # not reviewed: kept, but not as confident
+            kept.append(h.model_copy(update={"confidence": min(h.confidence, CONFIDENT - 0.01)}))
+            continue
+        if review.get("verdict") == "refuted":
+            notes.append(f"{h.id} refuted: {clip(str(review.get('reason', '')), 160)}")
+            continue
+        checked, note = _grounded(h.id, h.model_dump(), review, services, set(ids))
+        if checked is None:
+            notes.append(note)
+            continue
+        if review.get("verdict") != "supported":  # "unsure" is never confident, whatever number came with it
+            checked = checked.model_copy(update={"confidence": min(checked.confidence, CONFIDENT - 0.01)})
+        kept.append(checked)
+    kept.sort(key=lambda h: -h.confidence)
+    best = reviews.get(kept[0].id, {}) if kept else {}
+    line = "; ".join(_line(h) for h in kept) or "none left"
+    summary = f"{line}" + (f" (out: {'; '.join(notes)})" if notes else "")
+    if best.get("reason"):
+        summary += f"; why: {clip(str(best['reason']), 200)}"
+    return _step(
+        runtime,
+        "verifier",
+        summary + _spent(answer),
+        hypotheses=kept,
+        next_check=clip(str(best.get("next_check", "")), 300),
+        token_usage=state.token_usage + answer.tokens,
+    )
+
+
+def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+    tools, n = _tools(runtime), state.probes + 1
+    functions = tuple(
+        Function(f"{spec.server}__{spec.name}", clip(spec.description, 600), spec.parameters)
+        for spec in tools.describe()
+    )
+    asked = "\n".join(f"- {e.query}" for e in state.evidence if not e.data_ref.startswith("alert:"))
+    leading = "\n".join(f"{h.id}: {_line(h)}: {h.statement}" for h in state.hypotheses)
+    prompt = (
+        f"{_header(state)}\n\nHypotheses, the most likely first:\n{leading}\n\n"
+        f"The reviewer's open question: {state.next_check or '(none given)'}\n\n"
+        f"The alert's window ended at {iso(anchor(state))}: pass it as `at` or `end` where a tool takes one, so the "
+        f"answer describes the alarm.\n\nAlready asked (don't repeat these):\n{asked}\n\n"
+        f"Evidence so far:\n{_render(state.evidence, details=False)}\n\n"
+        "Call exactly one tool: the one whose answer would most confirm or refute the leading hypothesis."
+    )
+    if not functions:
+        return _step(runtime, "probe", f"probe {n}: no tools to call", probes=n, next_check="")
+    try:
+        answer = _llm(runtime).ask(LlmRequest("probe", SYSTEM, prompt, functions=functions), state.token_usage)
+    except LlmUnavailable as e:
+        return _step(runtime, "probe", f"probe {n}: none: {e}", probes=n, next_check="")
+    server, _, tool = str(answer.data.get("name", "")).partition("__")
+    source = SOURCE_OF.get(server)
+    if source is None:
+        return _step(runtime, "probe", f"probe {n}: an unknown tool {answer.data.get('name')!r}", probes=n)
+    args = answer.data.get("args")
+    result = tools.call(server, tool, args if isinstance(args, dict) else {})
+    now = runtime.context.clock() if source in ("k8s", "changes") else None  # they answer for "now"
+    item = evidence_of(source, result, anchor(state), clip(result.text, 240), now)  # type: ignore[arg-type]
+    item = item.model_copy(update={"summary": f"probe {n}: {item.summary}"})
+    return _step(
+        runtime,
+        "probe",
+        f"{item.summary} [{item.data_ref}] ← {result.query}" + _spent(answer),
+        evidence=[item],
+        probes=n,
+        token_usage=state.token_usage + answer.tokens,
+    )
+
+
+def conclude(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+    best = state.hypotheses[0] if state.hypotheses else None
+    if best is not None and best.confidence >= CONFIDENT:
+        cites = ", ".join(best.supporting)
+        return _step(
+            runtime,
+            "conclude",
+            f"root cause: {best.root_service}, {best.category} ({best.confidence:.2f}): {best.statement} [{cites}]",
+            root_cause=best,
+            status="diagnosed",
+        )
+    if best is None:
+        why = "no hypothesis the evidence supports"
+    elif state.probes >= MAX_PROBES:
+        why = f"still below {CONFIDENT} after {state.probes} probes"
+    elif state.step_count + 1 >= MAX_STEPS:
+        why = f"the {MAX_STEPS}-step limit"
+    else:
+        why = f"below {CONFIDENT} and nothing left to check"
+    guess = f"; best guess: {_line(best)}: {best.statement}" if best else ""
+    return _step(runtime, "conclude", f"escalated to a human: {why}{guess}", root_cause=None, status="escalated")
+
+
+# ── Routes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def after_gather(state: IncidentState, runtime: Runtime[Context]) -> str:
+    """To the model if the pod has one; the round needs at least hypotheses + verifier + conclude."""
+    if runtime.context.llm is None:
+        return "end"
+    return "hypotheses" if state.step_count + 3 <= MAX_STEPS else "conclude"
+
+
+def after_hypotheses(state: IncidentState) -> str:
+    return "verifier" if state.hypotheses and state.step_count + 2 <= MAX_STEPS else "conclude"
+
+
+def after_verifier(state: IncidentState) -> str:
+    best = state.hypotheses[0].confidence if state.hypotheses else 0.0
+    if not state.hypotheses or best >= CONFIDENT or not state.next_check or state.probes >= MAX_PROBES:
+        return "conclude"
+    return "probe" if state.step_count + 3 <= MAX_STEPS else "conclude"  # probe + verifier + conclude
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def known_services(state: IncidentState) -> list[str]:
+    """Every service the incident's evidence names: what root_service may be."""
+    names = set(state.affected_services) | set(state.blast_radius) | set(state.root_candidates)
+    for alert in state.alerts:
+        names |= {signal.column.split(".", 1)[0] for signal in alert.payload.top_signals}
+    for item in state.evidence:
+        data = _json(item.detail)
+        if item.query.startswith("jaeger.service_dependencies("):
+            names |= {name for edge in data.get("edges", []) for name in (edge.get("caller"), edge.get("callee"))}
+        if item.query.startswith("kubernetes.get_pods("):
+            names |= {pod.get("app") for pod in data.get("pods", [])}
+    return sorted(name for name in names if isinstance(name, str) and name)
+
+
+def _grounded(
+    hid: str, base: dict[str, Any], answer: dict[str, Any], services: list[str], ids: set[str]
+) -> tuple[Hypothesis | None, str]:
+    """A hypothesis from the model's answer, if it stands: cited ids that exist, a known service and category, at
+    least one piece of supporting evidence. Otherwise None and why."""
+    supporting = [i for i in _list(answer.get("supporting")) if i in ids]
+    contradicting = [i for i in _list(answer.get("contradicting")) if i in ids]
+    service, category = base.get("root_service"), base.get("category")
+    if service not in services:
+        return None, f"{hid}: unknown service {service!r}"
+    if category not in CATEGORIES:
+        return None, f"{hid}: unknown category {category!r}"
+    if not supporting:
+        return None, f"{hid}: cites no evidence that exists"
+    try:
+        confidence = min(max(float(answer.get("confidence", 0)), 0.0), 1.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    h = Hypothesis(
+        id=hid,
+        statement=clip(str(base.get("statement", "")), 600),
+        root_service=service,
+        category=category,
+        confidence=confidence,
+        supporting=list(dict.fromkeys(supporting)),
+        contradicting=list(dict.fromkeys(contradicting)),
+    )
+    return h, ""
+
+
+def _hypotheses_schema(services: list[str], ids: list[str]) -> dict[str, Any]:
+    cite = {"type": "array", "items": {"type": "string", "enum": ids}}
+    hypothesis = {
+        "type": "object",
+        "properties": {
+            "statement": {"type": "string", "description": "the root cause in one or two sentences"},
+            "root_service": {"type": "string", "enum": services},
+            "category": {"type": "string", "enum": list(CATEGORIES)},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "supporting": cite,
+            "contradicting": cite,
+        },
+        "required": ["statement", "root_service", "category", "confidence", "supporting", "contradicting"],
+    }
+    return {
+        "type": "object",
+        "properties": {"hypotheses": {"type": "array", "minItems": 1, "maxItems": MAX_HYPOTHESES, "items": hypothesis}},
+        "required": ["hypotheses"],
+    }
+
+
+def _reviews_schema(hids: list[str], ids: list[str]) -> dict[str, Any]:
+    cite = {"type": "array", "items": {"type": "string", "enum": ids}}
+    review = {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "enum": hids},
+            "verdict": {"type": "string", "enum": ["supported", "unsure", "refuted"]},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "supporting": cite,
+            "contradicting": cite,
+            "reason": {"type": "string"},
+            "next_check": {"type": "string", "description": "the one query that would most change the confidence"},
+        },
+        "required": ["id", "verdict", "confidence", "supporting", "contradicting", "reason", "next_check"],
+    }
+    return {
+        "type": "object",
+        "properties": {"reviews": {"type": "array", "items": review}},
+        "required": ["reviews"],
+    }
+
+
+def _header(state: IncidentState) -> str:
+    alerts = "\n".join(
+        f"- {a.payload.service}: score {a.payload.score:.3g} > threshold {a.payload.threshold:.3g}, window "
+        f"{iso(a.payload.window_start)} to {iso(a.payload.window_end)}; top signals: "
+        + ", ".join(f"{s.column} {s.ratio:.3g}x its normal error" for s in a.payload.top_signals)
+        for a in state.alerts
+    )
+    return (
+        f"Incident {state.incident_id} ({state.severity or 'no severity'}).\nAlerts:\n{alerts}\n"
+        f"Root candidates from the dependency graph (the deepest failing services): "
+        f"{', '.join(state.root_candidates) or 'none'}.\nBlast radius: {', '.join(state.blast_radius) or 'none'}."
+    )
+
+
+def _categories() -> str:
+    return "\n".join(f"- {name}: {meaning}" for name, meaning in CATEGORIES.items())
+
+
+def _render(evidence: list[Evidence], details: bool) -> str:
+    parts = []
+    for e in evidence:
+        text = f"[{e.data_ref}] {e.source}, {iso(e.timestamp)}: {e.summary}\n  query: {e.query}"
+        if details and e.detail:
+            text += f"\n  answer: {e.detail}"
+        parts.append(text)
+    return "\n".join(parts)
+
+
+def _line(h: Hypothesis) -> str:
+    return f"{h.id} {h.root_service} {h.category} {h.confidence:.2f}"
+
+
+def _spent(answer: Any) -> str:
+    return " (from the cache)" if answer.cached else f" ({answer.tokens} tokens)"
+
+
+def _objects(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """data[key] as a list of objects, whatever came back: an odd answer must not crash the consumer loop (and it would
+    come back from the cache on every retry)."""
+    return [item for item in _list(data.get(key)) if isinstance(item, dict)]
+
+
+def _list(value: object) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _json(text: str) -> dict[str, Any]:
+    try:
+        value = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _step(runtime: Runtime[Context], step: str, summary: str, **update: Any) -> dict[str, Any]:
+    entry = TimelineEntry(at=runtime.context.clock(), step=step, summary=clip(summary, 1000))
+    return {**update, "step_count": 1, "timeline": [entry]}
+
+
+def _llm(runtime: Runtime[Context]) -> Guarded:
+    llm = runtime.context.llm
+    if llm is None:  # after_gather checks this first: here it would be a bug
+        raise RuntimeError("a reasoning node ran without an LLM")
+    return llm
+
+
+def _tools(runtime: Runtime[Context]) -> Tools:
+    tools = runtime.context.tools
+    if tools is None:
+        raise RuntimeError("the probe ran without tools")
+    return tools
