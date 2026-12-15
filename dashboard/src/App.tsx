@@ -3,7 +3,12 @@ import { Banners } from './components/Banners'
 import { Header } from './components/Header'
 import { useCurrentPage } from './lib/router'
 import { useViewer } from './lib/useViewer'
+import { recordedSource } from './lib/healthSource'
+import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
+
+// The recorded snapshot until step 12.2 brings the GraphQL API (BASE_URL keeps it working under /OpsPilot/ on Pages)
+const health = recordedSource(`${import.meta.env.BASE_URL}recorded/health.json`)
 
 export function App() {
   const page = useCurrentPage()
@@ -14,7 +19,7 @@ export function App() {
       <Banners />
       <Header page={page} viewer={viewer} onLogout={() => void logOut()} />
       <main className="mx-auto max-w-6xl px-6 py-8">
-        <Placeholder id={page} />
+        {page === 'overview' ? <Overview source={health} /> : <Placeholder id={page} />}
         {page === 'overview' && <AccessPanel viewer={viewer} />}
       </main>
     </div>

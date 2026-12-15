@@ -2,8 +2,10 @@
 
 The public mission-control page (Part B §B11, Phase 12). React 19, strict TypeScript, Vite, Tailwind.
 
-**Step 12.4 (this far):** the shell: navigation, "Login with GitHub", who-may-do-what. The five pages are placeholders
-that name the step that fills them (Overview 12.5, Incidents 12.6, Chaos Lab 12.7, Evals + Architecture 12.8).
+**Steps 12.4-12.5 (this far):** the shell (navigation, "Login with GitHub", who-may-do-what) and the **Overview**: SLO
+cards, the service map (React Flow) and requests per second by service (Recharts), from a snapshot of real recorded
+numbers. The other pages are placeholders that name the step that fills them (Incidents 12.6, Chaos Lab 12.7,
+Evals + Architecture 12.8).
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
@@ -27,7 +29,22 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | `src/lib/auth.ts` | `/auth/me` (401 = anonymous, other errors are errors), logout with the CSRF header, `capabilities()` |
 | `src/lib/router.ts` | hash routing (`#/incidents`), the page list |
 | `src/lib/useViewer.ts` | the hook that asks the gateway who is looking |
-| `src/components/` | `Header`, `AccountMenu` (login / name + role + logout), `Banners` (replay, failed login), `AccessPanel` |
+| `src/lib/health.ts` | the SLO rules (`statusOf`), the cards (`sloCards`), the map layout by distance from the gateway (`layout`), one edge per pair of services (`mergeLinks`) |
+| `src/lib/healthSource.ts` | `HealthSource`, `parseSnapshot` (checks the shape), `recordedSource` |
+| `src/components/` | `Header`, `AccountMenu`, `Banners`, `AccessPanel`; `ServiceMap`, `SloCards`, `TrafficChart`, `Provenance` (the Overview) |
+
+## The Overview's data
+The page draws a `HealthSnapshot` (`src/types/health.ts`, shaped like B5.6's `serviceHealth` plus the service links) from a
+`HealthSource` (`src/lib/healthSource.ts`). Today the only source is a **recording**, `public/recorded/health.json`:
+real Prometheus and Jaeger answers from the CI run that recorded the agent's investigation (9.3), reshaped by
+`scripts/health_from_recording.py` (nothing invented; `NaN` = no traffic becomes `null` = "no data"). Every recording
+must name its CI run: `parseSnapshot` refuses one that doesn't (ADR 0016), and the page says "Recording" with the link.
+Step 12.2 adds a GraphQL source behind the same type; the page doesn't change. A failing service (beyond p95 300 ms or
+5xx 1 %, the agent's rule) turns its box, its card and its bar red, with the words "beyond SLO": colour is never the only signal.
+
+```bash
+python3 scripts/health_from_recording.py ../agent/tests/data/investigation-recorded public/recorded/health.json
+```
 
 ## Decisions worth knowing
 - **Hash routing, no router library.** Everything after `#` stays in the browser, which suits GitHub Pages (no rewrites);
@@ -37,3 +54,5 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
   (not in the stack); component rendering was checked in headless Chrome for this step.
 - **TypeScript is pinned to 6.0.x**: `typescript-eslint` doesn't support 7 yet (its range is `<6.1`).
 - **Vite 8 runs one dev server per project** (`vite:command-lock`); stop one before starting another.
+- **Merged edges in the map.** The saga's services call each other both ways; two arrows between the same boxes draw on top of each other, so a pair is one double arrow with the calls added up.
+- **Bundle size.** React Flow and Recharts make the JavaScript ~890 kB (270 kB gzipped); Vite warns. Splitting the Overview into its own chunk is a later, cheap change.

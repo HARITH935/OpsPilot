@@ -1,0 +1,82 @@
+{
+  "provenance": {
+    "kind": "recording",
+    "capturedAt": "2026-12-15T13:05:11Z",
+    "note": "Real answers of the CI cluster's Prometheus and Jaeger, taken while the agent investigated a hand-made alert in the k8s workflow, after its load test and pod kills. The shop was within its SLOs; payment-service had no traffic in the 5-minute window.",
+    "runUrl": "https://github.com/HARITH935/OpsPilot/actions/runs/49542488764",
+    "commit": "444ef03dc5f3148a805c228d8d1c96a88221894f"
+  },
+  "services": [
+    {
+      "name": "api-gateway",
+      "requestsPerSecond": 46.27433506707946,
+      "errorShare": 0.0,
+      "p95Seconds": 0.045891453411255646
+    },
+    {
+      "name": "inventory-service",
+      "requestsPerSecond": 26.5697730545809,
+      "errorShare": 0.0,
+      "p95Seconds": 0.02189458945595476
+    },
+    {
+      "name": "order-service",
+      "requestsPerSecond": 10.19920518388564,
+      "errorShare": 0.0,
+      "p95Seconds": 0.03263206569522411
+    },
+    {
+      "name": "payment-service",
+      "requestsPerSecond": 0.0,
+      "errorShare": null,
+      "p95Seconds": null
+    }
+  ],
+  "links": [
+    {
+      "caller": "order-service",
+      "callee": "payment-service",
+      "calls": 2108
+    },
+    {
+      "caller": "payment-service",
+      "callee": "inventory-service",
+      "calls": 961
+    },
+    {
+      "caller": "payment-service",
+      "callee": "order-service",
+      "calls": 961
+    },
+    {
+      "caller": "api-gateway",
+      "callee": "order-service",
+      "calls": 2926
+    },
+    {
+      "caller": "api-gateway",
+      "callee": "payment-service",
+      "calls": 1
+    },
+    {
+      "caller": "inventory-service",
+      "callee": "payment-service",
+      "calls": 1054
+    },
+    {
+      "caller": "inventory-service",
+      "callee": "order-service",
+      "calls": 1054
+    },
+    {
+      "caller": "order-service",
+      "callee": "inventory-service",
+      "calls": 2108
+    },
+    {
+      "caller": "api-gateway",
+      "callee": "inventory-service",
+      "calls": 7648
+    }
+  ]
+}
