@@ -62,7 +62,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 123 tests; the 8 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 143 tests; the 8 on Postgres skip here
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems

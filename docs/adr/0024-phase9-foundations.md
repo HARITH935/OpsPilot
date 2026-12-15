@@ -137,7 +137,8 @@ How decision 1's "code gathers the evidence" was built ([`agent/app/investigatio
   the walk runs on its **condensation** (each group of services that reach each other becomes one node). Inside such
   a group the order is unknown: each failing member of the deepest failing group is a candidate, the worst first.
 - **"Failing"** = named in the detector's top signals (its ratio to normal), or beyond B3's SLOs (5xx share > 1 %,
-  p95 > 300 ms, as many times over as it is; the same PromQL as the SLO alert rules), whichever is worse.
+  p95 > 300 ms, as many times over as it is; the SLO alert rules' PromQL), whichever is worse. The 5xx share adds
+  `or 0 * <requests>`, so a service without any 5xx shows 0 % rather than nothing (see the end of this addendum).
 - **Redis is not in the graph** (it emits no traces): C09's evidence comes from the k8s specialist, which lists every
   pod of `opspilot-apps`. The graph stays Jaeger's, as B5.2 says.
 - **Fixed queries:** for the root candidates first, then the alerting services, at most 3 ("targets"): their errors
@@ -158,3 +159,9 @@ How decision 1's "code gathers the evidence" was built ([`agent/app/investigatio
   load test and the pod kills), sends one C05-shaped alert and requires every source to answer, Jaeger's real graph
   with the saga's circle, and order-service as the root candidate. Its tool answers, the alert and the incident are
   the replay test's data: the same alert, the same graph, the servers in-process on those answers, the same result.
+- **What CI run 1 showed:** the right root, the circle, every tool answering. But three summaries turned "nothing"
+  into something else, and that is what the 9.4 LLM will read. "share of 5xx: no data" meant *no service answered
+  5xx*, so every service with traffic now gets a value. Finished helm test pods (phase Succeeded, 0/1 ready by design)
+  were counted as "not well", so they are now left out and counted. And the exporter's Kafka lag -1 ("no committed
+  offset yet") was summed as a number, so the query now keeps only `>= 0`. The check asserts the first two on the
+  cluster. The recording comes from the run after the fix, since a recording must match the queries that replay it.
