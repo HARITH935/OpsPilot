@@ -15,6 +15,7 @@ The files are committed exactly as the workflow made them (its artifacts last on
 | day1 | [48698449721](https://github.com/HARITH935/OpsPilot/actions/runs/48698449721) (2026-12-11) | `72e5c3c` / `sha-fed36ac` | 0–5, 4.8–9.8, 9.6–14.6, 14.4–19.4, 19.2–24.2 | training + validation (8.2c) |
 | day2 | [48959339629](https://github.com/HARITH935/OpsPilot/actions/runs/48959339629) (2026-12-12) | `83af8cd` / `sha-fed36ac` | the same | the false-alarm rate in 8.3b; from 8.3c training + validation (ADR 0021 addendum 4) |
 | day3 | [48996394932](https://github.com/HARITH935/OpsPilot/actions/runs/48996394932) (2026-12-12) | `d72cae2` / `sha-fed36ac` | the same | the held-out day of 8.3c; then, with day1 and day2, training for the release (ADR 0021 addendum 5) |
+| day4 | [49288140336](https://github.com/HARITH935/OpsPilot/actions/runs/49288140336) (2026-12-14) | `b8fd78d` / `sha-fed36ac` | the same | the held-out day of 8.6: `model-v1`'s false-alarm rate, **8.59 %, target missed** (ADR 0021 addendum 8) |
 
 ## day1, looked at before use
 - **Clean:** in all 5 segments no 5xx, no 4xx other than 429, no open circuit breaker, no restart, no cancelled order,
@@ -74,3 +75,15 @@ The files are committed exactly as the workflow made them (its artifacts last on
   for.
 - **Empty cells only where the other days had them:** `order-service.order_list_p95_s` (105 to 885 rows per segment,
   up to 3.6 h in a row at night) and 4 rows of `order-service.saga_p95_s`, both read as 0 (`zero_when_empty`).
+
+## day4, looked at before use
+- **Same shop:** the same images (`sha-fed36ac`); `main` at `b8fd78d`, the workflow unchanged.
+- **Clean in the recording:** in all 5 segments no 5xx, no 4xx other than 429, no open circuit breaker, no restart,
+  no cancelled order, no payment-provider failure (the one non-zero error column: inventory's cache errors, at most
+  0.022/s in segment 5). The export exited 0 everywhere.
+- **Locust exited 1 in segment 4**, as in day3: ~900 × 503/504 among ~1.02 M requests, mostly on the order list, in
+  the 15-minute warm-up where the shop jumps to the day's peak on a cold cluster. None of it is in the recording.
+  Order-service again ran 3 pods there.
+- **Segment 3 was the slowest of all 20 segments so far:** gateway p95 median / 95th 0.034 / 0.174 s and order
+  0.052 / 0.213 s, against 0.017-0.026 / 0.033-0.072 s (gateway) for segment 3 on days 1-3; the earlier worst was
+  day3's segment 4 at 0.051 / 0.097 s. Where the false alarms are: see ADR 0021 addendum 8.
