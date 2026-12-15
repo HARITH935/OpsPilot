@@ -219,7 +219,7 @@
 - [ ] 3. Control-plane Redis cache: TTL per query type, invalidation on incident updates, hit/miss metrics + Grafana hit-ratio panel
 
 *Then the UI:*
-- [ ] 4. React + Vite + Tailwind scaffold; "Login with GitHub"; role-based UI
+- [x] 4. React + Vite + Tailwind scaffold; "Login with GitHub"; role-based UI — `dashboard/`: strict TypeScript, dev proxy to the gateway, `/auth/me` (401 = anonymous, other errors = "Gateway unreachable"), logout with the CSRF header, `capabilities()` (anonymous read · login break it · ADMIN approve), hash routing with five placeholder pages, `VITE_REPLAY` banner for the Pages build (ADR 0016); 32 Vitest tests, `ci-dashboard.yml` (lint, test, build, replay build). Checked in headless Chrome against a stand-in `/auth/me`: anonymous, VIEWER, ADMIN, gateway down, failed login, replay. Not yet seen against the real gateway + a real GitHub login (needs Harith's OAuth App, as 12.1)
 - [ ] 5. Overview: live service map (React Flow) + SLO cards
 - [ ] 6. Incident detail: streamed reasoning, evidence, hypotheses, blast-radius graph, Approve/Reject
 - [ ] 7. Chaos Lab with login-required, rate-limited "Break it yourself"
