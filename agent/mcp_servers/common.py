@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -248,29 +249,42 @@ REDACTED_EMAIL = "someone@example.com"
 
 
 def redacted(text: str) -> str:
-    """A JSON answer with the value of every field named "email" replaced (GitHub's commits carry their authors'),
-    anything else unchanged. By field, not by pattern: the first recording replaced "address-like" text and so also
-    hit "n+@pytest.fixture" inside a diff (a "\n" before a decorator), which broke the JSON."""
+    """A JSON answer with each e-mail address it gives in a field named "email" replaced, wherever in the answer that
+    address appears: in the field, and inside other text such as the signed commit GitHub returns in
+    commit.verification.payload ("author Name <address> 1765000000 +0000"). Everything else stays as it was.
+    Neither an address-shaped pattern (the first CI recording's: it also hit "n+@pytest.fixture" in a diff, the "n" of
+    a "\\n", and broke the JSON) nor the "email" fields alone (the second's: the address stayed in the signed text)."""
     try:
         body = json.loads(text)
     except json.JSONDecodeError:
         return text  # logs and other text: left as they are
-    return json.dumps(body, ensure_ascii=False, separators=(",", ":")) if _replace_emails(body) else text
+    addresses = {address for address in _emails(body) if address and address != REDACTED_EMAIL}
+    if not addresses:
+        return text
+    pattern = re.compile("|".join(re.escape(a) for a in sorted(addresses, key=len, reverse=True)), re.IGNORECASE)
+    return json.dumps(_replaced(body, pattern), ensure_ascii=False, separators=(",", ":"))
 
 
-def _replace_emails(node: Any) -> bool:
-    changed = False
+def _emails(node: Any) -> Iterator[str]:
     if isinstance(node, dict):
         for key, value in node.items():
-            if key == "email" and isinstance(value, str) and value != REDACTED_EMAIL:
-                node[key] = REDACTED_EMAIL
-                changed = True
+            if key == "email" and isinstance(value, str):
+                yield value
             else:
-                changed = _replace_emails(value) or changed
+                yield from _emails(value)
     elif isinstance(node, list):
         for item in node:
-            changed = _replace_emails(item) or changed
-    return changed
+            yield from _emails(item)
+
+
+def _replaced(node: Any, pattern: re.Pattern[str]) -> Any:
+    if isinstance(node, str):
+        return pattern.sub(REDACTED_EMAIL, node)
+    if isinstance(node, dict):
+        return {key: _replaced(value, pattern) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_replaced(item, pattern) for item in node]
+    return node
 
 
 class Recorder:
@@ -325,6 +339,11 @@ class Replay:
             if self._key(exchange.path, exchange.params) == wanted:
                 return Fetched(exchange.status, exchange.text)
         raise ToolError(f"not recorded: GET {path} {params}")
+
+    def unused(self) -> list[Exchange]:
+        """The recorded exchanges no request has matched yet."""
+        asked = {self._key(path, params) for path, params in self.asked}
+        return [e for e in self.exchanges if self._key(e.path, e.params) not in asked]
 
 
 def recording_http(inner: Http, server: str, env: Mapping[str, str]) -> Http:

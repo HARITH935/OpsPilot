@@ -213,10 +213,17 @@ def test_recorded_answers_replay_without_their_headers(local: str, tmp_path: Pat
 
 
 def test_recordings_never_keep_an_email_address(tmp_path: Path) -> None:
-    # The first CI recording's mistake, kept as a test: a diff's text holds "\n+@pytest.fixture", which an
-    # address-shaped pattern took for an e-mail address. Only fields named "email" may change, and the JSON stays valid.
+    # Both CI recordings' mistakes, kept as a test. Run 1: an address-shaped pattern took "\n+@pytest.fixture" in a
+    # diff for an address and broke the JSON. Run 2: replacing only the "email" fields left the address in the
+    # commit's signed text. Now: the addresses of the "email" fields, wherever they appear; nothing else.
+    address = "First.Last+tag@mail.example.org"
+    signed = f"tree 4b82\nauthor First Last <{address.lower()}> 1765000000 +0000\ncommitter GitHub <noreply@github.com>"
     commit = {
-        "commit": {"author": {"name": "A", "email": "first.last+tag@mail.example.org"}},
+        "commit": {
+            "author": {"name": "First Last", "email": address},
+            "message": f"fix: it\n\nCo-Authored-By: First Last <{address}>",
+            "verification": {"verified": True, "payload": signed},
+        },
         "files": [{"patch": "+\n+@pytest.fixture\n+def running(): ...  # write to dev@team.example.org"}],
     }
     texts = [json.dumps(commit), "2026-12-14 INFO mail from ops@shop.example.com\n"]
@@ -228,9 +235,13 @@ def test_recordings_never_keep_an_email_address(tmp_path: Path) -> None:
     assert recorder.get("/0").text == texts[0]  # the tool itself gets the answer untouched
     recorder.get("/1")
     first, second = Replay.from_file(file).exchanges
-    body = json.loads(first.text)
-    assert body["commit"]["author"]["email"] == "someone@example.com"
-    assert body["files"] == commit["files"]  # the decorator, and an address inside code, left alone
+    assert address.lower() not in first.text.lower()
+    body = json.loads(first.text)["commit"]
+    assert body["author"]["email"] == "someone@example.com"
+    assert body["message"].endswith("<someone@example.com>")
+    assert "author First Last <someone@example.com> 1765000000" in body["verification"]["payload"]
+    assert "<noreply@github.com>" in body["verification"]["payload"]  # not in an "email" field: kept
+    assert json.loads(first.text)["files"] == commit["files"]  # the decorator, and an address inside code, left alone
     assert second.text == texts[1]  # not JSON: left alone
 
 

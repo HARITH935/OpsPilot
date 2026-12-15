@@ -9,3 +9,9 @@ The tool servers (9.2): `test_mcp_common.py` (HTTP against a real local server: 
 recording and replay) and `test_mcp_servers.py`, each server's tools through a real MCP client on **hand-made** answers
 in each API's format, for cases a healthy cluster rarely shows (NaN, an OOM kill, a crash loop, 30 series), plus one
 server started as a child process and spoken to over stdio.
+
+`test_mcp_recorded.py` runs `check.py`'s own steps on what the **real** systems answered: `data/mcp-recorded/` holds
+one run of `deploy/k3s/mcp-check.sh` on the CI cluster (artifact `mcp-recorded`; `source.json` names the run and the
+trace it planted). Every check must pass on it, every recorded answer must be asked for, and no recording may hold a
+credential or an e-mail address. To refresh: download a newer `mcp-recorded`, replace the five `.jsonl` files and
+`source.json`, run the tests.

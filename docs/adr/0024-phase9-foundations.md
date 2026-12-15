@@ -87,8 +87,9 @@ How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.
 - **HTTP with Python's own `urllib`, for all five servers.** The tech stack table lists the `kubernetes` Python client and
   PyGithub for the agent. Neither is used: each tool here is one or two GET requests, the detector and the chaos
   runner already speak to Prometheus this way, and one HTTP layer means one way to time out, cap, record and replay
-  for all five. Two packages fewer (with their own dependencies) in the image, in line with decision 2. Phase 10's
-  writes (rollback, restart, scale, a pull request) can take either route. That choice is made there.
+  for all five. Two packages fewer (with their own dependencies) in the image, in line with decision 2. Harith
+  confirmed this on 2026-12-15, with the libraries as the alternative. Phase 10's writes (rollback, restart, scale,
+  a pull request) can take either route. That choice is made there.
 - **Each answer is compact JSON of at most 4 KB, and the same data structured.** The text is what a model reads
   (9.4), the structure is what code reads (9.3). Too long → items dropped from the least useful end, counted in
   `omitted`.
@@ -110,7 +111,9 @@ How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.
 - **`open_pull_request` waits for Phase 10:** it writes. 9.2 is read-only.
 - **The recorded answers come from the CI cluster:** `mcp-check.sh` plants a failing trace and an error log, proves the
   read-only rights with `kubectl auth can-i`, runs every tool over MCP in the agent's pod, and uploads what the
-  real systems answered. E-mail fields (GitHub's commits carry their authors') are replaced as they are recorded:
-  recordings end up in Git. By field name in the JSON, not by an address-shaped pattern: the pattern of the first CI
-  run also matched `n+@pytest.fixture` inside a diff (the `n` of a `\n`), cut the escape in half and left a broken
-  recording.
+  real systems answered. E-mail addresses are replaced as they are recorded, because recordings end up in Git: each
+  address an answer gives in a field named `email` (GitHub's commits carry their authors'), wherever in that answer
+  it appears. It took two CI runs to get right. Run 1 used an address-shaped pattern, which also matched
+  `n+@pytest.fixture` inside a diff (the `n` of a `\n`), cut the escape in half and left a broken recording. Run 2
+  replaced only the `email` fields, and the address stayed in `commit.verification.payload`, the signed commit text
+  GitHub returns ("author Name <address> …"). The test now checks both places.

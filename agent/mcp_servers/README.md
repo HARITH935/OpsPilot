@@ -43,15 +43,17 @@ server, `memory` (`similar_incidents`, `get_runbook`), comes with incident memor
   no delete, patch or exec, no Secrets, no other namespace.
 
 ## Tested against recorded answers
-`common.Recorder` appends every HTTP exchange (request, status, body; **never the headers**, which carry the tokens;
-JSON fields named `email` replaced) to a JSON-lines file when `MCP_RECORD_FILE` is set. `mcp-check.sh` records one full run of `check.py` against the CI
-cluster and uploads the files (artifact `mcp-recorded`). The tests then answer each request from those files
-(`common.Replay`): no network involved, and a request that was never recorded fails loudly. Times that depend on "now"
-(a window's start and end) are left out when matching.
+`common.Recorder` appends every HTTP exchange (request, status, body; **never the headers**, which carry the tokens)
+to a JSON-lines file when `MCP_RECORD_FILE` is set. Each address an answer gives in a field named `email` is replaced
+wherever in that answer it appears, the signed commit text included. `mcp-check.sh` records one full run of
+`check.py` against the CI cluster and uploads the files (artifact `mcp-recorded`). `tests/test_mcp_recorded.py`
+replays them (`common.Replay`, data in `tests/data/mcp-recorded/`): check.py's own steps, no network. A request that
+was never recorded fails loudly, and so does a recorded answer no step asks for. Times that depend on "now" (a
+window's start and end) are left out when matching.
 
 ## Commands
 ```bash
-uv run pytest -q tests/test_mcp_common.py tests/test_mcp_servers.py   # here, no cluster
+uv run pytest -q tests/test_mcp_common.py tests/test_mcp_servers.py tests/test_mcp_recorded.py   # here, no cluster
 PROMETHEUS_URL=http://localhost:9090 uv run python -m mcp_servers.prometheus   # one server on stdio (an MCP client starts it)
 deploy/k3s/mcp-check.sh                                                # in CI: every tool, real systems, recordings
 ```
