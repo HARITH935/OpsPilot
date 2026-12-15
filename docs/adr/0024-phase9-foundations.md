@@ -121,3 +121,48 @@ How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.
   `n+@pytest.fixture` inside a diff (the `n` of a `\n`), cut the escape in half and left a broken recording. Run 2
   replaced only the `email` fields, and the address stayed in `commit.verification.payload`, the signed commit text
   GitHub returns ("author Name <address> …"). The test now checks both places.
+
+## Addendum 2 (2026-12-15): the investigation without an LLM (9.3)
+How decision 1's "code gathers the evidence" was built ([`agent/app/investigation.py`](../../agent/app/investigation.py),
+[`dependencies.py`](../../agent/app/dependencies.py), [`tools.py`](../../agent/app/tools.py)):
+- **The graph:** `triage → dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather`.
+  The five specialists write at the same moment, so `evidence` and `step_count` add up (reducers) instead of being
+  replaced. An incident is investigated on its first alert, and again only when a later alert brings a service no
+  round has looked at (`investigated`).
+- **`Evidence.detail`, added to B5.1 (Harith, 2026-12-15, option A):** the tool's compact answer (≤ 4 KB) beside the
+  one-line `summary`. 9.4's LLM reasons over it and its verifier checks claims against it; the summary is for people.
+  Two bookkeeping fields join the state: `root_candidates` (9.4 starts from them) and `investigated`.
+- **The shop's dependency graph has cycles.** Jaeger links a Kafka producer to its consumer, and the saga's events go
+  both ways (order ↔ inventory, order ↔ payment). B5.2's "topological order" doesn't exist on a graph with cycles, so
+  the walk runs on its **condensation** (each group of services that reach each other becomes one node). Inside such
+  a group the order is unknown: each failing member of the deepest failing group is a candidate, the worst first.
+- **"Failing"** = named in the detector's top signals (its ratio to normal), or beyond B3's SLOs (5xx share > 1 %,
+  p95 > 300 ms, as many times over as it is; the SLO alert rules' PromQL), whichever is worse. The 5xx share adds
+  `or 0 * <requests>`, so a service without any 5xx shows 0 % rather than nothing (see the end of this addendum).
+- **Redis is not in the graph** (it emits no traces): C09's evidence comes from the k8s specialist, which lists every
+  pod of `opspilot-apps`. The graph stays Jaeger's, as B5.2 says.
+- **Fixed queries:** for the root candidates first, then the alerting services, at most 3 ("targets"): their errors
+  (Loki), failing traces (Jaeger), rollout history (the chaos faults are Deployment changes); every pod and the
+  events; the log before a target's last restart; the commits; and 12 of the detector's features for all services
+  at once (`sum by (job)`), so healthy services show beside the sick one. ~30 tool calls a round.
+- **Asked at the alert's moment:** metrics, logs and traces at the end of the newest alert's window, not "now". An
+  evidence id is derived from the question and that moment, so a replay of the round gets the same ids, and an id
+  already in the incident is not added again (two alerts from one detector poll share their window end). A failed call
+  is evidence too ("no answer: …"): a missing source is visible, not silent.
+- **Tool sessions:** a session per alert; a server starts on its first call (an alert that only joins starts none),
+  all stop when the alert is done. The nodes are plain functions that LangGraph runs in threads; the MCP clients
+  live on one event loop in a background thread, each in a task of its own from start to stop (anyio closes a
+  connection only in the task that opened it). The session reaches the nodes as LangGraph's runtime context, never
+  saved in a checkpoint.
+- **Memory:** the five servers measured ~50 MiB each (~250 MiB together, while a round runs): the agent's request
+  192 → 384 Mi, its limit 512 → 768 Mi.
+- **Proof:** agent-check.sh now waits for each round; `investigation-check.sh`, late in the k8s workflow (after the
+  load test and the pod kills), sends one C05-shaped alert and requires every source to answer, Jaeger's real graph
+  with the saga's circle, and order-service as the root candidate. Its tool answers, the alert and the incident are
+  the replay test's data: the same alert, the same graph, the servers in-process on those answers, the same result.
+- **What CI run 1 showed:** the right root, the circle, every tool answering. But three summaries turned "nothing"
+  into something else, and that is what the 9.4 LLM will read. "share of 5xx: no data" meant *no service answered
+  5xx*, so every service with traffic now gets a value. Finished helm test pods (phase Succeeded, 0/1 ready by design)
+  were counted as "not well", so they are now left out and counted. And the exporter's Kafka lag -1 ("no committed
+  offset yet") was summed as a number, so the query now keeps only `>= 0`. The check asserts the first two on the
+  cluster. The recording comes from the run after the fix, since a recording must match the queries that replay it.

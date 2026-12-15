@@ -1,10 +1,13 @@
-"""The investigation as a LangGraph graph (Part B §B5.2). Step 9.1 has only its first node:
+"""The investigation as a LangGraph graph (Part B §B5.2):
 
-    START → triage → END
+    START → triage ─┬─ (nothing new to look at, or no tools) ──────────────────────────────────────────────→ END
+                    └─ dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather → END
 
-9.3 adds dependency analysis and the specialists after triage, 9.4 the hypotheses and the verifier. Each incident is
-one "thread" (thread_id = incident id): its state is saved after every node by the checkpointer, so a restarted pod
-continues where it stopped instead of starting over.
+triage runs for every alert (9.1); the investigation (9.3, app/investigation.py) on the incident's first alert, and
+again only when a later one brings a service not looked at yet. 9.4 adds the hypotheses and the verifier after
+gather. Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the
+checkpointer, so a restarted pod continues where it stopped instead of starting over. The tool sessions reach the
+nodes as LangGraph's runtime context (investigation.Context), which is never saved.
 """
 
 from __future__ import annotations
@@ -14,9 +17,12 @@ from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 
 from app import state as state_module
+from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.state import Alert, IncidentState
+from app.tools import Tools
 from app.triage import triage
 
 # The only classes a saved checkpoint may turn back into objects. LangGraph's default still allows any class it finds
@@ -42,11 +48,23 @@ def serializer() -> JsonPlusSerializer:
 
 
 def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Any:
-    graph = StateGraph(IncidentState)
+    graph = StateGraph(IncidentState, context_schema=Context)
     graph.add_node("triage", triage)
+    graph.add_node("dependency_analysis", dependency_analysis)
+    for name, node in SPECIALISTS.items():
+        graph.add_node(name, node)
+    graph.add_node("gather", gather)
     graph.add_edge(START, "triage")
-    graph.add_edge("triage", END)
+    graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", END])
+    for name in SPECIALISTS:
+        graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
+    graph.add_edge(list(SPECIALISTS), "gather")  # a list: gather waits for all five
+    graph.add_edge("gather", END)
     return graph.compile(checkpointer=checkpointer)
+
+
+def _after_triage(state: IncidentState, runtime: Runtime[Context]) -> str:
+    return "dependency_analysis" if should_investigate(state, runtime.context.tools) else END
 
 
 def config(incident_id: str) -> dict[str, Any]:
@@ -54,10 +72,11 @@ def config(incident_id: str) -> dict[str, Any]:
     return {"configurable": {"thread_id": incident_id}}
 
 
-def run_alert(graph: Any, incident_id: str, alert: Alert) -> IncidentState:
+def run_alert(graph: Any, incident_id: str, alert: Alert, tools: Tools | None = None) -> IncidentState:
     """One alert through the graph, on its incident's thread. For a new incident this starts the state; for one that
-    joins, the reducer adds it to the alerts already there and triage looks at all of them again."""
-    graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id))
+    joins, the reducer adds it to the alerts already there and triage looks at all of them again. With `tools` the
+    graph may investigate (on the first alert, or when a new service alarms)."""
+    graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=Context(tools=tools))
     return current(graph, incident_id)
 
 

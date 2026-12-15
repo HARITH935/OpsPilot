@@ -1,0 +1,334 @@
+{
+  "incident_id": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+  "alerts": [
+    {
+      "event_id": "ff18c091-c6ea-40d3-90f1-2286d0fa9a45",
+      "event_type": "AnomalyDetected",
+      "aggregate_id": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+      "occurred_at": "2026-12-15T13:05:11Z",
+      "trace_id": null,
+      "version": 1,
+      "payload": {
+        "incident_id": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+        "service": "api-gateway",
+        "score": 1.5,
+        "threshold": 0.01,
+        "top_signals": [
+          {
+            "column": "api-gateway.error_share_5xx",
+            "error": 1.0,
+            "normal": 0.001,
+            "ratio": 1000.0
+          },
+          {
+            "column": "order-service.restarts",
+            "error": 1.0,
+            "normal": 0.001,
+            "ratio": 1000.0
+          }
+        ],
+        "window_start": "2026-12-15T13:05:11Z",
+        "window_end": "2026-12-15T13:05:11Z",
+        "model_version": "agent-check"
+      }
+    }
+  ],
+  "alert": {
+    "eventId": "ff18c091-c6ea-40d3-90f1-2286d0fa9a45",
+    "eventType": "AnomalyDetected",
+    "aggregateId": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+    "occurredAt": "2026-12-15T13:05:11Z",
+    "traceId": null,
+    "version": 1,
+    "payload": {
+      "incidentId": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+      "service": "api-gateway",
+      "score": 1.5,
+      "threshold": 0.01,
+      "topSignals": [
+        {
+          "column": "api-gateway.error_share_5xx",
+          "error": 1.0,
+          "normal": 0.001,
+          "ratio": 1000.0
+        },
+        {
+          "column": "order-service.restarts",
+          "error": 1.0,
+          "normal": 0.001,
+          "ratio": 1000.0
+        }
+      ],
+      "windowStart": "2026-12-15T13:05:11Z",
+      "windowEnd": "2026-12-15T13:05:11Z",
+      "modelVersion": "agent-check"
+    }
+  },
+  "severity": "SEV1",
+  "status": "investigating",
+  "affected_services": [
+    "api-gateway"
+  ],
+  "blast_radius": [
+    "api-gateway"
+  ],
+  "root_candidates": [
+    "order-service"
+  ],
+  "investigated": [
+    "api-gateway",
+    "order-service"
+  ],
+  "evidence": [
+    {
+      "source": "metrics",
+      "summary": "the detector (agent-check) alarmed on api-gateway, score 1.5 > 0.01: api-gateway.error_share_5xx 1e+03× its normal error, order-service.restarts 1e+03× its normal error",
+      "query": "opspilot.incidents eventId=ff18c091-c6ea-40d3-90f1-2286d0fa9a45",
+      "data_ref": "alert:ff18c091",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"incidentId\":\"36ce619d-6a1e-4c4b-8025-3e905604c2ee\",\"service\":\"api-gateway\",\"score\":1.5,\"threshold\":0.01,\"topSignals\":[{\"column\":\"api-gateway.error_share_5xx\",\"error\":1.0,\"normal\":0.001,\"ratio\":1000.0},{\"column\":\"order-service.restarts\",\"error\":1.0,\"normal\":0.001,\"ratio\":1000.0}],\"windowStart\":\"2026-12-15T13:05:11Z\",\"windowEnd\":\"2026-12-15T13:05:11Z\",\"modelVersion\":\"agent-check\"}"
+    },
+    {
+      "source": "traces",
+      "summary": "who calls whom, last 15 min: 4 services, 9 links; calling each other in a circle: inventory-service, order-service, payment-service",
+      "query": "jaeger.service_dependencies({\"end\": \"2026-12-15T13:05:11Z\", \"minutes\": 15})",
+      "data_ref": "traces:64afdac8",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"start\":\"2026-12-15T12:50:11Z\",\"end\":\"2026-12-15T13:05:11Z\",\"edges\":[{\"caller\":\"api-gateway\",\"callee\":\"inventory-service\",\"calls\":7648},{\"caller\":\"api-gateway\",\"callee\":\"order-service\",\"calls\":2926},{\"caller\":\"order-service\",\"callee\":\"inventory-service\",\"calls\":2108},{\"caller\":\"order-service\",\"callee\":\"payment-service\",\"calls\":2108},{\"caller\":\"inventory-service\",\"callee\":\"order-service\",\"calls\":1054},{\"caller\":\"inventory-service\",\"callee\":\"payment-service\",\"calls\":1054},{\"caller\":\"payment-service\",\"callee\":\"inventory-service\",\"calls\":961},{\"caller\":\"payment-service\",\"callee\":\"order-service\",\"calls\":961},{\"caller\":\"api-gateway\",\"callee\":\"payment-service\",\"calls\":1}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "share of 5xx answers (SLO < 1 %): api-gateway 0 %, inventory-service 0 %, order-service 0 %, payment-service n/a",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"(sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[5m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\"})",
+      "data_ref": "metrics:1ad63c43",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"(sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[5m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"api-gateway\"},\"last\":0.0},{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.0},{\"labels\":{\"job\":\"order-service\"},\"last\":0.0},{\"labels\":{\"job\":\"payment-service\"},\"last\":\"NaN\"}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "p95 latency in s (SLO < 0.3): api-gateway 0.0459, order-service 0.0326, inventory-service 0.0219, payment-service n/a",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m])))\"})",
+      "data_ref": "metrics:96d33b22",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m])))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"api-gateway\"},\"last\":0.0458915},{\"labels\":{\"job\":\"order-service\"},\"last\":0.0326321},{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.0218946},{\"labels\":{\"job\":\"payment-service\"},\"last\":\"NaN\"}]}"
+    },
+    {
+      "source": "changes",
+      "summary": "order-service: revision 1, 2/2 ready; newest revision 1 from 2026-12-15T12:48:53Z: first revision",
+      "query": "kubernetes.rollout_history({\"deployment\": \"order-service\"})",
+      "data_ref": "changes:8c1c541a",
+      "timestamp": "2026-12-15T13:05:15.360354Z",
+      "detail": "{\"namespace\":\"opspilot-apps\",\"deployment\":\"order-service\",\"revision\":1,\"replicas\":2,\"ready\":2,\"updated\":2,\"unavailable\":0,\"conditions\":[\"Progressing: NewReplicaSetAvailable\",\"Available: MinimumReplicasAvailable\"],\"revisions\":[{\"revision\":1,\"created\":\"2026-12-15T12:48:53Z\",\"replicas\":2,\"images\":[\"opspilot-order-service:sha-fed36ac\"]}]}"
+    },
+    {
+      "source": "changes",
+      "summary": "api-gateway: revision 1, 1/1 ready; newest revision 1 from 2026-12-15T12:48:53Z: first revision",
+      "query": "kubernetes.rollout_history({\"deployment\": \"api-gateway\"})",
+      "data_ref": "changes:4037ed14",
+      "timestamp": "2026-12-15T13:05:15.360354Z",
+      "detail": "{\"namespace\":\"opspilot-apps\",\"deployment\":\"api-gateway\",\"revision\":1,\"replicas\":1,\"ready\":1,\"updated\":1,\"unavailable\":0,\"conditions\":[\"Progressing: NewReplicaSetAvailable\",\"Available: MinimumReplicasAvailable\"],\"revisions\":[{\"revision\":1,\"created\":\"2026-12-15T12:48:53Z\",\"replicas\":1,\"images\":[\"opspilot-api-gateway:sha-fed36ac\"]}]}"
+    },
+    {
+      "source": "changes",
+      "summary": "4 commits on main in 24 h, newest: feat(agent): five read-only MCP tool servers for the investigation (9.2) (#111) (1912dcc718ee, 2026-12-15T10:48:44Z)",
+      "query": "github.recent_commits({\"hours\": 24, \"limit\": 10})",
+      "data_ref": "changes:d0f5f94a",
+      "timestamp": "2026-12-15T13:05:15.360354Z",
+      "detail": "{\"ref\":\"main\",\"since\":\"2026-12-14T13:05:16Z\",\"path\":null,\"commits\":[{\"sha\":\"1912dcc718ee\",\"time\":\"2026-12-15T10:48:44Z\",\"author\":\"HARITH935\",\"title\":\"feat(agent): five read-only MCP tool servers for the investigation (9.2) (#111)\"},{\"sha\":\"dc2e85af5a02\",\"time\":\"2026-12-15T02:47:34Z\",\"author\":\"HARITH935\",\"title\":\"feat(ml): day4, one more normal day: model-v1's false-alarm rate 8.59 %, target missed again (8.6) (#112)\"},{\"sha\":\"fbb129e2747e\",\"time\":\"2026-12-14T15:42:37Z\",\"author\":\"HARITH935\",\"title\":\"feat(agent): the agent service: an alert becomes an incident, triaged and checkpointed (9.1) (#109)\"},{\"sha\":\"b4e7ccddf12c\",\"time\":\"2026-12-14T13:44:42Z\",\"author\":\"HARITH935\",\"title\":\"docs(ml): one more normal day to re-measure the false-alarm rate, the rule written first (8.6) (#110)\"}]}"
+    },
+    {
+      "source": "k8s",
+      "summary": "all 8 pods in opspilot-apps ready, none restarted (2 finished run-once pods left out)",
+      "query": "kubernetes.get_pods({})",
+      "data_ref": "k8s:07be990c",
+      "timestamp": "2026-12-15T13:05:15.360493Z",
+      "detail": "{\"namespace\":\"opspilot-apps\",\"pods\":[{\"name\":\"opspilot-test-order\",\"app\":\"opspilot-test\",\"phase\":\"Succeeded\",\"ready\":\"0/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:58:26Z\",\"node\":\"opspilot-worker\",\"images\":[\"opspilot-api-gateway:sha-fed36ac\"],\"memory_limit\":\"64Mi\"},{\"name\":\"redis-test\",\"app\":\"redis\",\"phase\":\"Succeeded\",\"ready\":\"0/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:50:27Z\",\"node\":\"opspilot-worker\",\"images\":[\"redis:7.4.12-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f\"],\"memory_limit\":\"32Mi\"},{\"name\":\"api-gateway-9f9d995bb-gbwf6\",\"app\":\"api-gateway\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:53:56Z\",\"node\":\"opspilot-worker\",\"images\":[\"opspilot-api-gateway:sha-fed36ac\"],\"memory_limit\":\"512Mi\"},{\"name\":\"inventory-service-7947b596b5-m7zh9\",\"app\":\"inventory-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T13:02:25Z\",\"node\":\"opspilot-worker2\",\"images\":[\"opspilot-inventory-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"inventory-service-7947b596b5-tj68h\",\"app\":\"inventory-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T13:02:25Z\",\"node\":\"opspilot-worker\",\"images\":[\"opspilot-inventory-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"inventory-service-7947b596b5-w4cqp\",\"app\":\"inventory-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:58:31Z\",\"node\":\"opspilot-worker2\",\"images\":[\"opspilot-inventory-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"order-service-5cdddd9b9b-95sd7\",\"app\":\"order-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:58:58Z\",\"node\":\"opspilot-worker\",\"images\":[\"opspilot-order-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"order-service-5cdddd9b9b-kct54\",\"app\":\"order-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T13:02:26Z\",\"node\":\"opspilot-worker2\",\"images\":[\"opspilot-order-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"payment-service-79b8965fc9-cs8nk\",\"app\":\"payment-service\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:59:16Z\",\"node\":\"opspilot-worker2\",\"images\":[\"opspilot-payment-service:sha-fed36ac\"],\"memory_limit\":\"640Mi\"},{\"name\":\"redis-0\",\"app\":\"redis\",\"phase\":\"Running\",\"ready\":\"1/1\",\"restarts\":0,\"started_at\":\"2026-12-15T12:55:10Z\",\"node\":\"opspilot-worker2\",\"images\":[\"redis:7.4.12-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f\"],\"memory_limit\":\"128Mi\"}]}"
+    },
+    {
+      "source": "k8s",
+      "summary": "14 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7947b596b5-m7zh9; Unhealthy ×12 on Pod/order-service-5cdddd9b9b-kct54; Unhealthy ×1 on Pod/inventory-service-7947b596b5-m7zh9; Unhealthy ×1 on Pod/inventory-service-7947b596b5-tj68h",
+      "query": "kubernetes.get_events({\"minutes\": 30})",
+      "data_ref": "k8s:13261a50",
+      "timestamp": "2026-12-15T13:05:15.360493Z",
+      "detail": "{\"omitted\":148,\"namespace\":\"opspilot-apps\",\"since\":\"2026-12-15T12:35:16Z\",\"events\":[{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-m7zh9\",\"message\":\"Readiness probe failed: HTTP probe failed with statuscode: 503\",\"count\":1,\"last\":\"2026-12-15T13:03:31Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/order-service-5cdddd9b9b-kct54\",\"message\":\"Startup probe failed: Get \\\"http://10.244.2.25:8081/actuator/health/liveness\\\": dial tcp 10.244.2.25:8081: connect: connection refused\",\"count\":12,\"last\":\"2026-12-15T13:03:31Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-m7zh9\",\"message\":\"Startup probe failed: Get \\\"http://10.244.2.24:8083/actuator/health/liveness\\\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\",\"count\":1,\"last\":\"2026-12-15T13:03:27Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-tj68h\",\"message\":\"Readiness probe failed: HTTP probe failed with statuscode: 503\",\"count\":1,\"last\":\"2026-12-15T13:03:26Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-tj68h\",\"message\":\"Startup probe failed: Get \\\"http://10.244.1.25:8083/actuator/health/liveness\\\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\",\"count\":1,\"last\":\"2026-12-15T13:03:22Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-m7zh9\",\"message\":\"Startup probe failed: Get \\\"http://10.244.2.24:8083/actuator/health/liveness\\\": dial tcp 10.244.2.24:8083: connect: connection refused\",\"count\":11,\"last\":\"2026-12-15T13:03:21Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/inventory-service-7947b596b5-tj68h\",\"message\":\"Startup probe failed: Get \\\"http://10.244.1.25:8083/actuator/health/liveness\\\": dial tcp 10.244.1.25:8083: connect: connection refused\",\"count\":9,\"last\":\"2026-12-15T13:03:16Z\"},{\"type\":\"Warning\",\"reason\":\"FailedGetResourceMetric\",\"object\":\"HorizontalPodAutoscaler/payment-service\",\"message\":\"failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)\",\"count\":10,\"last\":\"2026-12-15T12:59:40Z\"},{\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/payment-service-79b8965fc9-cs8nk\",\"message\":\"Startup probe failed: Get \\\"http://10.244.2.23:8082/actuator/health/liveness\\\": dial tcp 10.244.2.23:8082: connect: connection refused\",\"count\":2,\"last\":\"2026-12-15T12:59:26Z\"},{\"type\":\"Warning\",\"reason\":\"FailedGetResourceMetric\",\"object\":\"HorizontalPodAutoscaler/order-service\",\"message\":\"failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)\",\"count\":10,\"last\":\"2026-12-15T12:59:25Z\"},{\"type\":\"Warning\",\"reason\":\"FailedComputeMetricsReplicas\",\"object\":\"HorizontalPodAutoscaler/order-service\",\"message\":\"invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)\",\"count\":10,\"last\":\"2026-12-15T12:59:25Z\"},{\"type\":\"Warning\",\"reason\":\"FailedGetResourceMetric\",\"object\":\"HorizontalPodAutoscaler/payment-service\",\"message\":\"failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API\",\"count\":4,\"last\":\"2026-12-15T12:59:25Z\"},{\"type\":\"Warning\",\"reason\":\"FailedComputeMetricsReplicas\",\"object\":\"HorizontalPodAutoscaler/payment-service\",\"message\":\"invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource…\",\"count\":4,\"last\":\"2026-12-15T12:59:25Z\"},{\"type\":\"Warning\",\"reason\":\"FailedGetResourceMetric\",\"object\":\"HorizontalPodAutoscaler/inventory-service\",\"message\":\"failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)\",\"count\":12,\"last\":\"2026-12-15T12:59:10Z\"}]}"
+    },
+    {
+      "source": "logs",
+      "summary": "order-service: 8 kinds of error/warning in 15 min (46 lines); most often ×7: [Consumer clientId=consumer-order-service-#, groupId=order-service] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:# (id: -# rack: null isFenced: fal…",
+      "query": "loki.top_errors({\"end\": \"2026-12-15T13:05:11Z\", \"minutes\": 15, \"service\": \"order-service\"})",
+      "data_ref": "logs:2b77b0df",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"omitted\":2,\"service\":\"order-service\",\"start\":\"2026-12-15T12:50:11Z\",\"end\":\"2026-12-15T13:05:11Z\",\"scanned\":46,\"capped\":false,\"groups\":[{\"pattern\":\"[Consumer clientId=consumer-order-service-#, groupId=order-service] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:# (id: -# rack: null isFenced: fal…\",\"level\":\"warn\",\"count\":7,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:41Z\",\"example\":\"[Consumer clientId=consumer-order-service-2, groupId=order-service] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:9092 (id: -1 rack: null isFenced: false) disconnected\"},{\"pattern\":\"HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques…\",\"level\":\"warn\",\"count\":6,\"first\":\"2026-12-15T12:54:52Z\",\"last\":\"2026-12-15T13:03:35Z\",\"example\":\"HV000271: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderRequest#com.opspilot.order.dto.CreateOrderRequest(String, List)\",\"trace_id\":\"079d4eb955524a61ee49c0cb8ac5a20a\"},{\"pattern\":\"[Consumer clientId=consumer-order-service-#, groupId=order-service] Connection to node -# (kafka-kafka-bootstrap.opspilot-data.svc/#.#:#) could not be establis…\",\"level\":\"warn\",\"count\":5,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:10Z\",\"example\":\"[Consumer clientId=consumer-order-service-2, groupId=order-service] Connection to node -1 (kafka-kafka-bootstrap.opspilot-data.svc/10.96.79.240:9092) could not be established. Node may not be available.\"},{\"pattern\":\"[Consumer clientId=consumer-order-service-#, groupId=order-service] Connection to node # (kafka-dual-role-#.kafka-kafka-brokers.opspilot-data.svc/#.#:#) could …\",\"level\":\"warn\",\"count\":5,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:09Z\",\"example\":\"[Consumer clientId=consumer-order-service-2, groupId=order-service] Connection to node 0 (kafka-dual-role-0.kafka-kafka-brokers.opspilot-data.svc/10.244.2.14:9092) could not be established. Node may not be available.\"},{\"pattern\":\"HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items\",\"level\":\"warn\",\"count\":3,\"first\":\"2026-12-15T12:54:52Z\",\"last\":\"2026-12-15T13:03:35Z\",\"example\":\"HV000271: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items\",\"trace_id\":\"079d4eb955524a61ee49c0cb8ac5a20a\"},{\"pattern\":\"[Producer clientId=order-service-producer-#] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:# (id: -# rack: null isFenced: false) disconnected\",\"level\":\"warn\",\"count\":3,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:40Z\",\"example\":\"[Producer clientId=order-service-producer-1] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:9092 (id: -1 rack: null isFenced: false) disconnected\"},{\"pattern\":\"[Producer clientId=order-service-producer-#] Connection to node # (kafka-dual-role-#.kafka-kafka-brokers.opspilot-data.svc/#.#:#) could not be established. Nod…\",\"level\":\"warn\",\"count\":3,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:09Z\",\"example\":\"[Producer clientId=order-service-producer-1] Connection to node 0 (kafka-dual-role-0.kafka-kafka-brokers.opspilot-data.svc/10.244.2.14:9092) could not be established. Node may not be available.\"},{\"pattern\":\"[Producer clientId=order-service-producer-#] Connection to node -# (kafka-kafka-bootstrap.opspilot-data.svc/#.#:#) could not be established. Node may not be av…\",\"level\":\"warn\",\"count\":2,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:09Z\",\"example\":\"[Producer clientId=order-service-producer-1] Connection to node -1 (kafka-kafka-bootstrap.opspilot-data.svc/10.96.79.240:9092) could not be established. Node may not be available.\"}]}"
+    },
+    {
+      "source": "logs",
+      "summary": "api-gateway: 3 kinds of error/warning in 15 min (3 lines); most often ×1: Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Command timed out after # …",
+      "query": "loki.top_errors({\"end\": \"2026-12-15T13:05:11Z\", \"minutes\": 15, \"service\": \"api-gateway\"})",
+      "data_ref": "logs:40a3b13a",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"service\":\"api-gateway\",\"start\":\"2026-12-15T12:50:11Z\",\"end\":\"2026-12-15T13:05:11Z\",\"scanned\":3,\"capped\":false,\"groups\":[{\"pattern\":\"Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Command timed out after # …\",\"level\":\"warn\",\"count\":1,\"first\":\"2026-12-15T13:03:18Z\",\"last\":\"2026-12-15T13:03:18Z\",\"example\":\"Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Command timed out after 100 millisecond(s)\",\"trace_id\":\"109775ebd174c007a7fa9de9f12d2e6c\"},{\"pattern\":\"Cannot reconnect to [redis/<unresolved>:#]: Connection refused (connect failed): redis.opspilot-apps.svc.cluster.local/#.#:#\",\"level\":\"warn\",\"count\":1,\"first\":\"2026-12-15T12:55:09Z\",\"last\":\"2026-12-15T12:55:09Z\",\"example\":\"Cannot reconnect to [redis/<unresolved>:6379]: Connection refused (connect failed): redis.opspilot-apps.svc.cluster.local/10.96.32.177:6379\"},{\"pattern\":\"Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Connection initialization …\",\"level\":\"warn\",\"count\":1,\"first\":\"2026-12-15T12:55:05Z\",\"last\":\"2026-12-15T12:55:05Z\",\"example\":\"Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Connection initialization timed out after 100 millisecond(s)\",\"trace_id\":\"7211f39ee57d423ff49e35d7c337114b\"}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "requests per second: api-gateway 46.3, inventory-service 26.6, order-service 10.2, payment-service 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\"})",
+      "data_ref": "metrics:242e92ae",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"api-gateway\"},\"last\":46.2743},{\"labels\":{\"job\":\"inventory-service\"},\"last\":26.5698},{\"labels\":{\"job\":\"order-service\"},\"last\":10.1992},{\"labels\":{\"job\":\"payment-service\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "container restarts in 15 min: redis 0, order-service 0, payment-service 0, api-gateway 0, inventory-service 0, test 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (container) (increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\"}[15m]))\"})",
+      "data_ref": "metrics:5143d52a",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (container) (increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\"}[15m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"container\":\"redis\"},\"last\":0.0},{\"labels\":{\"container\":\"order-service\"},\"last\":0.0},{\"labels\":{\"container\":\"payment-service\"},\"last\":0.0},{\"labels\":{\"container\":\"api-gateway\"},\"last\":0.0},{\"labels\":{\"container\":\"inventory-service\"},\"last\":0.0},{\"labels\":{\"container\":\"test\"},\"last\":0.0},{\"labels\":{\"container\":\"intruder\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "pods available: inventory-service 3, order-service 2, api-gateway 1, payment-service 1",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (deployment) (kube_deployment_status_replicas_available{namespace=\\\"opspilot-apps\\\"})\"})",
+      "data_ref": "metrics:cf839c92",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (deployment) (kube_deployment_status_replicas_available{namespace=\\\"opspilot-apps\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"deployment\":\"inventory-service\"},\"last\":3.0},{\"labels\":{\"deployment\":\"order-service\"},\"last\":2.0},{\"labels\":{\"deployment\":\"api-gateway\"},\"last\":1.0},{\"labels\":{\"deployment\":\"payment-service\"},\"last\":1.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "CPU cores: inventory-service 0.669, order-service 0.337, api-gateway 0.205, payment-service 0.0797, redis 0.0222",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}[5m]))\"})",
+      "data_ref": "metrics:170a7e0f",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}[5m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"container\":\"inventory-service\"},\"last\":0.668501},{\"labels\":{\"container\":\"order-service\"},\"last\":0.337039},{\"labels\":{\"container\":\"api-gateway\"},\"last\":0.20484},{\"labels\":{\"container\":\"payment-service\"},\"last\":0.0797197},{\"labels\":{\"container\":\"redis\"},\"last\":0.0222321}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "memory in use (bytes): inventory-service 1.63e+09, order-service 1.02e+09, payment-service 4.91e+08, api-gateway 4.39e+08, redis 4.39e+06",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (container) (container_memory_working_set_bytes{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"})\"})",
+      "data_ref": "metrics:39723289",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (container) (container_memory_working_set_bytes{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"container\":\"inventory-service\"},\"last\":1634060000.0},{\"labels\":{\"container\":\"order-service\"},\"last\":1023010000.0},{\"labels\":{\"container\":\"payment-service\"},\"last\":490582000.0},{\"labels\":{\"container\":\"api-gateway\"},\"last\":438759000.0},{\"labels\":{\"container\":\"redis\"},\"last\":4390910.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "JVM heap (bytes): inventory-service 2.61e+08, order-service 1.89e+08, payment-service 8.55e+07, api-gateway 6.68e+07",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (jvm_memory_used_bytes{namespace=\\\"opspilot-apps\\\", area=\\\"heap\\\"})\"})",
+      "data_ref": "metrics:d8598cd1",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (jvm_memory_used_bytes{namespace=\\\"opspilot-apps\\\", area=\\\"heap\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"inventory-service\"},\"last\":260950000.0},{\"labels\":{\"job\":\"order-service\"},\"last\":188922000.0},{\"labels\":{\"job\":\"payment-service\"},\"last\":85455900.0},{\"labels\":{\"job\":\"api-gateway\"},\"last\":66776400.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "share of time in GC pauses: api-gateway 0.00198, inventory-service 0.0014, order-service 0.00102, payment-service 0.000407",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m]))\"})",
+      "data_ref": "metrics:d8d22c30",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"api-gateway\"},\"last\":0.00197544},{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.00140068},{\"labels\":{\"job\":\"order-service\"},\"last\":0.00102304},{\"labels\":{\"job\":\"payment-service\"},\"last\":0.000407018}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "database connections in use: inventory-service 0, order-service 0, payment-service 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (hikaricp_connections_active{namespace=\\\"opspilot-apps\\\"})\"})",
+      "data_ref": "metrics:daaf6ba9",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (hikaricp_connections_active{namespace=\\\"opspilot-apps\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.0},{\"labels\":{\"job\":\"order-service\"},\"last\":0.0},{\"labels\":{\"job\":\"payment-service\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "wait for a database connection (s): order-service 0.000205, payment-service 0.000143, inventory-service 0.000114",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\\\"opspilot-apps\\\"}[5m]))\"})",
+      "data_ref": "metrics:4324b036",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\\\"opspilot-apps\\\"}[5m]))\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"order-service\"},\"last\":0.000205491},{\"labels\":{\"job\":\"payment-service\"},\"last\":0.000142678},{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.000114458}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "Kafka consumer lag (messages): inventory-service 0, order-service 0, payment-service 0, opspilot-agent 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (consumergroup) (kafka_consumergroup_lag >= 0)\"})",
+      "data_ref": "metrics:c0b27599",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (consumergroup) (kafka_consumergroup_lag >= 0)\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"consumergroup\":\"inventory-service\"},\"last\":0.0},{\"labels\":{\"consumergroup\":\"order-service\"},\"last\":0.0},{\"labels\":{\"consumergroup\":\"payment-service\"},\"last\":0.0},{\"labels\":{\"consumergroup\":\"opspilot-agent\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "outbox backlog (events not yet sent): inventory-service 0, order-service 0, payment-service 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job) (outbox_backlog_events{namespace=\\\"opspilot-apps\\\"})\"})",
+      "data_ref": "metrics:fff37767",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job) (outbox_backlog_events{namespace=\\\"opspilot-apps\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"inventory-service\"},\"last\":0.0},{\"labels\":{\"job\":\"order-service\"},\"last\":0.0},{\"labels\":{\"job\":\"payment-service\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "metrics",
+      "summary": "open circuit breakers: api-gateway/orders 0, api-gateway/payments 0, api-gateway/products 0, payment-service/payment-provider 0",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-15T13:05:11Z\", \"query\": \"sum by (job, name) (resilience4j_circuitbreaker_state{namespace=\\\"opspilot-apps\\\", state!=\\\"closed\\\"})\"})",
+      "data_ref": "metrics:8c8ec88e",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"query\":\"sum by (job, name) (resilience4j_circuitbreaker_state{namespace=\\\"opspilot-apps\\\", state!=\\\"closed\\\"})\",\"at\":\"2026-12-15T13:05:11Z\",\"series\":[{\"labels\":{\"job\":\"api-gateway\",\"name\":\"orders\"},\"last\":0.0},{\"labels\":{\"job\":\"api-gateway\",\"name\":\"payments\"},\"last\":0.0},{\"labels\":{\"job\":\"api-gateway\",\"name\":\"products\"},\"last\":0.0},{\"labels\":{\"job\":\"payment-service\",\"name\":\"payment-provider\"},\"last\":0.0}]}"
+    },
+    {
+      "source": "traces",
+      "summary": "order-service: 5 failing traces in 15 min; e.g. order-service POST: status ERROR",
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-15T13:05:11Z\", \"limit\": 5, \"minutes\": 15, \"service\": \"order-service\"})",
+      "data_ref": "traces:9c212c5d",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"service\":\"order-service\",\"start\":\"2026-12-15T12:50:11Z\",\"end\":\"2026-12-15T13:05:11Z\",\"traces\":[{\"trace_id\":\"dc5a65d1875df47ea501d52d293353da\",\"start\":\"2026-12-15T13:03:36Z\",\"duration_ms\":9.6,\"root\":\"order-service: POST\",\"services\":[\"order-service\"],\"spans\":2,\"failures\":[{\"service\":\"order-service\",\"operation\":\"POST\",\"message\":null}]},{\"trace_id\":\"8bc19cc8fabc758fddb5a615d3939b15\",\"start\":\"2026-12-15T13:03:35Z\",\"duration_ms\":17.2,\"root\":\"order-service: POST\",\"services\":[\"order-service\"],\"spans\":2,\"failures\":[{\"service\":\"order-service\",\"operation\":\"POST\",\"message\":null}]},{\"trace_id\":\"be56ebca605a878f7db117b3071821ae\",\"start\":\"2026-12-15T13:03:35Z\",\"duration_ms\":10.8,\"root\":\"order-service: POST\",\"services\":[\"order-service\"],\"spans\":2,\"failures\":[{\"service\":\"order-service\",\"operation\":\"POST\",\"message\":null}]},{\"trace_id\":\"98e16e174a88152dc92260041c1f2704\",\"start\":\"2026-12-15T13:03:35Z\",\"duration_ms\":4.6,\"root\":\"order-service: POST\",\"services\":[\"order-service\"],\"spans\":2,\"failures\":[{\"service\":\"order-service\",\"operation\":\"POST\",\"message\":null}]},{\"trace_id\":\"48d85245a6676440e105d94d982250aa\",\"start\":\"2026-12-15T13:03:35Z\",\"duration_ms\":5.4,\"root\":\"order-service: POST\",\"services\":[\"order-service\"],\"spans\":2,\"failures\":[{\"service\":\"order-service\",\"operation\":\"POST\",\"message\":null}]}]}"
+    },
+    {
+      "source": "traces",
+      "summary": "api-gateway: no failing traces in 15 min",
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-15T13:05:11Z\", \"limit\": 5, \"minutes\": 15, \"service\": \"api-gateway\"})",
+      "data_ref": "traces:f9e2f366",
+      "timestamp": "2026-12-15T13:05:11Z",
+      "detail": "{\"service\":\"api-gateway\",\"start\":\"2026-12-15T12:50:11Z\",\"end\":\"2026-12-15T13:05:11Z\",\"traces\":[]}"
+    }
+  ],
+  "hypotheses": [],
+  "root_cause": null,
+  "similar_incidents": [],
+  "plan": null,
+  "approval": null,
+  "recovered": null,
+  "step_count": 8,
+  "token_usage": 0,
+  "timeline": [
+    {
+      "at": "2026-12-15T13:05:14.153998Z",
+      "step": "triage",
+      "summary": "SEV1: api-gateway alarmed (error_share_5xx, restarts)"
+    },
+    {
+      "at": "2026-12-15T13:05:15.358390Z",
+      "step": "dependency_analysis",
+      "summary": "failing: api-gateway (1e+03×), order-service (1e+03×); root candidates: order-service; blast radius: api-gateway; looking at: order-service, api-gateway"
+    },
+    {
+      "at": "2026-12-15T13:05:16.929634Z",
+      "step": "changes_agent",
+      "summary": "3 pieces of evidence: order-service: revision 1, 2/2 ready; newest revision 1 from 2026-12-15T12:48:53Z: first revision | api-gateway: revision 1, 1/1 ready; newest revision 1 from 2026-12-15T12:48:53Z: first revision | 4 commits on main in 24 h, newest: feat(agent): five read-only MCP tool servers for the investigation (9.2) (#111) (1912dcc718ee, 2026-12-15T10:48:44Z)"
+    },
+    {
+      "at": "2026-12-15T13:05:16.046347Z",
+      "step": "k8s_agent",
+      "summary": "2 pieces of evidence: all 8 pods in opspilot-apps ready, none restarted (2 finished run-once pods left out) | 14 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7947b596b5-m7zh9; Unhealthy ×12 on Pod/order-service-5cdddd9b9b-kct54; Unhealthy ×1 on Pod/inventory-service-7947b596b5-m7zh9; Unhealthy ×1 on Pod/inventory-service-7947b596b5-tj68h"
+    },
+    {
+      "at": "2026-12-15T13:05:16.033393Z",
+      "step": "logs_agent",
+      "summary": "2 pieces of evidence: order-service: 8 kinds of error/warning in 15 min (46 lines); most often ×7: [Consumer clientId=consumer-order-service-#, groupId=order-service] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:# (id: -# rack: null isFenced: fal… | api-gateway: 3 kinds of error/warning in 15 min (3 lines); most often ×1: Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Command timed out after # …"
+    },
+    {
+      "at": "2026-12-15T13:05:15.494181Z",
+      "step": "metrics_agent",
+      "summary": "12 pieces of evidence: requests per second: api-gateway 46.3, inventory-service 26.6, order-service 10.2, payment-service 0 | container restarts in 15 min: redis 0, order-service 0, payment-service 0, api-gateway 0, inventory-service 0, test 0 | pods available: inventory-service 3, order-service 2, api-gateway 1, payment-service 1 | CPU cores: inventory-service 0.669, order-service 0.337, api-gateway 0.205, payment-service 0.0797, redis 0.0222 | memory in use (bytes): inventory-service 1.63e+09, order-service 1.02e+09, payment-service 4.91e+08, api-gateway 4.39e+08, redis 4.39e+06 | JVM heap ("
+    },
+    {
+      "at": "2026-12-15T13:05:15.437599Z",
+      "step": "traces_agent",
+      "summary": "2 pieces of evidence: order-service: 5 failing traces in 15 min; e.g. order-service POST: status ERROR | api-gateway: no failing traces in 15 min"
+    },
+    {
+      "at": "2026-12-15T13:05:16.930998Z",
+      "step": "gather",
+      "summary": "25 pieces of evidence (changes 3, k8s 2, logs 2, metrics 15, traces 3); 0 calls without an answer"
+    }
+  ]
+}
