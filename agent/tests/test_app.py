@@ -109,3 +109,30 @@ def test_metrics_text_is_prometheus_format() -> None:
     handler = make_handler()
     for line in metrics_text(handler.counters).splitlines():
         assert line.startswith("# HELP agent_") or line.startswith("# TYPE agent_") or line.startswith("agent_")
+
+
+def test_the_llms_counters_with_a_model() -> None:
+    from app.llm import Gemini, Guarded, LlmCounters, MemoryLedger
+
+    counters = LlmCounters(calls=4, tokens=51_000, cache_hits=1, failed=1)
+    counters.refused["kill_switch"] = 2
+    text = metrics_text(make_handler().counters, counters)
+    for line in (
+        "agent_llm_calls_total 4",
+        "agent_llm_tokens_total 51000",
+        "agent_llm_cache_hits_total 1",
+        'agent_llm_refused_total{reason="kill_switch"} 2',
+        'agent_llm_refused_total{reason="daily"} 0',
+        "agent_llm_failures_total 1",
+    ):
+        assert line in text.splitlines()
+    assert "agent_llm" not in metrics_text(make_handler().counters)  # no model: no LLM lines
+
+    handler = make_handler()
+    handler.llm = Guarded(Gemini("k"), MemoryLedger(), kill_switch=True)
+    app = create_app(Settings(), Parts(MemoryStore(), handler.graph, handler, ConsumerLoop(FakeConsumer([]), handler)))
+    from fastapi.testclient import TestClient
+
+    with TestClient(app) as client:
+        llm = client.get("/status").json()["llm"]
+    assert llm["model"] == "gemini-3.5-flash-lite" and llm["killSwitch"] is True and llm["calls"] == 0

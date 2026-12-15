@@ -31,8 +31,8 @@ alert() {   # event_id incident_id service feature occurredAt [more top signals 
 }
 send() { printf '%s\n' "$1" | kafka kafka-console-producer.sh --topic opspilot.incidents; }
 # Waits until the jq test holds on $1's answer: 90 s at most (an investigation starts five tool servers)
-until_true() {
-  for _ in $(seq 1 90); do
+until_true() {   # <path> <jq condition> [seconds, default 90]
+  for _ in $(seq 1 "${3:-90}"); do
     if get "$1" 2> /dev/null | jq -e "$2" > /dev/null 2>&1; then return 0; fi
     sleep 1
   done

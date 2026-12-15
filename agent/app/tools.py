@@ -51,8 +51,22 @@ class ToolAnswer:
         return f"{self.server}.{self.tool}({json.dumps(self.args, sort_keys=True, ensure_ascii=False)})"
 
 
+@dataclass(frozen=True)
+class ToolSpec:
+    """One tool as its server declares it (MCP's list_tools): what the probe (9.4) offers the LLM."""
+
+    server: str
+    name: str
+    description: str
+    parameters: dict[str, Any]  # its arguments, as JSON Schema
+
+
 class Tools(Protocol):
     def call(self, server: str, tool: str, args: Mapping[str, Any]) -> ToolAnswer: ...
+
+    def describe(self) -> list[ToolSpec]:
+        """Every tool of every server that answers; a server that can't start is left out."""
+        ...
 
 
 Target = StdioServerParameters | MCPServer  # a child process (the agent), or a server object in-process (tests)
@@ -74,6 +88,7 @@ class McpTools:
         self._thread.start()
         self._running: dict[str, _Running] = {}  # only touched inside the loop's thread
         self.started: list[str] = []  # the servers this session started, in order
+        self._specs: list[ToolSpec] | None = None  # describe()'s answer, asked once per session
 
     def call(self, server: str, tool: str, args: Mapping[str, Any]) -> ToolAnswer:
         arguments = dict(args)
@@ -83,6 +98,12 @@ class McpTools:
         except concurrent.futures.TimeoutError:
             future.cancel()
             return ToolAnswer(server, tool, arguments, ok=False, text="no answer in time")
+
+    def describe(self) -> list[ToolSpec]:
+        if self._specs is None:
+            future = asyncio.run_coroutine_threadsafe(self._describe(), self._loop)
+            self._specs = future.result(timeout=len(self._targets) * (START_TIMEOUT_S + self._timeout) + 5)
+        return self._specs
 
     def close(self) -> None:
         try:
@@ -114,6 +135,19 @@ class McpTools:
         if result.is_error:
             return ToolAnswer(server, tool, args, ok=False, text=text)
         return ToolAnswer(server, tool, args, ok=True, text=text, data=dict(result.structured_content or {}))
+
+    async def _describe(self) -> list[ToolSpec]:
+        specs = []
+        for server in self._targets:
+            try:
+                client = await self._client(server)
+                listed = await asyncio.wait_for(client.list_tools(), self._timeout)
+            except Exception as failure:  # noqa: BLE001 (its tools are left out; the others are still offered)
+                log.warning("tool server %s listed no tools: %s", server, clip(_reason(failure), 300))
+                continue
+            for tool in listed.tools:
+                specs.append(ToolSpec(server, tool.name, tool.description or "", dict(tool.input_schema)))
+        return specs
 
     async def _client(self, server: str) -> Client:
         if server not in self._targets:

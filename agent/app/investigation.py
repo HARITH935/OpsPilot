@@ -33,6 +33,7 @@ from typing import Any, Literal
 from langgraph.runtime import Runtime
 
 from app.dependencies import Link, analyse
+from app.llm import Guarded
 from app.state import Alert, Evidence, IncidentState, TimelineEntry
 from app.tools import ToolAnswer, Tools
 from mcp_servers.common import iso
@@ -81,6 +82,7 @@ class Context:
     """What the nodes get besides the state (LangGraph's runtime context: never saved in a checkpoint)."""
 
     tools: Tools | None = None  # None: no investigation (local runs without the tool servers, 9.1's tests)
+    llm: Guarded | None = None  # None: the investigation stops at the evidence (no GEMINI_API_KEY), as in 9.3
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -119,9 +121,9 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
     if result.cycles:
         graph_line += "; calling each other in a circle: " + "; ".join(", ".join(c) for c in result.cycles)
     evidence += [
-        _evidence("traces", links_answer, at, f"who calls whom, last {WINDOW_MIN} min: {graph_line}"),
-        _evidence("metrics", errors, at, f"share of 5xx answers (SLO < 1 %): {_series_line(errors, pct=True)}"),
-        _evidence("metrics", latency, at, f"p95 latency in s (SLO < 0.3): {_series_line(latency)}"),
+        evidence_of("traces", links_answer, at, f"who calls whom, last {WINDOW_MIN} min: {graph_line}"),
+        evidence_of("metrics", errors, at, f"share of 5xx answers (SLO < 1 %): {_series_line(errors, pct=True)}"),
+        evidence_of("metrics", latency, at, f"p95 latency in s (SLO < 0.3): {_series_line(latency)}"),
     ]
     failing_line = ", ".join(f"{s} ({x:.3g}×)" for s, x in sorted(failing.items(), key=lambda i: -i[1])) or "none"
     summary = (
@@ -144,7 +146,7 @@ def metrics_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, 
     evidence = []
     for what, query in METRICS:
         answer = tools.call("prometheus", "query_promql", {"query": query, "at": iso(at)})
-        evidence.append(_evidence("metrics", answer, at, f"{what}: {_series_line(answer)}"))
+        evidence.append(evidence_of("metrics", answer, at, f"{what}: {_series_line(answer)}"))
     return _done("metrics_agent", evidence, runtime)
 
 
@@ -162,7 +164,7 @@ def logs_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any
             )
         else:
             line = f"{service}: no error or warning lines in {WINDOW_MIN} min"
-        evidence.append(_evidence("logs", answer, at, line))
+        evidence.append(evidence_of("logs", answer, at, line))
     return _done("logs_agent", evidence, runtime)
 
 
@@ -182,7 +184,7 @@ def traces_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, A
             )
         else:
             line = f"{service}: no failing traces in {WINDOW_MIN} min"
-        evidence.append(_evidence("traces", answer, at, line))
+        evidence.append(evidence_of("traces", answer, at, line))
     return _done("traces_agent", evidence, runtime)
 
 
@@ -191,8 +193,8 @@ def k8s_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
     pods = tools.call("kubernetes", "get_pods", {})
     events = tools.call("kubernetes", "get_events", {"minutes": 30})
     evidence = [
-        _evidence("k8s", pods, at, _pods_line(pods), now),
-        _evidence("k8s", events, at, _events_line(events), now),
+        evidence_of("k8s", pods, at, _pods_line(pods), now),
+        evidence_of("k8s", events, at, _events_line(events), now),
     ]
     targets = set(targets_of(state))
     restarted = [p for p in pods.data.get("pods", []) if p.get("app") in targets and p.get("restarts", 0) > 0][:2]
@@ -201,7 +203,7 @@ def k8s_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
         lines = answer.data.get("lines", [])
         last = lines[-1] if lines else "(empty)"
         line = f"{pod['name']} before its last restart, last line: {last}"
-        evidence.append(_evidence("k8s", answer, at, line, now))
+        evidence.append(evidence_of("k8s", answer, at, line, now))
     return _done("k8s_agent", evidence, runtime)
 
 
@@ -210,7 +212,7 @@ def changes_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, 
     evidence = []
     for service in targets_of(state):
         answer = tools.call("kubernetes", "rollout_history", {"deployment": service})
-        evidence.append(_evidence("changes", answer, at, _rollout_line(service, answer), now))
+        evidence.append(evidence_of("changes", answer, at, _rollout_line(service, answer), now))
     commits = tools.call("github", "recent_commits", {"hours": 24, "limit": 10})
     listed = commits.data.get("commits", [])
     line = (
@@ -218,12 +220,12 @@ def changes_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, 
         if listed
         else "no commits on main in 24 h"
     )
-    evidence.append(_evidence("changes", commits, at, line, now))
+    evidence.append(evidence_of("changes", commits, at, line, now))
     return _done("changes_agent", evidence, runtime)
 
 
 def gather(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
-    """Where the five specialists meet (9.4 continues from here with the hypotheses)."""
+    """Where the five specialists meet; the LLM's reasoning (app/reasoning.py) continues from here."""
     by_source: dict[str, int] = {}
     for item in state.evidence:
         by_source[item.source] = by_source.get(item.source, 0) + 1
@@ -280,7 +282,7 @@ def _done(step: str, evidence: list[Evidence], runtime: Runtime[Context]) -> dic
     }
 
 
-def _evidence(
+def evidence_of(
     source: Source, answer: ToolAnswer, anchor: datetime, summary: str, timestamp: datetime | None = None
 ) -> Evidence:
     """`anchor`: the alert's moment the round looks at; `timestamp`: when the data is from, if not that (Kubernetes and

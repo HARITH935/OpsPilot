@@ -135,14 +135,17 @@ class IncidentState(BaseModel):
     alerts: Annotated[list[Alert], add_alerts] = []
     alert: dict[str, object] = {}
     severity: Severity | None = None
-    status: Literal["open", "investigating", "resolved"] = "open"
+    # diagnosed: a verified root cause (9.4); escalated: none the agent can stand behind, a human decides
+    status: Literal["open", "investigating", "diagnosed", "escalated", "resolved"] = "open"
     affected_services: list[str] = []
     blast_radius: list[str] = []
     root_candidates: list[str] = []  # the dependency analysis' answer (9.3): where the trouble likely starts
     investigated: list[str] = []  # services already looked at: a later alert from one of them starts no new round
     evidence: Annotated[list[Evidence], add_evidence] = []
-    hypotheses: list[Hypothesis] = []
+    hypotheses: list[Hypothesis] = []  # the surviving ones, the most likely first (9.4)
     root_cause: Hypothesis | None = None
+    probes: int = 0  # targeted probes so far: at most 3 per incident (B5.2's "loops < 3")
+    next_check: str = ""  # what the verifier would check next; the probe's brief
     similar_incidents: list[dict[str, object]] = []
     plan: RemediationPlan | None = None
     approval: Literal["pending", "approved", "rejected"] | None = None

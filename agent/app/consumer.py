@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol
 from pydantic import ValidationError
 
 from app.graph import current, has_alert, run_alert
+from app.llm import Guarded
 from app.state import Alert
 from app.store import Store
 from app.timeline import Publisher, PublishError, step_event
@@ -51,6 +52,7 @@ class Handler:
     counters: Counters = field(default_factory=Counters)
     transient: tuple[type[BaseException], ...] = ()  # errors that mean "try again" (psycopg.OperationalError)
     tools: Callable[[], AbstractContextManager[Tools]] | None = None  # a tool session per alert; None: no investigation
+    llm: Guarded | None = None  # the guarded model (9.4); None: the investigation stops at the evidence
 
     def handle(self, value: bytes | None) -> Outcome:
         try:
@@ -76,7 +78,7 @@ class Handler:
             state = run_alert(self.graph, incident_id, alert)
         else:
             with self.tools() as tools:  # servers start only if the graph investigates; all stop here
-                state = run_alert(self.graph, incident_id, alert, tools)
+                state = run_alert(self.graph, incident_id, alert, tools, self.llm)
         self.counters.investigations += sum(1 for e in state.timeline[before:] if e.step == "gather")
         for entry in state.timeline[before:]:
             log.info("%s: %s", entry.step, entry.summary, extra={"incident_id": incident_id})
@@ -125,6 +127,10 @@ def kafka_consumer(bootstrap: str, topic: str, group: str) -> Consumer:
             # A new group starts at the oldest alert still on the topic, not the next one: an alert published while
             # the agent wasn't running yet is still investigated. Re-reading is safe (seen alerts count once).
             "auto.offset.reset": "earliest",
+            # An alert is handled inside this loop, and a round with the LLM (9.4) takes minutes: 2-8 model calls of
+            # 10-30 s, more when Gemini is busy. Kafka drops a consumer that doesn't poll within this time (default
+            # 5 min); 30 min is above the worst case the timeouts allow, so a slow round is never a "dead" consumer.
+            "max.poll.interval.ms": 1_800_000,
         },
         logger=kafka_logger(),
     )

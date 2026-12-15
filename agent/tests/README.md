@@ -23,4 +23,15 @@ on the recordings, threads, a server that can't start, a tool that hangs, a real
 second round only for a new service, no second copy of the evidence for the same moment, a failed tool kept as
 evidence) and `test_investigation_recorded.py`: the alert
 `investigation-check.sh` sent on the CI cluster, replayed on what the real systems answered then
-(`data/investigation-recorded/`, artifact `investigation-recorded`); it must reach the incident CI reached.
+(`data/investigation-recorded/`, artifact `investigation-recorded`); it must reach the incident CI reached. That
+recording is from a run without the LLM: a newer artifact made with the LLM on also holds the probes' answers, so
+until 9.5 records the model's answers too, refresh it only from a run without the key.
+
+The LLM's part (9.4): `test_llm.py` (the real google-genai SDK against a local fake Gemini: the request on the wire,
+the key in a header and never in the URL, a structured answer, a function call, 429 / not JSON / blocked as reasons;
+the guardrails: the cache, the kill switch, the incident's and the day's budgets; the ledger in memory and Postgres)
+and `test_reasoning.py` (the whole graph with a scripted model: a supported hypothesis becomes the root cause with
+real citations; invented ids, unknown services and categories dropped; "unsure" never confident, so a probe runs a
+tool the model picked; three probes without certainty → escalated; the kill switch and a failed review escalate; the
+routes keep to 25 steps; answers in odd shapes survived, not crashed on; a probe that repeats a query stays
+bounded). No test calls the real Gemini.

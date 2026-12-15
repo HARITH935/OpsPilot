@@ -4,17 +4,21 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Steps 9.1–9.3 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
+**Steps 9.1–9.4 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
 (9.2, [mcp_servers/](mcp_servers/README.md)); the investigation without an LLM (9.3): the dependency graph, the root
-candidates and evidence from five specialists, each piece with its exact query. No LLM yet (9.4).
+candidates and evidence from five specialists, each piece with its exact query; the LLM's part (9.4): Gemini forms
+hypotheses from that evidence, a second call reviews them, up to 3 targeted probes, and a root cause only when the
+review supports it, every citation checked by code. Langfuse tracing and replayable model answers come in 9.5.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
   (AnomalyDetected)     (at least once)   (5-min de-duplication)        │
                                                                         ▼
   triage ─► dependency_analysis ─► metrics · logs · traces · k8s · changes ─► gather      opspilot.timeline
-  (severity)  (Jaeger graph, failing     (in parallel, through the five MCP      (9.4 goes    ◄── AgentStepCompleted
-               services, root candidates) tool servers in this pod)               on here)
+  (severity)  (Jaeger graph, failing     (in parallel, through the five MCP         │       ◄── AgentStepCompleted
+               services, root candidates) tool servers in this pod)                 ▼
+                         hypotheses ─► verifier ─┬─► conclude (diagnosed / escalated)
+                         (Gemini)     (Gemini)   └─► probe (one tool call Gemini picks) ─► verifier   (≤ 3 probes)
 ```
 
 | File | What it does |
@@ -25,7 +29,9 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
 | `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather |
-| `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason |
+| `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason; `describe()` lists every tool as its server declares it (for the probe) |
+| `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`) |
+| `app/reasoning.py` | the reasoning nodes: hypotheses, verifier, probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes that keep to 3 probes and 25 steps |
 | `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`; settings from the environment; JSON log lines |
@@ -45,6 +51,13 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   warning, to be blocked later); the serializer gets the explicit list, so a planted checkpoint can't make the agent
   build arbitrary objects (`tests/test_graph.py` shows the difference).
 - **No password in our code.** The database login reaches libpq as `PGUSER` / `PGPASSWORD` from the `agent-db` Secret.
+- **The model can't cite what isn't there.** Its answers must fit a JSON schema whose `root_service`, `category` and
+  cited ids are lists of the incident's own services, the chaos scenarios' 11 categories and the evidence ids. Code
+  checks again: an id that doesn't exist is removed, a hypothesis left without support is dropped, and only a
+  "supported" verdict with confidence ≥ 0.7 makes a root cause; otherwise the incident is escalated with the reason.
+- **A small free quota, guarded** (Gemini's free tier, `gemini-3.5-flash-lite`): an identical question is answered from
+  the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per incident, 3 000 000 a day; at most 3 probes
+  and 25 graph steps. In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
@@ -57,12 +70,17 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    alarms are 6 minutes apart (C10 in 8.5: 09:27 and 09:33) becomes two.
 3. **A timeline step can be lost** if Kafka is away when it is published (counted in
    `agent_step_publish_failures_total`); the incident itself is not.
-4. **One alert at a time.** An investigation (~30 tool calls, a few seconds) runs inside the Kafka loop, so the next
-   alert waits for it. Fine at the detector's pace; Kafka would only give up on the consumer after 5 minutes.
+4. **One alert at a time.** An investigation (~30 tool calls, a few seconds) and the model's part (2-8 calls, minutes)
+   run inside the Kafka loop, so the next alert waits. Fine at the detector's pace; `max.poll.interval.ms` is 30
+   minutes so a slow round doesn't make Kafka drop the consumer.
+5. **The model's judgement is not graded yet.** Three real calls on CI's recorded 9.3 incident (a planted alert after
+   pods were killed and replaced, every service healthy again) gave "order-service, dependency_down, 0.85", and the
+   first reviewer agreed. A careful engineer would say "transient". The reviewer's instructions were made more
+   sceptical (general rules, not this case's answer); how right it is, scenario by scenario, is 9.6's grading.
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 143 tests; the 8 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 166 tests; the 9 on Postgres skip here
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
@@ -70,4 +88,5 @@ deploy/k3s/investigation-check.sh out/                # + after the load test: t
 ```
 CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Postgres 16 in a service container;
 `images` builds and scans the image (and imports every tool server in it); `k8s` installs it on the three-node
-cluster and runs `agent-check.sh` and `mcp-check.sh`.
+cluster and runs `agent-check.sh` (kill switch on), `mcp-check.sh` and `investigation-check.sh` (the one alert that
+reaches Gemini, with the repository secret `GEMINI_API_KEY`).

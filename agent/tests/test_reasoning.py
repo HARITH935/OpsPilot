@@ -1,0 +1,262 @@
+"""The LLM's half of the investigation (app/reasoning.py, step 9.4) through the real graph: hand-made tool answers in
+C05's shape (test_investigation.FakeTools) and a scripted model that answers what each test says, in the shape the
+request's schema demands. What is checked is what code does with the answers: grounding, the verifier's verdicts,
+the probe loop, the limits, escalation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
+
+from conftest import make_alert
+from langgraph.checkpoint.memory import InMemorySaver
+from test_investigation import AT, FakeTools
+
+from app.graph import build_graph, run_alert, serializer
+from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
+from app.reasoning import MAX_STEPS, after_gather, after_verifier
+from app.state import Hypothesis, IncidentState
+
+Step = dict[str, Any] | Callable[[LlmRequest], dict[str, Any]] | LlmUnavailable
+
+
+class Scripted:
+    """A model that answers from a script, one entry per question; records every question."""
+
+    name = "scripted"
+
+    def __init__(self, *script: Step) -> None:
+        self.script = list(script)
+        self.asked: list[LlmRequest] = []
+
+    def generate(self, request: LlmRequest) -> tuple[dict[str, Any], int]:
+        self.asked.append(request)
+        step = self.script.pop(0)
+        if isinstance(step, LlmUnavailable):
+            raise step
+        return (step(request) if callable(step) else step), 1_000
+
+
+def ref(request: LlmRequest, text: str) -> str:
+    """The id of the first piece of evidence whose line in the prompt contains `text`."""
+    line = next(line for line in request.prompt.splitlines() if line.startswith("[") and text in line)
+    return line[1 : line.index("]")]
+
+
+def hypothesis(
+    r: LlmRequest, service: str, category: str, confidence: float, *cite: str, ids: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    return {
+        "statement": f"{service}: {category}",
+        "root_service": service,
+        "category": category,
+        "confidence": confidence,
+        "supporting": [ref(r, text) for text in cite] + list(ids),
+        "contradicting": [],
+    }
+
+
+def review(
+    r: LlmRequest, hid: str, verdict: str, confidence: float, *cite: str, check: str = "", ids: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    return {
+        "id": hid,
+        "verdict": verdict,
+        "confidence": confidence,
+        "supporting": [ref(r, text) for text in cite] + list(ids),
+        "contradicting": [],
+        "reason": f"{verdict} by the evidence",
+        "next_check": check,
+    }
+
+
+def diagnose(model: Scripted, tools: FakeTools | None = None, **guard: Any) -> IncidentState:
+    graph = build_graph(InMemorySaver(serde=serializer()))
+    llm = Guarded(model, MemoryLedger(), **guard)
+    alert = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+    return run_alert(graph, "inc-1", alert, tools or FakeTools(), llm)
+
+
+ROLLOUT = "env FAULT_ERROR_RATE"  # order-service's new revision (test_investigation's C05 shape)
+CRASHES = "IllegalStateException: injected 500"  # its error logs
+
+
+def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> None:
+    model = Scripted(
+        lambda r: {
+            "hypotheses": [
+                hypothesis(r, "order-service", "faulty_release", 0.8, ROLLOUT, CRASHES),
+                hypothesis(r, "api-gateway", "config_error", 0.2, "api-gateway.error_share_5xx"),
+            ]
+        },
+        lambda r: {
+            "reviews": [
+                review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES),
+                review(r, "h2", "refuted", 0.05, "api-gateway.error_share_5xx"),
+            ]
+        },
+    )
+    state = diagnose(model)
+
+    assert state.status == "diagnosed"
+    root = state.root_cause
+    assert root is not None and (root.root_service, root.category, root.confidence) == (
+        "order-service",
+        "faulty_release",
+        0.85,
+    )
+    by_ref = {e.data_ref: e for e in state.evidence}
+    assert [by_ref[i].source for i in root.supporting] == ["changes", "logs"]  # every citation is real evidence
+    assert [h.id for h in state.hypotheses] == ["h1"]  # h2 refuted
+    assert [r.purpose for r in model.asked] == ["hypotheses", "verify"] and state.token_usage == 2_000
+    steps = [e.step for e in state.timeline]
+    assert steps[-3:] == ["hypotheses", "verifier", "conclude"] and state.step_count == 11
+    assert "h2 refuted" in state.timeline[-2].summary
+
+    first = model.asked[0]  # what the model was shown and allowed to answer
+    schema = first.schema["properties"]["hypotheses"]["items"]["properties"]  # type: ignore[index]
+    assert {"order-service", "redis"} <= set(schema["root_service"]["enum"])  # redis: from the pods, not Jaeger
+    assert schema["supporting"]["items"]["enum"] == [e.data_ref for e in state.evidence]
+    assert "faulty_release" in schema["category"]["enum"] and len(schema["category"]["enum"]) == 11
+    assert '"changes": ["env FAULT_ERROR_RATE' in first.prompt  # the tools' answers, not only the summaries
+
+
+def test_invented_ids_unknown_services_and_categories_are_dropped() -> None:
+    model = Scripted(
+        lambda r: {
+            "hypotheses": [
+                hypothesis(r, "order-service", "faulty_release", 0.9, ids=("changes:deadbeef",)),
+                hypothesis(r, "mystery-service", "faulty_release", 0.9, ROLLOUT),
+                hypothesis(r, "order-service", "code_bug", 0.7, CRASHES, ids=("logs:00000000",)),
+            ]
+        },
+        lambda r: {"reviews": [review(r, "h3", "supported", 0.9, CRASHES, ids=("traces:00000000",))]},
+    )
+    state = diagnose(model)
+
+    made = state.timeline[-3].summary
+    assert "h1: cites no evidence that exists" in made and "h2: unknown service 'mystery-service'" in made
+    assert state.root_cause is not None and state.root_cause.id == "h3"
+    assert len(state.root_cause.supporting) == 1  # the invented ids are gone, the real one stays
+
+
+def test_unsure_is_never_confident_so_a_probe_asks_one_more_question() -> None:
+    tools = FakeTools()
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.6, ROLLOUT)]},
+        lambda r: {"reviews": [review(r, "h1", "unsure", 0.9, ROLLOUT, check="the 5xx share since the rollout")]},
+        {"name": "prometheus__query_promql", "args": {"query": "sum by (job) (up)", "at": AT}},
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.8, ROLLOUT, "probe 1:")]},
+    )
+    state = diagnose(model, tools)
+
+    assert [r.purpose for r in model.asked] == ["hypotheses", "verify", "probe", "verify"]
+    asked = model.asked[2]
+    assert [f.name for f in asked.functions] == ["prometheus__query_promql", "kubernetes__get_pods"]
+    assert "the 5xx share since the rollout" in asked.prompt and "Already asked" in asked.prompt
+    assert ("prometheus", "query_promql", {"query": "sum by (job) (up)", "at": AT}) in tools.calls  # run by code
+    probed = next(e for e in state.evidence if e.summary.startswith("probe 1:"))
+    assert probed.source == "metrics" and probed.query == (
+        'prometheus.query_promql({"at": "2026-12-14T09:00:00Z", "query": "sum by (job) (up)"})'
+    )
+    assert state.status == "diagnosed" and state.probes == 1
+    assert state.root_cause is not None and probed.data_ref in state.root_cause.supporting
+
+
+def test_after_three_probes_without_certainty_a_human_decides() -> None:
+    def unsure(r: LlmRequest) -> dict[str, Any]:
+        return {"reviews": [review(r, "h1", "unsure", 0.5, ROLLOUT, check="something else")]}
+
+    probes = [{"name": "prometheus__query_promql", "args": {"query": f"q{n}", "at": AT}} for n in range(3)]
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.5, ROLLOUT)]},
+        unsure,
+        *(step for p in probes for step in (p, unsure)),
+    )
+    state = diagnose(model)
+
+    assert len(model.asked) == 8 and state.probes == 3
+    assert state.status == "escalated" and state.root_cause is None
+    assert (
+        "after 3 probes" in state.timeline[-1].summary and "best guess: h1 order-service" in state.timeline[-1].summary
+    )
+    assert state.step_count == 17 <= MAX_STEPS
+
+
+def test_the_kill_switch_escalates_without_asking_the_model() -> None:
+    model = Scripted()
+    state = diagnose(model, kill_switch=True)
+
+    assert model.asked == [] and state.status == "escalated" and state.hypotheses == []
+    assert "LLM_KILL_SWITCH" in next(e.summary for e in state.timeline if e.step == "hypotheses")
+
+
+def test_a_failed_verification_is_not_trusted() -> None:
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.95, ROLLOUT)]},
+        LlmUnavailable("Gemini answered 503: overloaded"),
+    )
+    state = diagnose(model)
+
+    assert "not verified: Gemini answered 503" in next(e.summary for e in state.timeline if e.step == "verifier")
+    assert state.status == "escalated" and state.hypotheses[0].confidence < 0.7
+    assert "best guess: h1 order-service faulty_release 0.69" in state.timeline[-1].summary
+
+
+def test_the_routes_keep_within_25_steps_and_3_probes() -> None:
+    llm = SimpleNamespace(context=SimpleNamespace(llm=object()))
+    none = SimpleNamespace(context=SimpleNamespace(llm=None))
+    assert after_gather(IncidentState(incident_id="i", step_count=22), llm) == "hypotheses"  # type: ignore[arg-type]
+    assert after_gather(IncidentState(incident_id="i", step_count=23), llm) == "conclude"  # type: ignore[arg-type]
+    assert after_gather(IncidentState(incident_id="i", step_count=8), none) == "end"  # type: ignore[arg-type]
+
+    h = Hypothesis(
+        id="h1",
+        statement="s",
+        root_service="a",
+        category="code_bug",
+        confidence=0.5,
+        supporting=["x"],
+        contradicting=[],
+    )
+    unsure = {"incident_id": "i", "hypotheses": [h], "next_check": "look", "step_count": 12}
+    assert after_verifier(IncidentState(**unsure)) == "probe"
+    assert after_verifier(IncidentState(**{**unsure, "probes": 3})) == "conclude"
+    assert after_verifier(IncidentState(**{**unsure, "next_check": ""})) == "conclude"
+    assert after_verifier(IncidentState(**{**unsure, "step_count": 23})) == "conclude"
+    sure = h.model_copy(update={"confidence": 0.7})
+    assert after_verifier(IncidentState(**{**unsure, "hypotheses": [sure]})) == "conclude"
+
+
+def test_answers_in_odd_shapes_are_survived_not_crashed_on() -> None:
+    """The schema makes these unlikely, but a crash here would stop the consumer loop, and the cached answer would
+    crash it again after every restart."""
+    model = Scripted(
+        {"hypotheses": [None, "order-service", {"root_service": "order-service", "supporting": "changes:1"}, {}]},
+    )
+    state = diagnose(model)
+    assert state.status == "escalated" and state.hypotheses == []
+
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.5, ROLLOUT)]},
+        lambda r: {"reviews": [review(r, "h1", "unsure", 0.5, ROLLOUT, check="the 5xx share")]},
+        {"name": "kubernetes__get_events", "args": ["order-service"]},  # arguments as a list: the tool gets none
+        {"reviews": {"h1": "supported"}},  # an object instead of a list: no review, so not confident
+    )
+    tools = FakeTools()
+    state = diagnose(model, tools)
+    assert state.status == "escalated" and state.probes == 1 and state.hypotheses[0].confidence < 0.7
+    assert [a for s, t, a in tools.calls if t == "get_events"] == [{"minutes": 30}, {}]  # the specialist's, the probe's
+
+
+def test_a_probe_that_brings_nothing_new_is_still_bounded() -> None:
+    """A repeated query adds no evidence, so the verifier's question is the same and the cache answers it: the loop
+    costs nothing more and still stops at 3 probes."""
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.5, ROLLOUT)]},
+        lambda r: {"reviews": [review(r, "h1", "unsure", 0.5, ROLLOUT, check="the pods")]},
+        {"name": "kubernetes__get_pods", "args": {}},  # the k8s specialist asked exactly this already
+    )
+    state = diagnose(model)
+    assert len(model.asked) == 3 and state.probes == 3 and state.status == "escalated"

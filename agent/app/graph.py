@@ -1,12 +1,15 @@
 """The investigation as a LangGraph graph (Part B §B5.2):
 
     START → triage ─┬─ (nothing new to look at, or no tools) ──────────────────────────────────────────────→ END
-                    └─ dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather → END
+                    └─ dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather ─┐
+      ┌──────────────────────────────────────────── (no LLM: no GEMINI_API_KEY) ─────────────────────────────┤→ END
+      └→ hypotheses → verifier ─┬─ (confident / 3 probes / near 25 steps) → conclude → END                   │
+                                └─ (best < 0.7) → probe → verifier          ←────────────────────────────────┘
 
 triage runs for every alert (9.1); the investigation (9.3, app/investigation.py) on the incident's first alert, and
-again only when a later one brings a service not looked at yet. 9.4 adds the hypotheses and the verifier after
-gather. Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the
-checkpointer, so a restarted pod continues where it stopped instead of starting over. The tool sessions reach the
+again only when a later one brings a service not looked at yet; then the LLM's reasoning (9.4, app/reasoning.py).
+Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the checkpointer,
+so a restarted pod continues where it stopped instead of starting over. The tool session and the LLM reach the
 nodes as LangGraph's runtime context (investigation.Context), which is never saved.
 """
 
@@ -21,6 +24,8 @@ from langgraph.runtime import Runtime
 
 from app import state as state_module
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
+from app.llm import Guarded
+from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
 from app.state import Alert, IncidentState
 from app.tools import Tools
 from app.triage import triage
@@ -54,12 +59,20 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Any:
     for name, node in SPECIALISTS.items():
         graph.add_node(name, node)
     graph.add_node("gather", gather)
+    for name, node in (("hypotheses", hypotheses), ("verifier", verifier), ("probe", probe), ("conclude", conclude)):
+        graph.add_node(name, node)
     graph.add_edge(START, "triage")
     graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", END])
     for name in SPECIALISTS:
         graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
     graph.add_edge(list(SPECIALISTS), "gather")  # a list: gather waits for all five
-    graph.add_edge("gather", END)
+    graph.add_conditional_edges(
+        "gather", after_gather, {"hypotheses": "hypotheses", "conclude": "conclude", "end": END}
+    )
+    graph.add_conditional_edges("hypotheses", after_hypotheses, ["verifier", "conclude"])
+    graph.add_conditional_edges("verifier", after_verifier, ["probe", "conclude"])
+    graph.add_edge("probe", "verifier")
+    graph.add_edge("conclude", END)
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -72,11 +85,14 @@ def config(incident_id: str) -> dict[str, Any]:
     return {"configurable": {"thread_id": incident_id}}
 
 
-def run_alert(graph: Any, incident_id: str, alert: Alert, tools: Tools | None = None) -> IncidentState:
+def run_alert(
+    graph: Any, incident_id: str, alert: Alert, tools: Tools | None = None, llm: Guarded | None = None
+) -> IncidentState:
     """One alert through the graph, on its incident's thread. For a new incident this starts the state; for one that
     joins, the reducer adds it to the alerts already there and triage looks at all of them again. With `tools` the
-    graph may investigate (on the first alert, or when a new service alarms)."""
-    graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=Context(tools=tools))
+    graph may investigate (on the first alert, or when a new service alarms); with `llm` it then reasons."""
+    context = Context(tools=tools, llm=llm)
+    graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=context)
     return current(graph, incident_id)
 
 

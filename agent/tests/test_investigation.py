@@ -15,7 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graph import build_graph, run_alert, serializer
 from app.investigation import METRICS, SLO_ERRORS, SLO_LATENCY
-from app.tools import ToolAnswer
+from app.tools import ToolAnswer, ToolSpec
 
 AT = "2026-12-14T09:00:00Z"  # make_alert's window end: every metric, log and trace is asked for this moment
 LINKS = [  # the shop's real shape (tests/data/mcp-recorded): the gateway in front, the saga's services in a circle
@@ -47,6 +47,15 @@ class FakeTools:
             return ToolAnswer(server, tool, dict(args), ok=False, text="Loki answered 503: too busy")
         data = self._data(server, tool, args)
         return ToolAnswer(server, tool, dict(args), ok=True, text=json.dumps(data), data=data)
+
+    def describe(self) -> list[ToolSpec]:
+        """A few of the real servers' tools, as the probe (9.4) sees them."""
+        query = {"type": "object", "properties": {"query": {"type": "string"}, "at": {"type": "string"}}}
+        pods = {"type": "object", "properties": {"app": {"type": "string"}}}
+        return [
+            ToolSpec("prometheus", "query_promql", "Evaluate a PromQL query at one moment", query),
+            ToolSpec("kubernetes", "get_pods", "The pods of opspilot-apps", pods),
+        ]
 
     def _data(self, server: str, tool: str, args: Mapping[str, Any]) -> dict[str, Any]:
         match server, tool:

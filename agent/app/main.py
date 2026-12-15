@@ -9,6 +9,10 @@ TIMELINE_TOPIC           default opspilot.timeline (AgentStepCompleted out)
 CONSUMER_GROUP           default opspilot-agent
 PORT                     default 9000
 PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD   the database, read by libpq itself (never by our code)
+GEMINI_API_KEY           the LLM (9.4); without it the investigation stops at the evidence
+GEMINI_MODEL             default gemini-3.5-flash-lite
+LLM_KILL_SWITCH          true: no model call at all (incidents are escalated, the reason on their timeline)
+LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS   the token budgets (defaults 200 000 per incident, 3 000 000 a day, UTC)
 
 Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
 GET /api/incidents/{id} (an incident's whole state, read-only).
@@ -34,6 +38,7 @@ from pydantic import BaseModel
 
 from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
+from app.llm import LlmCounters, PostgresLedger, llm_from_env
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
 
@@ -91,6 +96,8 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     checkpointer.setup()  # its own tables, created or migrated: idempotent
     store = PostgresStore(pool)
     store.setup()
+    ledger = PostgresLedger(pool)  # the LLM's cache and the day's tokens
+    ledger.setup()
     graph = build_graph(checkpointer)
     handler = Handler(
         store=store,
@@ -98,6 +105,7 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
         transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
         tools=tools_factory(os.environ),
+        llm=llm_from_env(os.environ, ledger),
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     return Parts(store, graph, handler, ConsumerLoop(consumer, handler)), pool
@@ -139,18 +147,33 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
 
     @app.get("/metrics")
     def metrics() -> Response:
-        return PlainTextResponse(metrics_text(app.state.parts.handler.counters), media_type="text/plain; version=0.0.4")
+        handler = app.state.parts.handler
+        text = metrics_text(handler.counters, handler.llm.counters if handler.llm else None)
+        return PlainTextResponse(text, media_type="text/plain; version=0.0.4")
 
     @app.get("/status")
     def status() -> dict[str, object]:
-        c: Counters = app.state.parts.handler.counters
-        return {
+        handler = app.state.parts.handler
+        c: Counters = handler.counters
+        answer: dict[str, object] = {
             "alerts": c.alerts,
             "stepsPublished": c.steps_published,
             "publishFailures": c.publish_failures,
             "retries": c.retries,
             "investigations": c.investigations,
         }
+        if handler.llm is not None:
+            m = handler.llm.counters
+            answer["llm"] = {
+                "model": handler.llm.model.name,
+                "killSwitch": handler.llm.kill_switch,
+                "calls": m.calls,
+                "tokens": m.tokens,
+                "cacheHits": m.cache_hits,
+                "refused": m.refused,
+                "failed": m.failed,
+            }
+        return answer
 
     @app.get("/api/incidents/{incident_id}")
     def incident(incident_id: str) -> dict[str, object]:
@@ -164,7 +187,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
     return app
 
 
-def metrics_text(c: Counters) -> str:
+def metrics_text(c: Counters, llm: LlmCounters | None = None) -> str:
     lines = [
         "# HELP agent_alerts_total AnomalyDetected messages read, by what became of them",
         "# TYPE agent_alerts_total counter",
@@ -182,6 +205,24 @@ def metrics_text(c: Counters) -> str:
         "# TYPE agent_investigations_total counter",
         f"agent_investigations_total {c.investigations}",
     ]
+    if llm is not None:
+        lines += [
+            "# HELP agent_llm_calls_total questions the model answered (9.4)",
+            "# TYPE agent_llm_calls_total counter",
+            f"agent_llm_calls_total {llm.calls}",
+            "# HELP agent_llm_tokens_total tokens those answers cost",
+            "# TYPE agent_llm_tokens_total counter",
+            f"agent_llm_tokens_total {llm.tokens}",
+            "# HELP agent_llm_cache_hits_total questions answered from the cache, at no cost",
+            "# TYPE agent_llm_cache_hits_total counter",
+            f"agent_llm_cache_hits_total {llm.cache_hits}",
+            "# HELP agent_llm_refused_total questions a guardrail refused: kill switch, incident or daily budget",
+            "# TYPE agent_llm_refused_total counter",
+            *(f'agent_llm_refused_total{{reason="{k}"}} {v}' for k, v in llm.refused.items()),
+            "# HELP agent_llm_failures_total questions the model was asked but gave no usable answer to",
+            "# TYPE agent_llm_failures_total counter",
+            f"agent_llm_failures_total {llm.failed}",
+        ]
     return "\n".join(lines) + "\n"
 
 

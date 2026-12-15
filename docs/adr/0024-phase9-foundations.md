@@ -166,3 +166,51 @@ How decision 1's "code gathers the evidence" was built ([`agent/app/investigatio
   were counted as "not well", so they are now left out and counted. And the exporter's Kafka lag -1 ("no committed
   offset yet") was summed as a number, so the query now keeps only `>= 0`. The check asserts the first two on the
   cluster. The recording comes from the run after the fix, since a recording must match the queries that replay it.
+
+## Addendum 3 (2026-12-15): the LLM's part (9.4)
+How decisions 1, 2 and 5 were built ([`agent/app/llm.py`](../../agent/app/llm.py),
+[`reasoning.py`](../../agent/app/reasoning.py)). **Harith's choices, 2026-12-15:** Gemini, not OpenAI (OpenAI has no
+dependable free API tier); `gemini-3.5-flash-lite` (the most free requests a day, ~500 by third-party reports, against
+~20 for Flash); the k8s workflow may call the real model on every run; up to 3 real calls from the laptop while
+building. The key is the repository secret `GEMINI_API_KEY`; in the cluster a Secret (`agent-gemini`, key `key`).
+- **The graph:** `gather → hypotheses → verifier → (probe → verifier, at most 3) → conclude`. Without a key the
+  graph ends at gather, as in 9.3.
+- **The model:** `google-genai` 3.9 (no LangChain), temperature 0 with a fixed seed, thinking level LOW (thinking
+  tokens count), 3 attempts on 429 / 5xx, 60 s each. Answers are JSON in a given schema, or one function call (the
+  probe), which our code runs; the SDK's automatic function calling is off.
+- **Grounding by construction, then checked:** in the answer's schema `root_service` is an enum of the services the
+  evidence names (Jaeger's graph, the pods, the alerts), `category` an enum of the chaos scenarios' 11 ground-truth
+  categories with general meanings (the model sees the label set 9.6 grades, never an answer), cited ids an enum of
+  the evidence ids. Code checks again: ids that don't exist are removed, a hypothesis without support is dropped, and
+  only a "supported" verdict with confidence ≥ 0.7 makes a root cause.
+- **The verifier is told it didn't write the hypotheses**, that the alert says something was unusual but not why, that
+  a fault which healed by itself is "transient", and that startup warnings are normal. These are general rules,
+  written after the smoke test below. "Unsure" is capped below 0.7 in code.
+- **The probe** offers every tool the five servers declare (MCP's `list_tools`, 15 tools) as function declarations,
+  with the alert's moment to pass as `at` / `end`. Its answer becomes evidence ("probe N: …"). At most 3 per incident,
+  not per round.
+- **Conclusions:** `status` gains `diagnosed` (a root cause the review supports) and `escalated` (none: the reason
+  and the best guess on the timeline, for a human). An LLM that can't be asked (kill switch, budget, an error)
+  escalates; the agent never guesses without it. Two state fields join B5.1: `probes`, `next_check`.
+- **Guardrails** (decision 5): an identical question (model, instructions, prompt, schema) is answered from the
+  cache (Postgres `agent_llm_cache`, no expiry: same question, same answer); `LLM_KILL_SWITCH=true` refuses every
+  model call (the cache still answers, as it calls nothing); 200 000 tokens per incident (`token_usage`) and
+  3 000 000 a day, UTC (`agent_llm_usage`, so it holds across pods and restarts); 25 graph steps (the routes leave
+  room for conclude). Counters on `/metrics` (`agent_llm_*`) and `/status`.
+- **Kafka:** a round with the model takes minutes inside the consumer loop, so `max.poll.interval.ms` goes from
+  5 to 30 minutes (above the worst case the timeouts allow).
+- **CI:** `agent-check.sh` runs with the kill switch on, and checks that its rounds end escalated and the model was
+  never asked. `investigation-check.sh` switches it off for its one alert (a helm upgrade, a new pod) and checks
+  hypotheses, cited ids, the review and the conclusion. A busy Gemini (429 / 500 / 503 / no answer) is a warning,
+  because Google's capacity is not ours to prove; a request it rejects (400) fails the run.
+- **The smoke test (3 real calls, ~35 000 tokens)** on CI's recorded 9.3 incident:
+  - The schemas with their enums and the 15 real tool declarations (`anyOf` with null included) were accepted.
+  - One 503 ("high demand") was retried by the SDK.
+  - A hypothesis call was ~13 000 tokens for a 31 000-character prompt.
+  - The probe picked a sensible query and passed the alert's moment.
+  - The judgement was weak. The scene was pods killed and replaced, a planted alert, everything healthy again. The
+    model said "order-service, dependency_down, 0.85", and the reviewer agreed word for word, noting the 0 % 5xx
+    without lowering anything. That is why the reviewer's instructions above were written. 9.6 grades it on the
+    12 scenarios.
+- **Recordings:** the 9.3 replay data stays the one recorded without the model. A recording made with it on also holds
+  the probes' answers, so it can't be replayed without the model's answers, which 9.5 records (cassettes).
