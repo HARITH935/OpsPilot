@@ -4,7 +4,8 @@
 # killed pods coming back (pod-kill-check.sh, step 4.7b), the HPAs under real load (hpa-check.sh, step 4.7a) and the
 # observability stack scraping the shop and taking traces and logs (obs-up.sh before the shop, obs-check.sh at the
 # end; steps 6.1, 6.2a), with our dashboards and SLO alert rules (6.5; the rules first tested by promtool), and the
-# agent built from the checkout and put through its paces (agent-up.sh, agent-check.sh; step 9.1). Runs on every pull
+# agent built from the checkout and put through its paces (agent-up.sh, agent-check.sh; step 9.1), its five read-only
+# tool servers against the real systems (mcp-check.sh; step 9.2, answers recorded for the tests). Runs on every pull
 # request to main and every push to main that can change what it installs (deploy/helm, deploy/k3s, deploy/k8s,
 # loadgen, agent, this file, the tools script). A PR can only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -107,6 +108,8 @@ jobs:
       # an incident, a duplicate, a join, and the pod replaced without losing the incident
       - name: The agent
         run: deploy/k3s/agent-up.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # for its github tool server (read-only here: permissions above)
       - name: An alert becomes an incident, counts once, joins, and survives a restart
         run: deploy/k3s/agent-check.sh
       # From outside the cluster, like a customer: the runner's localhost:80 → kind → Traefik → Gateway API → the shop
@@ -136,6 +139,19 @@ jobs:
       # (6.4), our SLO rules, a rate-limited burst, and every panel of our six dashboards with data (6.5)
       - name: Metrics, traces, logs and dashboards work, alerts arrive, Grafana takes our password
         run: deploy/k3s/obs-check.sh
+      # Step 9.2: the agent's tool servers, each a child process in the agent's pod spoken to over MCP, against this
+      # cluster's Prometheus, Loki, Jaeger and Kubernetes API, and GitHub; after the load test and the pod kills, so
+      # there are restarts, events, traces and logs to find. Its ServiceAccount: read-only, opspilot-apps only.
+      - name: The agent's tools answer from the real systems, read-only
+        run: deploy/k3s/mcp-check.sh mcp-recorded
+      # What the real systems answered, kept 14 days: the tool servers' tests replay these (agent/tests/data)
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-recorded
+          path: mcp-recorded/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: The pods run on the two workers, none on the control plane
         run: |
           kubectl get pods --namespace opspilot-apps --output wide

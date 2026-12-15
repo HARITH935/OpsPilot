@@ -25,6 +25,18 @@ database:
   name: agent
   secret: agent-db
 
+# The five read-only tool servers (step 9.2, agent/mcp_servers/): where each one asks. The agent starts them as child
+# processes in this pod and speaks MCP with them over stdin/stdout (ADR 0024 decision 3).
+tools:
+  prometheusUrl: http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090
+  lokiUrl: http://loki.opspilot-obs.svc:3100
+  jaegerUrl: http://jaeger.opspilot-obs.svc:16686   # its query API and web UI
+  kubernetes:
+    namespaces: [opspilot-apps]   # where the agent may look: a read-only Role in each (templates/rbac.yaml)
+  github:
+    repository: HARITH935/OpsPilot   # public: read without a token
+    tokenSecret: ""                  # optional: a Secret in this namespace with the key "token"
+
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
 resources:
@@ -35,8 +47,9 @@ resources:
     memory: 512Mi
 
 # Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml); this pod may only be scraped
-# by Prometheus and reach Kafka and Postgres. Their own rules must also let it in (deploy/helm/kafka and
-# deploy/helm/postgres values, networkPolicy.clients).
+# by Prometheus and reach Kafka, Postgres, the observability stack (for its tools) and HTTPS. Kafka's and Postgres'
+# own rules must also let it in (deploy/helm/kafka and deploy/helm/postgres values, networkPolicy.clients);
+# opspilot-obs has no rules of its own.
 networkPolicy:
   enabled: true
   prometheus:
@@ -50,3 +63,16 @@ networkPolicy:
     namespace: opspilot-data
     podLabels: {cnpg.io/cluster: postgres}
     port: 5432
+  observability:          # what the prometheus, loki and jaeger tools ask
+    - namespace: opspilot-obs
+      podLabels: {app.kubernetes.io/name: prometheus}
+      port: 9090
+    - namespace: opspilot-obs
+      podLabels: {app.kubernetes.io/name: loki}
+      port: 3100
+    - namespace: opspilot-obs
+      podLabels: {app.kubernetes.io/name: jaeger}
+      port: 16686
+  # HTTPS to any address: the Kubernetes API (the Service's 443, or 6443 on kind's control-plane node, depending on
+  # where the rule is checked) and GitHub's API, whose addresses change. Gemini and Langfuse (9.4, 9.5) need it too.
+  httpsPorts: [443, 6443]

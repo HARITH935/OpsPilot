@@ -19,7 +19,8 @@ spec:
       labels:
         {{- include "agent.labels" . | nindent 8 }}
     spec:
-      automountServiceAccountToken: false   # 9.1 never talks to the Kubernetes API (the read-only access comes in 9.2)
+      serviceAccountName: {{ .Chart.Name }}   # read-only in tools.kubernetes.namespaces (rbac.yaml), for the kubernetes tool
+      automountServiceAccountToken: true    # its token + the cluster's CA in /var/run/secrets/kubernetes.io/serviceaccount
       enableServiceLinks: false             # no automatic *_PORT variables from the namespace's Services
       securityContext:                      # passes the "restricted" Pod Security level
         runAsNonRoot: true
@@ -68,6 +69,25 @@ spec:
               value: opspilot-agent
             - name: HOME                # no home directory in the image; libraries that cache something look here
               value: /tmp
+            # The five tool servers (9.2, mcp_servers/): child processes of the agent, each given only its own
+            # variables from this list (mcp_servers/launch.py). KUBERNETES_SERVICE_HOST/PORT come from Kubernetes.
+            - name: PROMETHEUS_URL
+              value: {{ .Values.tools.prometheusUrl | quote }}
+            - name: LOKI_URL
+              value: {{ .Values.tools.lokiUrl | quote }}
+            - name: JAEGER_URL
+              value: {{ .Values.tools.jaegerUrl | quote }}
+            - name: K8S_NAMESPACES      # the kubernetes tool refuses any other namespace (and RBAC would too)
+              value: {{ join "," .Values.tools.kubernetes.namespaces | quote }}
+            - name: GITHUB_REPOSITORY
+              value: {{ .Values.tools.github.repository | quote }}
+            {{- with .Values.tools.github.tokenSecret }}
+            - name: GITHUB_TOKEN        # optional, but without one GitHub allows only 60 requests an hour per IP address
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: token
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true    # only /tmp below is writable

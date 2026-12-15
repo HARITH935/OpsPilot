@@ -14,6 +14,7 @@ templates and applies them as one **release**, which can be upgraded, tested and
 | [`opspilot`](opspilot/) | the umbrella: the four services, each a copy of `service` ([ADR 0012](../../docs/adr/0012-one-generic-service-chart.md)) | 4.4 |
 | [`monitoring`](monitoring/) | our six Grafana dashboards and three SLO alert rules, as code; read by kube-prometheus-stack | 6.5 |
 | [`anomaly-detector`](anomaly-detector/) | the anomaly detector (one pod in `opspilot-agent`): Deployment, Service, ServiceMonitor, its network rules ([ADR 0021](../../docs/adr/0021-phase8-foundations.md) addendum 7) | 8.4 |
+| [`agent`](agent/) | the investigating agent (one pod in `opspilot-agent`): Deployment, Service, ServiceMonitor, its network rules; a ServiceAccount allowed only get / list on pods, logs, events, Deployments and ReplicaSets in `opspilot-apps`, for its Kubernetes tool ([ADR 0024](../../docs/adr/0024-phase9-foundations.md)) | 9.1, 9.2 |
 
 ## postgres
 Needs the CloudNativePG operator and the logins' Secrets in the namespace: on the local cluster both come from

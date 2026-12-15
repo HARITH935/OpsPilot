@@ -18,6 +18,11 @@ RUN uv python install 3.11.18 \
  && cd /opt/python/cpython-3.11.18-* \
  && rm -rf lib/python3.11/site-packages/pip lib/python3.11/site-packages/pip-*.dist-info lib/python3.11/ensurepip/_bundled bin/pip* \
  && test -z "$(find . -maxdepth 4 -path '*site-packages/pip*')"
+# The certificates of the public CAs, for HTTPS to GitHub (9.2) and later Gemini and Langfuse. Only their bundle goes to
+# the run image (below): the package itself would bring the openssl program along.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 # Only the app's own dependencies: no pytest / ruff (the dev group). --locked: refused if uv.lock is out of date.
 RUN uv sync --locked --no-default-groups --python 3.11.18
@@ -26,7 +31,7 @@ RUN uv sync --locked --no-default-groups --python 3.11.18
 FROM ubuntu:24.04
 LABEL org.opencontainers.image.source="https://github.com/HARITH935/OpsPilot" \
       org.opencontainers.image.title="opspilot-agent" \
-      org.opencontainers.image.description="OpsPilot agent: investigates each AnomalyDetected (LangGraph, Postgres checkpoints)"
+      org.opencontainers.image.description="OpsPilot agent: investigates each AnomalyDetected (LangGraph, Postgres checkpoints, MCP tools)"
 # Ubuntu's security fixes since the base image was made, then the user it runs as (no password, shell or home)
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
@@ -35,8 +40,12 @@ RUN apt-get update \
  && useradd --system --uid 10001 --gid opspilot --no-create-home --shell /usr/sbin/nologin opspilot
 COPY --from=python /opt/python /opt/python
 COPY --from=python /opt/venv /opt/venv
+# Where this Python's OpenSSL looks for trusted CAs by default (ssl.get_default_verify_paths()): the tool servers run
+# as child processes with a trimmed environment, so SSL_CERT_FILE could not reach them; the default path always does
+COPY --from=python /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem
 WORKDIR /srv
 COPY app/ ./app/
+COPY mcp_servers/ ./mcp_servers/
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

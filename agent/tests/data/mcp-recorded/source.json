@@ -1,0 +1,8 @@
+{
+  "what": "What the real systems answered to deploy/k3s/mcp-check.sh: check.py's calls in the agent's pod on the CI cluster (k8s workflow), artifact mcp-recorded",
+  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/49449495274",
+  "commit": "ed1989feff0a151c65a56eb877d5e453b5e8fa47",
+  "recorded_at": "2026-12-15T03:05:53Z",
+  "planted_trace": "166f053901c1d391d660fe7369b72c1b",
+  "changed_after_download": "github.jsonl: the commit authors' addresses replaced in commit.verification.payload (GitHub's signed commit text) as well, the way the fixed common.redacted() now does while recording; this run's recorder replaced only the email fields. Nothing else changed."
+}

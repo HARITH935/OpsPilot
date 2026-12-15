@@ -79,3 +79,45 @@ What constrains it:
   and the evidence-grounding rate (B7) is high by construction. The targeted probe keeps a bounded agentic step.
 - Prompts and evidence leave CI for Langfuse Cloud (lab data only).
 - Not learned here: self-hosting Langfuse (ClickHouse, S3). Say so if asked.
+
+## Addendum 1 (2026-12-14): the tool servers (9.2)
+How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.md)):
+- **MCP SDK 2.3** (`mcp>=2.3,<2.4`, released 2026-10-02): its server class is `MCPServer`, its client one `Client` that
+  takes a child process (stdio), a URL, or a server object in-process (the tests).
+- **HTTP with Python's own `urllib`, for all five servers.** The tech stack table lists the `kubernetes` Python client and
+  PyGithub for the agent. Neither is used: each tool here is one or two GET requests, the detector and the chaos
+  runner already speak to Prometheus this way, and one HTTP layer means one way to time out, cap, record and replay
+  for all five. Two packages fewer (with their own dependencies) in the image, in line with decision 2. Harith
+  confirmed this on 2026-12-15, with the libraries as the alternative. Phase 10's writes (rollback, restart, scale,
+  a pull request) can take either route. That choice is made there.
+- **Each answer is compact JSON of at most 4 KB, and the same data structured.** The text is what a model reads
+  (9.4), the structure is what code reads (9.3). Too long → items dropped from the least useful end, counted in
+  `omitted`.
+- **Time limits: 8 s for a tool's HTTP requests together, 10 s for the agent's wait.** A slow Prometheus then reports
+  "did not answer within 8 s" instead of the call just vanishing.
+- **Kubernetes access: get / list on pods, pods/log, events, Deployments and ReplicaSets, in `opspilot-apps` only**
+  (`K8S_NAMESPACES`, one Role per namespace). The shop and its Redis live there. Postgres and Kafka (`opspilot-data`)
+  are seen through their metrics. No Secrets, no ConfigMaps, no exec. `rollout_history` compares each revision's pod
+  template with the one before, because the chaos faults are exactly such changes (an env var, an image).
+- **Network:** the agent may reach Prometheus, Loki and Jaeger by pod label, and TCP 443/6443 at any address: the
+  Kubernetes API and GitHub (Gemini and Langfuse need the same later). opspilot-obs has no rules of its own.
+- **Jaeger: traces through API v3, the dependency links through the web UI's JSON API.** Planned was the web UI's
+  API for all three tools (`/api/traces`, `/api/dependencies`). The first CI run showed Jaeger 2.23 had removed that
+  API's trace search: `/api/traces?service=…` answered "404 page not found", and the tool read a 404 as "no traces"
+  and passed without finding anything. So `find_error_traces` and `get_trace` use `/api/v3/traces` (OTLP JSON, the
+  API obs-check.sh reads; `query.attributes={"error":"true"}` matches a span whose status is ERROR), and only
+  `/api/dependencies`, which v3 lacks, stays on the old API. "No traces" is now only Jaeger's own JSON answer
+  (`{"error": {"httpCode": 404, "message": "No traces found"}}`); any other 404 is an error the agent sees.
+- **`open_pull_request` waits for Phase 10:** it writes. 9.2 is read-only.
+- **GitHub with a token in CI.** The repository is public, so the github server works without one, but then GitHub
+  allows 60 requests an hour per IP address, and CI runners share theirs with other people's jobs: the third CI run
+  got "API rate limit exceeded". The k8s workflow gives `agent-up.sh` its own `GITHUB_TOKEN` (read-only, valid for
+  the job only), stored as the Secret `agent-github` (`tools.github.tokenSecret`).
+- **The recorded answers come from the CI cluster:** `mcp-check.sh` plants a failing trace and an error log, proves the
+  read-only rights with `kubectl auth can-i`, runs every tool over MCP in the agent's pod, and uploads what the
+  real systems answered. E-mail addresses are replaced as they are recorded, because recordings end up in Git: each
+  address an answer gives in a field named `email` (GitHub's commits carry their authors'), wherever in that answer
+  it appears. It took two CI runs to get right. Run 1 used an address-shaped pattern, which also matched
+  `n+@pytest.fixture` inside a diff (the `n` of a `\n`), cut the escape in half and left a broken recording. Run 2
+  replaced only the `email` fields, and the address stayed in `commit.verification.payload`, the signed commit text
+  GitHub returns ("author Name <address> …"). The test now checks both places.
