@@ -109,6 +109,10 @@ How decision 3 was built ([`agent/mcp_servers/`](../../agent/mcp_servers/README.
   `/api/dependencies`, which v3 lacks, stays on the old API. "No traces" is now only Jaeger's own JSON answer
   (`{"error": {"httpCode": 404, "message": "No traces found"}}`); any other 404 is an error the agent sees.
 - **`open_pull_request` waits for Phase 10:** it writes. 9.2 is read-only.
+- **GitHub with a token in CI.** The repository is public, so the github server works without one, but then GitHub
+  allows 60 requests an hour per IP address, and CI runners share theirs with other people's jobs: the third CI run
+  got "API rate limit exceeded". The k8s workflow gives `agent-up.sh` its own `GITHUB_TOKEN` (read-only, valid for
+  the job only), stored as the Secret `agent-github` (`tools.github.tokenSecret`).
 - **The recorded answers come from the CI cluster:** `mcp-check.sh` plants a failing trace and an error log, proves the
   read-only rights with `kubectl auth can-i`, runs every tool over MCP in the agent's pod, and uploads what the
   real systems answered. E-mail addresses are replaced as they are recorded, because recordings end up in Git: each

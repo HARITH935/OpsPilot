@@ -1,7 +1,8 @@
 """The github tool server (Part B §B5.3, step 9.2): recent commits, one commit's diff, and a file. Read-only: B5.3's
 open_pull_request is a write and comes with the code fixes in Phase 10.
     GITHUB_REPOSITORY=owner/repo python -m mcp_servers.github
-GITHUB_TOKEN is optional: the repository is public, and without a token GitHub allows 60 requests an hour.
+GITHUB_TOKEN is optional (the repository is public), but without one GitHub allows only 60 requests an hour per IP
+address, and CI runners share theirs with other people's jobs: the k8s workflow passes the workflow's own token.
 """
 
 from __future__ import annotations
@@ -177,7 +178,7 @@ def _decoded(found: dict[str, Any]) -> str:
 def github_http(env: Mapping[str, str]) -> UrlHttp:
     repository = env["GITHUB_REPOSITORY"]  # owner/name, e.g. HARITH935/OpsPilot
     api = env.get("GITHUB_API_URL", "https://api.github.com")
-    token = env.get("GITHUB_TOKEN")
+    token = env.get("GITHUB_TOKEN", "").strip()  # a line break from a file or a Secret would break the header
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",

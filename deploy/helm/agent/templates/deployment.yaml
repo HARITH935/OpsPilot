@@ -82,7 +82,7 @@ spec:
             - name: GITHUB_REPOSITORY
               value: {{ .Values.tools.github.repository | quote }}
             {{- with .Values.tools.github.tokenSecret }}
-            - name: GITHUB_TOKEN        # optional: GitHub allows 60 requests an hour without one, 5000 with
+            - name: GITHUB_TOKEN        # optional, but without one GitHub allows only 60 requests an hour per IP address
               valueFrom:
                 secretKeyRef:
                   name: {{ . }}

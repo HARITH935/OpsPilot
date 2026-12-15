@@ -21,8 +21,18 @@ echo "::endgroup::"
 # The agent's database is created by the postgres chart (shop-up.sh); its login Secret by secrets-from-env.sh
 kubectl wait database/postgres-agent --namespace opspilot-data --for=jsonpath='{.status.applied}'=true --timeout 2m
 kubectl apply -f deploy/k8s/namespaces.yaml -f deploy/k8s/network-policies.yaml
+
+# The github tool server's token (step 9.2), if GITHUB_TOKEN is set: in CI the workflow's own, read-only and gone when
+# the job ends. Without one GitHub allows 60 requests an hour per IP address, and CI runners share theirs with other
+# people's jobs: the third CI run of mcp-check.sh got "API rate limit exceeded". Through a pipe, never in argv.
+github=()
+if [[ -n ${GITHUB_TOKEN:-} ]]; then
+  kubectl create secret generic agent-github --namespace opspilot-agent \
+      --from-file token=<(printf '%s' "$GITHUB_TOKEN") --dry-run=client -o yaml | kubectl apply -f -
+  github=(--set tools.github.tokenSecret=agent-github)
+fi
 if ! helm upgrade --install --reset-values agent deploy/helm/agent --namespace opspilot-agent \
-    --set image.tag="$TAG" --wait --timeout 5m; then
+    --set image.tag="$TAG" ${github[@]+"${github[@]}"} --wait --timeout 5m; then
   kubectl describe pods --namespace opspilot-agent -l app.kubernetes.io/name=agent | tail -30 || true
   kubectl logs --namespace opspilot-agent deploy/agent --tail=50 || true
   exit 1

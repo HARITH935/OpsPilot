@@ -752,8 +752,10 @@ def test_github_sends_its_token_only_when_there_is_one() -> None:
     plain = github.github_http({"GITHUB_REPOSITORY": "o/r"})
     assert plain._base == "https://api.github.com/repos/o/r" and plain._headers is not None
     assert "Authorization" not in plain._headers() and plain._headers()["User-Agent"] == "opspilot-agent"
-    with_token = github.github_http({"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t0ken"})
+    with_token = github.github_http({"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t0ken\n"})  # a Secret's line break
     assert with_token._headers is not None and with_token._headers()["Authorization"] == "Bearer t0ken"
+    empty = github.github_http({"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": " "})  # set, but to nothing
+    assert empty._headers is not None and "Authorization" not in empty._headers()
 
 
 # ── launching: each server with only its own settings, spoken to over stdio ──────────────────────────────────────────

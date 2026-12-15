@@ -108,6 +108,8 @@ jobs:
       # an incident, a duplicate, a join, and the pod replaced without losing the incident
       - name: The agent
         run: deploy/k3s/agent-up.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # for its github tool server (read-only here: permissions above)
       - name: An alert becomes an incident, counts once, joins, and survives a restart
         run: deploy/k3s/agent-check.sh
       # From outside the cluster, like a customer: the runner's localhost:80 → kind → Traefik → Gateway API → the shop
