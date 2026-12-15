@@ -78,6 +78,7 @@ class FakeTools:
                         "restarts": 2,
                     },
                     {"name": "redis-0", "app": "redis", "phase": "Running", "ready": "1/1", "restarts": 0},
+                    {"name": "redis-test", "app": "redis", "phase": "Succeeded", "ready": "0/1", "restarts": 0},
                 ]
                 return {"pods": pods}
             case "kubernetes", "get_events":
@@ -123,6 +124,8 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     assert logs.timestamp == T0 and "×41: IllegalStateException: injected 500" in logs.summary
     rollout = by_query['kubernetes.rollout_history({"deployment": "order-service"})']
     assert "env FAULT_ERROR_RATE: (none) → 0.3" in rollout.summary  # the fault itself, as a Deployment change
+    pods = by_query["kubernetes.get_pods({})"]  # the finished helm test pod is not "not well"
+    assert pods.summary.startswith("1 of 2 pods not well (1 finished run-once pods left out): order-service-7d9-x1")
     alert = next(e for e in state.evidence if e.data_ref.startswith("alert:"))
     assert "api-gateway.error_share_5xx 100× its normal error" in alert.summary
 

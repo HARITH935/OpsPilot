@@ -46,13 +46,14 @@ Source = Literal["logs", "metrics", "traces", "changes", "k8s", "memory"]
 
 _NS = 'namespace="opspilot-apps"'
 _HTTP = f'{_NS}, uri!~"/actuator.*"'
-SLO_ERRORS = (
-    f'sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}, status=~"5.."}}[5m]))'
-    f" / sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[5m]))"
+_REQUESTS = f"sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[5m]))"
+SLO_ERRORS = (  # "or 0 * …": a service without any 5xx shows 0 %, so an empty answer never stands for "no errors"
+    f'(sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}, status=~"5.."}}[5m])) or 0 * {_REQUESTS})'
+    f" / {_REQUESTS}"
 )
 SLO_LATENCY = f"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{{{_HTTP}}}[5m])))"
 METRICS: list[tuple[str, str]] = [  # (what it is, PromQL for every service at once)
-    ("requests per second", f"sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[5m]))"),
+    ("requests per second", _REQUESTS),
     (
         "container restarts in 15 min",
         f"sum by (container) (increase(kube_pod_container_status_restarts_total{{{_NS}}}[15m]))",
@@ -68,7 +69,8 @@ METRICS: list[tuple[str, str]] = [  # (what it is, PromQL for every service at o
         f"sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{{{_NS}}}[5m]))"
         f" / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{{{_NS}}}[5m]))",
     ),
-    ("Kafka consumer lag (messages)", "sum by (consumergroup) (kafka_consumergroup_lag)"),
+    # The exporter says -1 for a partition with no committed offset yet ("unknown"): left out, not summed
+    ("Kafka consumer lag (messages)", "sum by (consumergroup) (kafka_consumergroup_lag >= 0)"),
     ("outbox backlog (events not yet sent)", f"sum by (job) (outbox_backlog_events{{{_NS}}})"),
     ("open circuit breakers", f'sum by (job, name) (resilience4j_circuitbreaker_state{{{_NS}, state!="closed"}})'),
 ]
@@ -332,15 +334,17 @@ def _series_line(answer: ToolAnswer, pct: bool = False) -> str:
 def _pods_line(answer: ToolAnswer) -> str:
     if not answer.ok:
         return "no answer"
-    pods = answer.data.get("pods", [])
+    every = answer.data.get("pods", [])
+    pods = [p for p in every if p.get("phase") != "Succeeded"]  # a finished run-once pod (a helm test): 0/1 by design
+    finished = f" ({len(every) - len(pods)} finished run-once pods left out)" if len(pods) < len(every) else ""
     troubled = [p for p in pods if p.get("waiting") or p.get("restarts", 0) or not _ready(p.get("ready", ""))]
     if not troubled:
-        return f"all {len(pods)} pods in opspilot-apps ready, none restarted"
+        return f"all {len(pods)} pods in opspilot-apps ready, none restarted{finished}"
     shown = []
     for p in troubled[:5]:
         why = p.get("waiting") or p.get("last_exit") or p.get("phase")
         shown.append(f"{p['name']} {p.get('ready')} ready, {p.get('restarts', 0)} restarts ({why})")
-    return f"{len(troubled)} of {len(pods)} pods not well: " + "; ".join(shown)
+    return f"{len(troubled)} of {len(pods)} pods not well{finished}: " + "; ".join(shown)
 
 
 def _ready(ready: str) -> bool:

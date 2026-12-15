@@ -65,6 +65,12 @@ done
 if echo "$incident_json" | jq -e '[.evidence[] | select(.query == "kubernetes.get_pods({})")] | length == 1' > /dev/null
 then ok "every pod of opspilot-apps: $(echo "$incident_json" | jq -r '.evidence[] | select(.query == "kubernetes.get_pods({})") | .summary[:200]')"
 else bad "no kubernetes.get_pods({}) evidence"; fi
+# An empty answer must not stand for "no errors": every service with traffic gets a 5xx share, 0 % included
+errors=$(echo "$incident_json" | jq -r '[.evidence[] | select(.summary | startswith("share of 5xx"))][0].summary')
+if [[ $errors == *api-gateway* ]]; then ok "$errors"; else bad "the 5xx share names no api-gateway: $errors"; fi
+# The helm tests' finished pods (phase Succeeded, 0/1 ready by design) are not counted as unwell
+if echo "$incident_json" | jq -e '.evidence[] | select(.query == "kubernetes.get_pods({})") | .summary | contains("(Succeeded)") | not' > /dev/null
+then ok "finished helm test pods are not counted as unwell"; else bad "a finished pod counted as unwell"; fi
 
 # ── 4. the recording, for the replay test ─────────────────────────────────────────────────────────────────────────
 mkdir -p "$out"
