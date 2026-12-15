@@ -20,6 +20,7 @@ The investigation (9.3): `test_dependencies.py` (the graph on the shop's real Ja
 root behind the gateway, a service Jaeger never saw), `test_tools.py` (the agent's tool sessions: in-process servers
 on the recordings, threads, a server that can't start, a tool that hangs, a real child process),
 `test_investigation.py` (the whole graph on hand-made answers in C05's shape: every source, the root candidate, a
-second round only for a new service, a failed tool kept as evidence) and `test_investigation_recorded.py`: the alert
+second round only for a new service, no second copy of the evidence for the same moment, a failed tool kept as
+evidence) and `test_investigation_recorded.py`: the alert
 `investigation-check.sh` sent on the CI cluster, replayed on what the real systems answered then
 (`data/investigation-recorded/`, artifact `investigation-recorded`); it must reach the incident CI reached.

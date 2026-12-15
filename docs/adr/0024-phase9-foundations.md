@@ -146,7 +146,8 @@ How decision 1's "code gathers the evidence" was built ([`agent/app/investigatio
   events; the log before a target's last restart; the commits; and 12 of the detector's features for all services
   at once (`sum by (job)`), so healthy services show beside the sick one. ~30 tool calls a round.
 - **Asked at the alert's moment:** metrics, logs and traces at the end of the newest alert's window, not "now". An
-  evidence id is derived from the question and that moment, so a replay of the round gets the same ids. A failed call
+  evidence id is derived from the question and that moment, so a replay of the round gets the same ids, and an id
+  already in the incident is not added again (two alerts from one detector poll share their window end). A failed call
   is evidence too ("no answer: …"): a missing source is visible, not silent.
 - **Tool sessions:** a session per alert; a server starts on its first call (an alert that only joins starts none),
   all stop when the alert is done. The nodes are plain functions that LangGraph runs in threads; the MCP clients
