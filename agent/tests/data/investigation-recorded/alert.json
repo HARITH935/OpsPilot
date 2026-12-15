@@ -1,0 +1,31 @@
+{
+  "eventId": "ff18c091-c6ea-40d3-90f1-2286d0fa9a45",
+  "eventType": "AnomalyDetected",
+  "aggregateId": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+  "occurredAt": "2026-12-15T13:05:11Z",
+  "traceId": null,
+  "version": 1,
+  "payload": {
+    "incidentId": "36ce619d-6a1e-4c4b-8025-3e905604c2ee",
+    "service": "api-gateway",
+    "score": 1.5,
+    "threshold": 0.01,
+    "topSignals": [
+      {
+        "column": "api-gateway.error_share_5xx",
+        "error": 1.0,
+        "normal": 0.001,
+        "ratio": 1000.0
+      },
+      {
+        "column": "order-service.restarts",
+        "error": 1.0,
+        "normal": 0.001,
+        "ratio": 1000.0
+      }
+    ],
+    "windowStart": "2026-12-15T13:05:11Z",
+    "windowEnd": "2026-12-15T13:05:11Z",
+    "modelVersion": "agent-check"
+  }
+}

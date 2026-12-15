@@ -88,6 +88,10 @@ spec:
                   name: {{ . }}
                   key: token
             {{- end }}
+            {{- with .Values.tools.recordDir }}
+            - name: MCP_RECORD_DIR      # CI: the tools' HTTP answers saved for replay tests (headers never)
+              value: {{ . | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true    # only /tmp below is writable

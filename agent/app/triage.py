@@ -100,6 +100,6 @@ def triage(state: IncidentState) -> dict[str, object]:
         "alert": alerts[0].model_dump(mode="json", by_alias=True),
         "severity": level,
         "affected_services": services,
-        "step_count": state.step_count + 1,
+        "step_count": 1,  # added up by the reducer (state.add_steps)
         "timeline": [TimelineEntry(at=datetime.now(UTC), step="triage", summary=summary)],
     }

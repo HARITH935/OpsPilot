@@ -1,0 +1,7 @@
+{
+  "what": "What the real systems answered while the agent investigated the alert deploy/k3s/investigation-check.sh sent on the CI cluster (k8s workflow, after the load test and the pod kills), with that alert and the incident the agent produced; artifact investigation-recorded",
+  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/49542488764",
+  "commit": "444ef03dc5f3148a805c228d8d1c96a88221894f",
+  "recorded_at": "2026-12-15T13:05:14Z",
+  "changed_after_download": "nothing"
+}
