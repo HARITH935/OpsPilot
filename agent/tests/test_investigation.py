@@ -157,6 +157,17 @@ def test_a_later_alert_investigates_again_only_for_a_new_service() -> None:
     assert sum(1 for e in state.evidence if e.data_ref.startswith("alert:")) == 2  # each alert once
 
 
+def test_a_second_round_for_the_same_moment_adds_no_second_copy_of_the_evidence() -> None:
+    tools = FakeTools()
+    first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+    same_poll = make_alert("e2", service="payment-service", features=("restarts",))  # the same window end
+    state = investigate(tools, first, same_poll)
+
+    assert sum(1 for _, t, _ in tools.calls if t == "service_dependencies") == 2  # a second round did run
+    refs = [e.data_ref for e in state.evidence]
+    assert len(refs) == len(set(refs))  # an id names one piece of evidence: 9.4's claims cite it
+
+
 def test_a_tool_without_an_answer_is_evidence_too() -> None:
     state = investigate(FakeTools(fail={("loki", "top_errors")}), make_alert("e1", service="order-service"))
     missing = [e for e in state.evidence if e.source == "logs"]

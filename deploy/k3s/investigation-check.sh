@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The investigation on the cluster's real data (step 9.3). Runs late in the k8s workflow, after the load test and the
-# pod kills, so Jaeger has the saga's traces and Kubernetes has restarts and events to find. One hand-made alert in
-# C05's shape: the api-gateway's 5xx share and order-service's restarts (which pod-kill-check.sh really caused). Then:
+# pod kills, so Jaeger has the saga's traces and Kubernetes has killed and replaced pods and their events to find (a
+# deleted pod's replacement starts at 0 restarts: pod-kill-check.sh makes no container restart). One hand-made alert in
+# C05's shape: the api-gateway's 5xx share and a signal on order-service. Then:
 #   1. the investigation finishes: the dependency analysis and the five specialists, every tool answering;
 #   2. the graph is the shop's real one, from Jaeger: at least 4 services, the saga's services in a circle;
 #   3. the root candidate is order-service (the failing service behind the gateway), and each source has evidence about

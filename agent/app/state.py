@@ -105,8 +105,18 @@ def add_entries(have: list[TimelineEntry], new: list[TimelineEntry]) -> list[Tim
 
 
 def add_evidence(have: list[Evidence], new: list[Evidence]) -> list[Evidence]:
-    """The five specialists write at the same moment (LangGraph runs them in parallel): each adds its items."""
-    return [*have, *new]
+    """The five specialists write at the same moment (LangGraph runs them in parallel): each adds its items.
+
+    A data_ref names one piece of evidence in an incident (9.4's hypotheses cite it), so an item whose data_ref is
+    already there is left out. It happens when a later round asks the same questions of the same moment: alerts from
+    one detector poll share their window end, and the id comes from the question and that moment."""
+    seen = {e.data_ref for e in have}
+    kept = []
+    for item in new:
+        if item.data_ref not in seen:
+            seen.add(item.data_ref)
+            kept.append(item)
+    return [*have, *kept]
 
 
 def add_steps(have: int, new: int) -> int:
