@@ -1,0 +1,14 @@
+{
+  "name": "day4-segment2",
+  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/49288140336",
+  "attempt": 1,
+  "commit": "b8fd78d0dede0b5c742e26be082ea9e05af29c31",
+  "image_tag": "sha-fed36ac",
+  "day_offset_hours": 4.8,
+  "day_hours": 5,
+  "locust_start": 1797252346,
+  "start": 1797253246,
+  "end": 1797271248,
+  "locust_exit": "0",
+  "export_exit": 0
+}

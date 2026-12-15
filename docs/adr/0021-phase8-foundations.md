@@ -308,3 +308,22 @@ before it exists.
 
 **What a pass would and wouldn't show:** one unseen day under 5 % says the models cope with the variation of four
 days, not that they always will. That is the honest size of the claim.
+
+### Result (2026-12-15): day4 scored with `model-v1`, **8.59 %, target missed**
+Run 49288140336, 5 segments, 5,810 scored steps (24.2 h), scored as serving does (`evaluate.py`, newest minute, 3 in a
+row). Per service: api-gateway 4.48 %, inventory 1.67 %, **order 6.82 %**, payment 0.17 %; **any service 8.59 %**.
+By the rule above this is a miss, and the rule's consequences apply: no second extra day, no tuning.
+- **The same shape as day3:** 355 of the 499 alarm steps (71 %) are in one segment, segment 3 (hours 9.6-14.6; 30.55 %
+  of its steps), then segment 4 with 101 (8.69 %); segments 1, 2 and 5 are at 2.67 / 0.52 / 0.52 %.
+- **That segment was the slowest of all 20:** gateway p95 median 0.034 s and 95th 0.174 s (segment 3 on days 1-3:
+  0.017-0.026 / 0.033-0.072); order 0.052 / 0.213 s. Another slow-machine draw, not a change in the shop: the
+  alarms blame latency, `db_wait_s`, `pods_ready` and GC, as on day3.
+- **What this says about the three days:** the false-alarm rate depends on how slow the machine of the busiest
+  segments is, and every extra day brings a slower one than the models have seen (4.48-6.82 % here after training on
+  the previous worst). Four days of 20 segments don't bound it. This is the evidence for the "Rejected" feature
+  idea of addendum 5 (judge a service against the cluster's own speed, not an absolute latency), which is now the
+  only road left and a new step for after Phase 9.
+- **Not done, on purpose:** no retraining on day4 to look better. A `model-v2` on days 1-4 would be a real release
+  step (it has now seen the slowest machine), but its day4 number would be a training score; it needs Harith's yes
+  and gets no new held-out day.
+
