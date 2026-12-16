@@ -8,9 +8,12 @@
 # Chaos Mesh (detector-up.sh); what it saw is reported at the end (detector-report.sh, in the chaos-results artifact).
 # Step 8.5 (ADR 0023): by hand with "grade the anomaly detector" ticked, four clusters run three scenarios each, every
 # fault after 12 min of shopping and held at least 7 min; then the grade job compares the model with the SLO rules.
+# Step 9.6 (ADR 0026): the agent investigates whatever the detector raises, in every run: with its model switched off
+# (no Gemini quota spent) except when grading, when the grade job also grades its conclusions against the scenarios'
+# ground truth (agent/grade.py). Each cluster's own table is on the run's summary page.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
-# in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, this file, the tools
-# script), and by hand (Actions → chaos → Run workflow).
+# in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, the agent's report and
+# grading, this file, the tools script), and by hand (Actions → chaos → Run workflow).
 name: chaos
 
 on:
@@ -21,7 +24,7 @@ on:
   workflow_dispatch:   # the "Run workflow" button: always runs everything
     inputs:
       grade:
-        description: "Grade the anomaly detector (8.5): 4 clusters × 3 scenarios, 12-min warm-up, 7-min hold (~1.5 h)"
+        description: "Grade the detector (8.5) and the agent (9.6, Gemini on): 4 clusters × 3 scenarios, 12-min warm-up, 7-min hold (~1.5 h)"
         type: boolean
         default: false
 
@@ -64,8 +67,9 @@ jobs:
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
           detector='^(ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|pyproject\.toml$|uv\.lock$)|deploy/helm/anomaly-detector/|deploy/k3s/detector-)'
+          agent='^(agent/(grade\.py|app/grading\.py)$|deploy/k3s/agent-report\.sh$)'   # what only this workflow uses
           if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
-            || echo "$changed" | grep -qE "$detector"; then
+            || echo "$changed" | grep -qE "$detector" || echo "$changed" | grep -qE "$agent"; then
             echo "chaos=true" >> "$GITHUB_OUTPUT"
           else
             echo "chaos=false" >> "$GITHUB_OUTPUT"
@@ -107,6 +111,7 @@ jobs:
           cache-dependency-glob: |
             chaos/uv.lock
             loadgen/uv.lock
+            agent/uv.lock
       # Both Python projects ready now, so no download happens while a scenario's clock runs: the runner (chaos/)
       # and the Locust shoppers it starts for each scenario (loadgen/)
       - name: The runner and the load generator
@@ -146,6 +151,22 @@ jobs:
       # service only after 10 min of complete data, and shoppers run only during a scenario: scoring the scenarios is 8.5
       - name: The anomaly detector
         run: deploy/k3s/detector-up.sh
+      # Step 9.6 (ADR 0026): the agent, built from this checkout, reads what the detector raises and investigates it.
+      # Its model (Gemini, the repository's free key) only when grading: every other run installs it with the kill
+      # switch on, so each run proves it fits beside everything else and reports, without spending any quota.
+      # Langfuse traces only for the graded run. The github tool gets this job's own read-only token. If it can't be
+      # installed the scenarios still run (the detector's grading needs them); its report step then fails the job.
+      - name: The agent
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AGENT_LLM_OFF: ${{ needs.changes.outputs.grade != 'true' }}
+          LANGFUSE_PUBLIC_KEY: ${{ needs.changes.outputs.grade == 'true' && secrets.LANGFUSE_PUBLIC_KEY || '' }}
+          LANGFUSE_SECRET_KEY: ${{ needs.changes.outputs.grade == 'true' && secrets.LANGFUSE_SECRET_KEY || '' }}
+          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+          LANGFUSE_TRACING_ENVIRONMENT: chaos
+        run: deploy/k3s/agent-up.sh
       # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the
       # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
       - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
@@ -195,10 +216,24 @@ jobs:
             if [ -n "$marks" ]; then echo "$marks"; else echo "::warning::no chaos marks found in Grafana"; fi
           fi
           exit $status
+      # What the agent concluded (9.6): every incident in its final state, once the last fault's alerts are in and
+      # read. Before the detector's report, so every alert the agent could have seen is in that one too.
+      - name: What the agent concluded
+        if: ${{ !cancelled() }}
+        run: deploy/k3s/agent-report.sh chaos-results/agent chaos-results
       # What the detector saw: its status, metrics and log, and every AnomalyDetected read back from Kafka
       - name: What the anomaly detector saw
         if: ${{ !cancelled() }}
         run: deploy/k3s/detector-report.sh chaos-results/detector
+      # This cluster's scenarios graded by ADR 0026's rules, on its own (a graded run's four come together in the grade
+      # job). With the model off every answer is "escalated": what this proves is the report and the grading.
+      - name: The agent's conclusions, graded
+        if: ${{ !cancelled() }}
+        working-directory: agent
+        run: |
+          uv sync --locked
+          uv run --no-sync python grade.py --run ../chaos-results --out ../chaos-results/agent-grades
+          { echo "### The agent on this cluster's scenarios"; echo; cat ../chaos-results/agent-grades/agent-grades.md; } >> "$GITHUB_STEP_SUMMARY"
       # One JSON per scenario (times, signal values, errors), kept also when it passed: the numbers for Phase 13
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -231,7 +266,8 @@ jobs:
           retention-days: 7
 
   # Step 8.5 (ADR 0023): the four clusters' results → the model against the three SLO rules, as a table on the run's
-  # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure.
+  # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure. Step 9.6 (ADR 0026): the
+  # agent's conclusions against the ground truth, in the same summary and artifact (agent-grades.json).
   grade:
     needs: [changes, chaos]
     if: ${{ !cancelled() && needs.changes.outputs.grade == 'true' }}
@@ -246,7 +282,9 @@ jobs:
         with:
           version: "0.13.6"
           enable-cache: true
-          cache-dependency-glob: ml/anomaly-detector/uv.lock
+          cache-dependency-glob: |
+            ml/anomaly-detector/uv.lock
+            agent/uv.lock
       - name: The four clusters' results
         env:
           GH_TOKEN: ${{ github.token }}
@@ -262,6 +300,16 @@ jobs:
           for folder in ../../graded/*/; do runs+=(--run "$folder"); done
           uv run --no-sync python grade.py "${runs[@]}" --out ../../grades
           cat ../../grades/grades.md >> "$GITHUB_STEP_SUMMARY"
+      # Step 9.6 (ADR 0026): the agent's conclusions against each scenario's ground truth, the four clusters together
+      - name: The agent against the ground truth
+        if: ${{ !cancelled() }}
+        working-directory: agent
+        run: |
+          uv sync --locked
+          runs=()
+          for folder in ../graded/*/; do runs+=(--run "$folder"); done
+          uv run --no-sync python grade.py "${runs[@]}" --out ../grades
+          { echo; echo "## The agent (9.6)"; echo; cat ../grades/agent-grades.md; } >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

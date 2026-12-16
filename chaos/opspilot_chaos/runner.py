@@ -35,6 +35,7 @@ class Result(BaseModel):
 
     id: str
     root_service: str  # the ground truth's root cause, so a result can be graded on its own (8.5, ADR 0023)
+    category: str = ""  # the ground truth's category: the agent is graded on both (9.6, ADR 0026)
     passed: bool = False
     started_at: str
     warmup_seconds: float = 0  # shopping before the quiet check: the scenario's own, or the run's longer one
@@ -106,7 +107,8 @@ class Runner:
     # ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────
 
     def run(self, scenario: Scenario) -> Result:
-        result = Result(id=scenario.id, root_service=scenario.ground_truth.root_service, started_at=_utc())
+        truth = scenario.ground_truth
+        result = Result(id=scenario.id, root_service=truth.root_service, category=truth.category, started_at=_utc())
         try:
             safety.check(scenario)
         except safety.NotAllowed as e:

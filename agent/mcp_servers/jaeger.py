@@ -37,6 +37,7 @@ from mcp_servers.common import (
     recording_http,
     reply,
     setup_logging,
+    unlabelled,
     utc_now,
 )
 
@@ -215,16 +216,17 @@ def _failed(span: dict[str, Any]) -> bool:
 
 
 def _message(span: dict[str, Any]) -> str | None:
-    """Why a span failed: its status message, else the exception it recorded (an event named "exception")."""
+    """Why a span failed: its status message, else the exception it recorded (an event named "exception"). A lab
+    name in it (order-service's InjectedFaultException) becomes "[hidden]" (common.LAB): the failure itself stays."""
     status = (span.get("status") or {}).get("message")
     if status:
-        return clip(str(status), 200)
+        return unlabelled(clip(str(status), 200))
     for event in span.get("events") or []:
         if event.get("name") == "exception":
             attributes = event.get("attributes")
             parts = [_attribute(attributes, "exception.type"), _attribute(attributes, "exception.message")]
             text = ": ".join(part for part in parts if part)
-            return clip(text, 200) if text else None
+            return unlabelled(clip(text, 200)) if text else None
     return None
 
 

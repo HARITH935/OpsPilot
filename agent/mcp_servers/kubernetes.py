@@ -27,12 +27,14 @@ from mcp_servers.common import (
     ToolError,
     UrlHttp,
     clip,
+    is_lab,
     iso,
     json_of,
     parse_time,
     recording_http,
     reply,
     setup_logging,
+    unlabelled,
     utc_now,
 )
 
@@ -145,7 +147,12 @@ def build(
         since = clock() - timedelta(minutes=minutes)
         params = {"fieldSelector": f"involvedObject.name={name}"} if name else None
         items = _items(http.get(f"/api/v1/namespaces/{allowed(namespace)}/events", params))
-        events = [event for event in map(_event, items) if event.last >= iso(since)]
+        # An event about the lab itself (none expected: Chaos Mesh keeps its objects in chaos-mesh) is left out
+        events = [
+            event
+            for event in map(_event, items)
+            if event.last >= iso(since) and not is_lab(event.message) and not is_lab(event.object)
+        ]
         events.sort(key=lambda e: e.last, reverse=True)  # newest first ...
         events.sort(key=lambda e: e.type != "Warning")  # ... and warnings before them (a stable sort)
         return reply(Events(namespace=namespace, since=iso(since), events=events), "events")
@@ -165,7 +172,8 @@ def build(
         fetched = http.get(f"/api/v1/namespaces/{allowed(namespace)}/pods/{pod}/log", params)
         if fetched.status >= 400:
             json_of(fetched, "Kubernetes")  # raises with Kubernetes' reason (no such pod, no previous container)
-        lines = [_log_line(line) for line in fetched.text.splitlines() if line.strip()]
+        shortened = (_log_line(line) for line in fetched.text.splitlines() if line.strip())
+        lines = [line for line in shortened if line is not None]  # None: the lab speaking
         return reply(Logs(namespace=namespace, pod=pod, previous=previous, lines=lines), "lines", drop="start")
 
     @server.tool()
@@ -246,15 +254,16 @@ def _event(item: dict[str, Any]) -> Event:
     )
 
 
-def _log_line(line: str) -> str:
+def _log_line(line: str) -> str | None:
     """One log line, shortened. The shop logs JSON (Elastic Common Schema, step 6.2c): the time, level, logger,
-    message, any error and trace id are kept; everything else (process, thread, ecs version) is dropped."""
+    message, any error and trace id are kept; everything else (process, thread, ecs version) is dropped. None for a
+    line in which the lab speaks (its message or logger names it); a lab name in the error becomes "[hidden]"."""
     try:
         record = json.loads(line)
     except json.JSONDecodeError:
-        return clip(line, 300)
+        return None if is_lab(line) else clip(line, 300)
     if not isinstance(record, dict):
-        return clip(line, 300)
+        return None if is_lab(line) else clip(line, 300)
 
     def field(*names: str) -> str | None:  # "log.level" written flat, or nested as {"log": {"level": ...}}
         for name in names:
@@ -267,9 +276,11 @@ def _log_line(line: str) -> str:
         return None
 
     logger = (field("log.logger", "logger_name", "logger") or "").rsplit(".", 1)[-1]
-    text = f"{field('@timestamp', 'timestamp') or ''} {field('log.level', 'level') or ''} {logger}: "
-    text += field("message") or ""
-    error = ": ".join(part for part in (field("error.type"), field("error.message")) if part)
+    message = field("message") or ""
+    if is_lab(message) or is_lab(logger):
+        return None
+    text = f"{field('@timestamp', 'timestamp') or ''} {field('log.level', 'level') or ''} {logger}: {message}"
+    error = unlabelled(": ".join(part for part in (field("error.type"), field("error.message")) if part))
     if error:
         text += f" | {error}"
     trace = field("trace_id", "traceId")
@@ -300,7 +311,10 @@ def _facts(replicaset: dict[str, Any]) -> dict[str, str]:
         mine = f"{name} " if len(containers) > 1 else ""  # with several containers, say whose setting it is
         facts[f"image {name}"] = _short_image(c.get("image", "?"))
         for env in c.get("env") or []:
-            facts[f"{mine}env {env.get('name')}"] = _env_value(env)
+            value = _env_value(env)
+            if is_lab(env.get("name")) or is_lab(value):
+                continue  # the lab's switch: left out. The revision it made stays (created, pods), as in reality
+            facts[f"{mine}env {env.get('name')}"] = value
         for kind in ("limits", "requests"):
             for resource, value in ((c.get("resources") or {}).get(kind) or {}).items():
                 facts[f"{mine}{kind} {resource}"] = str(value)

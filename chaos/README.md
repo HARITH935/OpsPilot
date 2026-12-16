@@ -38,8 +38,10 @@ A scenario passes only if all of that happened. The result (times, signal values
 `--warmup-at-least 720 --hold-at-least 420` makes every scenario shop at least 12 min before its fault (the
 detector scores only after 10 min of complete data) and keep the fault in at least 7 min once it shows (the SLO rules
 wait 5 min before they fire). A scenario's own longer warm-up or duration still wins; both values go into the result
-(`warmup_seconds`, `held_seconds`), with the ground truth's `root_service`. The `chaos` workflow does this when run by
-hand with "grade the anomaly detector" ticked: four clusters, three scenarios each, then `ml/anomaly-detector/grade.py`.
+(`warmup_seconds`, `held_seconds`), with the ground truth's `root_service` and (since 9.6) `category`. The `chaos`
+workflow does this when run by hand with "grade" ticked: four clusters, three scenarios each, then
+`ml/anomaly-detector/grade.py` and, for the agent's conclusions (step 9.6, [ADR 0026](../docs/adr/0026-grading-the-agent.md)),
+`agent/grade.py`.
 
 ## Commands (from this folder)
 
