@@ -56,6 +56,9 @@ CATEGORIES = {
     "transient": "a short disruption that healed by itself (e.g. a pod killed and replaced)",
 }
 SOURCE_OF = {"prometheus": "metrics", "loki": "logs", "jaeger": "traces", "kubernetes": "k8s", "github": "changes"}
+# Kubernetes and GitHub answer for the moment they're asked, not the alert's. The prompt says "now" for them, not the
+# clock's reading: the same evidence then makes the same prompt, which a replayed cassette needs (9.5)
+NOW_SOURCES = ("k8s", "changes")
 
 SYSTEM = """You are the diagnosis step of OpsPilot, which investigates incidents in a small e-commerce shop on \
 Kubernetes: an api-gateway in front of order-service, inventory-service and payment-service, which run an order saga \
@@ -192,7 +195,7 @@ def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
         return _step(runtime, "probe", f"probe {n}: an unknown tool {answer.data.get('name')!r}", probes=n)
     args = answer.data.get("args")
     result = tools.call(server, tool, args if isinstance(args, dict) else {})
-    now = runtime.context.clock() if source in ("k8s", "changes") else None  # they answer for "now"
+    now = runtime.context.clock() if source in NOW_SOURCES else None  # they answer for "now"
     item = evidence_of(source, result, anchor(state), clip(result.text, 240), now)  # type: ignore[arg-type]
     item = item.model_copy(update={"summary": f"probe {n}: {item.summary}"})
     return _step(
@@ -356,7 +359,8 @@ def _categories() -> str:
 def _render(evidence: list[Evidence], details: bool) -> str:
     parts = []
     for e in evidence:
-        text = f"[{e.data_ref}] {e.source}, {iso(e.timestamp)}: {e.summary}\n  query: {e.query}"
+        when = "now (after the alert)" if e.source in NOW_SOURCES else iso(e.timestamp)
+        text = f"[{e.data_ref}] {e.source}, {when}: {e.summary}\n  query: {e.query}"
         if details and e.detail:
             text += f"\n  answer: {e.detail}"
         parts.append(text)

@@ -24,8 +24,8 @@ second round only for a new service, no second copy of the evidence for the same
 evidence) and `test_investigation_recorded.py`: the alert
 `investigation-check.sh` sent on the CI cluster, replayed on what the real systems answered then
 (`data/investigation-recorded/`, artifact `investigation-recorded`); it must reach the incident CI reached. That
-recording is from a run without the LLM: a newer artifact made with the LLM on also holds the probes' answers, so
-until 9.5 records the model's answers too, refresh it only from a run without the key.
+recording is from a run without the LLM and stays the test of that path; recordings with the model are cassettes
+(below).
 
 The LLM's part (9.4): `test_llm.py` (the real google-genai SDK against a local fake Gemini: the request on the wire,
 the key in a header and never in the URL, a structured answer, a function call, 429 / not JSON / blocked as reasons;
@@ -34,4 +34,16 @@ and `test_reasoning.py` (the whole graph with a scripted model: a supported hypo
 real citations; invented ids, unknown services and categories dropped; "unsure" never confident, so a probe runs a
 tool the model picked; three probes without certainty → escalated; the kill switch and a failed review escalate; the
 routes keep to 25 steps; answers in odd shapes survived, not crashed on; a probe that repeats a query stays
-bounded). No test calls the real Gemini.
+bounded; the prompt the same whether the investigation runs now or minutes later). No test calls the real Gemini.
+
+Tracing and cassettes (9.5): `test_tracing.py` (the real Langfuse SDK, its spans caught in memory: one trace per
+incident with its id from the incident's, a later alert in the same trace, a span per node, the tool calls under the
+node that made them, also from the specialists' parallel threads, a generation per question with prompt, answer,
+tokens and "cached"; a refusal a warning, a failure an error, LangGraph's interrupt not an error; nothing without the
+keys; an unreachable Langfuse holds nothing up; the trace read back through Langfuse's API, page by page, as CI does)
+and `test_cassettes.py`: whole investigations replayed from `data/cassettes/<name>/` (each one artifact
+`investigation-recorded` of a k8s run with the model on: the tools' `.jsonl`, the model's `gemini.jsonl`, the alert,
+CI's incident, `source.json`), no cluster, no model; each must reach CI's incident, use every recorded answer and
+hold no credential or address. The same test records a scripted model on 9.3's recording and replays it (with a
+probe), and shows that a changed system instruction is "not recorded". To add a cassette: download the artifact of a
+green run, put it in a new folder with its `source.json`, run the tests.

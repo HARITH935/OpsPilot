@@ -12,10 +12,13 @@
 #      checked: hypotheses whose every cited id is real evidence, a verifier's review, a conclusion (diagnosed or
 #      escalated), tokens counted. A busy Gemini (429 / 503 / no answer) is a warning, not a failure: Google's
 #      capacity is not this code's to prove; a request Gemini rejects (400: a bad schema) is a failure;
-#   5. what the tools answered (AGENT_RECORD_DIR in the pod, set by agent-up.sh), the alert and the resulting incident
-#      are copied to <out>. Without an LLM the replay test (agent/tests/test_investigation_recorded.py) runs the same
-#      investigation on them and must reach the same result; with one, the probes' answers are in it too (9.5 adds
-#      the model's answers, so the whole thing can be replayed).
+#   5. with Langfuse keys (step 9.5): the incident's trace in Langfuse Cloud, read back through its API: one root for
+#      the alert, a span per step on the timeline, a generation per question the model answered. Wrong keys (401/403)
+#      or a trace that hasn't arrived after 3 minutes are failures; Langfuse itself unreachable is a warning;
+#   6. what the tools answered and, with an LLM, what the model answered (gemini.jsonl, 9.5), from AGENT_RECORD_DIR in
+#      the pod (set by agent-up.sh), with the alert and the resulting incident, are copied to <out>: a cassette. The
+#      replay tests (agent/tests/test_cassettes.py; test_investigation_recorded.py without an LLM) run the same
+#      investigation on it, no cluster and no model, and must reach the same incident.
 # Needs agent-up.sh (with AGENT_RECORD_DIR) and the obs stack. Usage: deploy/k3s/investigation-check.sh <out-dir>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -112,12 +115,50 @@ if [[ $llm == true ]]; then
   get /metrics | grep '^agent_llm' || true
 fi
 
-# ── 5. the recording, for the replay test ─────────────────────────────────────────────────────────────────────────
+# The model's questions in this pod (the switch above restarted it, so its counters are this alert's): each one a
+# generation in Langfuse; the answered ones (calls and cache hits) a line of the cassette
+status=$(get /status)
+answered=$(echo "$status" | jq '[.llm // {} | .calls, .cacheHits] | add // 0')
+asked=$(echo "$status" | jq '[.llm // {} | .calls, .cacheHits, .failed, (.refused // {} | add)] | add // 0')
+
+# ── 5. the trace in Langfuse Cloud ────────────────────────────────────────────────────────────────────────────────
+if [[ $(echo "$status" | jq -c .tracing) == null ]]; then
+  echo "no Langfuse keys (secrets LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY): the trace is not checked"
+else
+  steps=$(echo "$incident_json" | jq '.timeline | length')
+  want="{\"AGENT\":1,\"SPAN\":$steps,\"GENERATION\":$asked}"
+  trace="" reason=""
+  for _ in $(seq 18); do   # Langfuse stores what it receives within seconds, usually
+    if line=$(kubectl exec --namespace opspilot-agent deploy/agent -- python -m app.tracing "$incident"); then
+      got=$(echo "$line" | jq -c '.types | with_entries(.key |= ascii_upcase) | {AGENT, SPAN, GENERATION} | map_values(. // 0)')
+      if [[ $got == "$want" ]]; then trace=$line; break; fi
+      reason="stored so far: $got, want $want"
+    else
+      reason=$(echo "$line" | jq -r '.error // "no answer"')
+      if [[ $reason == *"HTTP Error 401"* || $reason == *"HTTP Error 403"* ]]; then break; fi   # the keys: no use waiting
+    fi
+    sleep 10
+  done
+  if [[ -n $trace ]]; then
+    ok "the trace in Langfuse: $(echo "$trace" | jq -c '{observations, types, levels}')"
+    echo "      open it (logged in to Langfuse): $(echo "$trace" | jq -r '.url // "no address"')"
+  elif [[ $reason == *"HTTP Error 401"* || $reason == *"HTTP Error 403"* ]]; then bad "Langfuse refused the keys: $reason"
+  elif [[ $reason == "stored so far"* ]]; then bad "the trace in Langfuse is not what the agent did: $reason"
+  else echo "::warning::Langfuse could not be read, the trace is not checked this run: $reason"; fi
+fi
+
+# ── 6. the cassette, for the replay tests ─────────────────────────────────────────────────────────────────────────
 mkdir -p "$out"
 if kubectl exec --namespace opspilot-agent deploy/agent -- tar -C "$record" -cf - . | tar -C "$out" -xf -; then
   echo "$message" | jq . > "$out/alert.json"
   echo "$incident_json" | jq . > "$out/incident.json"
   ok "recorded: $(ls "$out" | tr '\n' ' ')($(du -sh "$out" | cut -f1))"
+  if [[ $llm == true ]]; then
+    lines=$(cat "$out/gemini.jsonl" 2>/dev/null | wc -l | tr -d ' ')
+    if (( lines == answered && lines > 0 )); then ok "the model's $lines answers recorded: the whole investigation replays"
+    elif [[ $made =~ (Gemini\ answered\ (429|500|503)|no\ answer\ from\ Gemini) ]]; then echo "::warning::Gemini was busy: $lines answers recorded"
+    else bad "$lines of the model's $answered answers recorded"; fi
+  fi
 else
   bad "could not copy the recorded answers out of the pod"
 fi

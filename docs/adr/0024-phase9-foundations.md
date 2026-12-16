@@ -214,3 +214,38 @@ building. The key is the repository secret `GEMINI_API_KEY`; in the cluster a Se
     12 scenarios.
 - **Recordings:** the 9.3 replay data stays the one recorded without the model. A recording made with it on also holds
   the probes' answers, so it can't be replayed without the model's answers, which 9.5 records (cassettes).
+
+## Addendum 4 (2026-12-16): tracing and cassettes (9.5)
+How decisions 4 and 6 were built:
+- **Langfuse's own SDK, 5.3** (`langfuse>=5.3,<5.4`, released 2026-12-02; OpenTelemetry underneath, which B3 plans for
+  the Python services anyway; it brings `opentelemetry-sdk` and the OTLP HTTP exporter). The tracing is explicit, in
+  our code (`app/tracing.py`), not LangChain's callback: decision 2 again.
+- **One trace per incident**, its id `Langfuse.create_trace_id(seed=<incident id>)`: anyone with the incident id finds
+  it, and a later alert of the incident joins the same trace. Each alert's run is a root (`agent`), each graph node a
+  span inside it (output: its timeline line), each tool call a `tool` observation inside the node that made it (also
+  from the specialists' parallel threads: LangGraph copies the context into them), each model question a
+  `generation` (prompt, answer, tokens, "cached"). A guardrail's refusal is a WARNING (a new `LlmRefused`, still an
+  `LlmUnavailable`), a failed call an ERROR, LangGraph's interrupt (Phase 10) not an error.
+- **Without the keys nothing is traced**; with them, the SDK sends in the background, so an unreachable Langfuse never
+  holds an investigation up. The settings are the SDK's own names: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`,
+  `LANGFUSE_BASE_URL` (the region; decision 4 said `LANGFUSE_HOST`, which SDK 5 still reads but no longer prefers),
+  `LANGFUSE_TRACING_ENVIRONMENT` (CI: `ci`), `LANGFUSE_RELEASE` (the image tag). In the cluster the keys come from the
+  Secret `agent-langfuse`; in CI from the repository secrets of the same names.
+- **What leaves for Langfuse Cloud** is decision 4's lab data: prompts built from the shop's synthetic metrics, logs and
+  traces. The tools answer with GitHub logins, never e-mail addresses, and with no credentials.
+- **CI reads the trace back** (`python -m app.tracing <incident>`, Langfuse's public API `GET /api/public/v2/observations`;
+  SDK 5 has no "get a trace" any more): one root, a span per timeline entry, a generation per question. Wrong keys or
+  a trace that hasn't arrived within 3 minutes fail the run; Langfuse unreachable is a warning, as a busy Gemini is.
+- **The cassette** (decision 6): the tools' half already existed (9.2's `Recorder`, the HTTP answers, headers never).
+  The model's half: every answer (from the model or the cache) is a line of `gemini.jsonl` in the same folder, with
+  the question's key, purpose and prompt. `ReplayModel` answers by that key; a question not recorded raises
+  `NotRecorded` (not an `LlmUnavailable`: a replay must fail, not escalate) and shows the prompt's lines that changed,
+  or says that the instructions, schema or tools did.
+- **Two changes so that replay is exact.** (1) The prompt showed Kubernetes and GitHub evidence with the moment the
+  agent asked (the agent's clock), so no replay could produce the same prompt; it now says "now (after the alert)",
+  and the state keeps the moment. (2) The replayed tool servers' clock is the time of the next recorded request
+  (`Replay.now()`), and a request made again gets the answer recorded the second time, so a probe minutes after the
+  gather sees what CI saw (Kubernetes' events print their window).
+- **Cassettes live in `agent/tests/data/cassettes/<name>/`** with a `source.json` naming the run. The first,
+  `pod-kills-healed` (run 49777513719), replays offline to exactly the incident CI reached. 9.3's
+  `investigation-recorded` stays the test of the path without the model.

@@ -48,6 +48,12 @@ llm:
   incidentTokens: 200000            # per incident: ~25 pieces of evidence (≤ 4 KB each) read 2-8 times
   dailyTokens: 3000000              # per day (UTC), all incidents together
 
+# Tracing to Langfuse Cloud (9.5): every incident one trace. Without the Secret nothing is traced or sent.
+langfuse:
+  keysSecret: ""                    # e.g. agent-langfuse, with the keys public-key and secret-key
+  baseUrl: https://cloud.langfuse.com   # the account's region (https://us.cloud.langfuse.com for the US)
+  environment: ""                   # e.g. ci: Langfuse's environment filter
+
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
 resources:

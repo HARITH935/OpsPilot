@@ -48,6 +48,7 @@ Source = Literal["logs", "metrics", "traces", "changes", "k8s", "memory"]
 _NS = 'namespace="opspilot-apps"'
 _HTTP = f'{_NS}, uri!~"/actuator.*"'
 _REQUESTS = f"sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[5m]))"
+REQUESTS = _REQUESTS  # the same query for the dashboard's service health (app/health.py)
 SLO_ERRORS = (  # "or 0 * …": a service without any 5xx shows 0 %, so an empty answer never stands for "no errors"
     f'(sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}, status=~"5.."}}[5m])) or 0 * {_REQUESTS})'
     f" / {_REQUESTS}"

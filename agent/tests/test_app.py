@@ -67,6 +67,17 @@ def running() -> Iterator[Running]:
     thread.join(timeout=10)
 
 
+def post(url: str, body: dict[str, object], method: str = "POST") -> tuple[int, str]:
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method=method
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return answer.status, answer.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
 def get(url: str) -> tuple[int, str]:
     try:
         with urllib.request.urlopen(url, timeout=5) as answer:
@@ -97,6 +108,26 @@ def test_an_incident_can_be_read_back(running: Running) -> None:
     assert incident["affected_services"] == ["payment-service"]
     assert [e["step"] for e in incident["timeline"]] == ["triage"]
     assert get(f"{running.base}/api/incidents/no-such-thing")[0] == 404
+
+
+def test_graphql_over_http_reads_the_incident_the_consumer_made(running: Running) -> None:
+    query = '{ incidents { edges { node { id severity status services } } } incident(id: "det-e1") { rootCandidates } }'
+    code, body = post(f"{running.base}/graphql", {"query": query})
+    assert code == 200
+    data = json.loads(body)["data"]
+    assert data["incidents"]["edges"] == [
+        {"node": {"id": "det-e1", "severity": "SEV1", "status": "OPEN", "services": ["payment-service"]}}
+    ]
+    assert data["incident"] == {"rootCandidates": []}  # this handler has no tools: nothing investigated
+
+
+def test_graphql_is_not_a_playground_and_not_a_get_api(running: Running) -> None:
+    code, body = get(f"{running.base}/graphql?query=%7Bincidents%7Bedges%7Bcursor%7D%7D%7D")
+    assert code in (400, 404, 405) and "edges" not in body
+    request = urllib.request.Request(f"{running.base}/graphql", headers={"Accept": "text/html"})
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(request, timeout=5)  # a browser asking for a page gets no GraphiQL
+    assert refused.value.code in (400, 404, 405)
 
 
 def test_the_rest_answer_leaves_out_the_tools_raw_output(running: Running) -> None:

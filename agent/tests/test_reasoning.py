@@ -6,14 +6,16 @@ the probe loop, the limits, escalation."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from conftest import make_alert
+from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
 from test_investigation import AT, FakeTools
 
-from app.graph import build_graph, run_alert, serializer
+from app.graph import build_graph, config, current, run_alert, serializer
+from app.investigation import Context
 from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
 from app.reasoning import MAX_STEPS, after_gather, after_verifier
 from app.state import Hypothesis, IncidentState
@@ -260,3 +262,20 @@ def test_a_probe_that_brings_nothing_new_is_still_bounded() -> None:
     )
     state = diagnose(model)
     assert len(model.asked) == 3 and state.probes == 3 and state.status == "escalated"
+
+
+def test_the_prompt_doesnt_depend_on_when_the_investigation_runs() -> None:
+    # Kubernetes and GitHub evidence carries the moment it was asked; the prompt says "now" for it, so the same
+    # evidence makes the same question, and a cassette recorded in CI replays later (9.5)
+    prompts = []
+    for clock in (T0 + timedelta(seconds=5), T0 + timedelta(minutes=7, seconds=31)):
+        model = Scripted({"hypotheses": []})
+        graph = build_graph(InMemorySaver(serde=serializer()))
+        context = Context(tools=FakeTools(), llm=Guarded(model, MemoryLedger()), clock=lambda at=clock: at)
+        alert = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+        graph.invoke({"incident_id": "inc-1", "alerts": [alert]}, config("inc-1"), context=context)
+        state = current(graph, "inc-1")
+        assert {e.timestamp for e in state.evidence if e.source == "k8s"} == {clock}  # the state keeps the moment
+        prompts.append(model.asked[0].prompt)
+    assert prompts[0] == prompts[1]
+    assert "k8s, now (after the alert):" in prompts[0] and "changes, now (after the alert):" in prompts[0]

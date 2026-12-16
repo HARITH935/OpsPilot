@@ -1,0 +1,7 @@
+{
+  "what": "A whole investigation recorded in CI: what the five real systems answered and what Gemini (gemini-3.5-flash-lite) answered, while the agent investigated the alert deploy/k3s/investigation-check.sh planted on the CI cluster after the load test and the pod kills (pods killed and replaced, everything healthy again); with that alert and the incident the agent produced (diagnosed: order-service, transient, 0.85); artifact investigation-recorded",
+  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/49777513719",
+  "commit": "d8b459c212b76454ea547223439059a599b8c8a3",
+  "recorded_at": "2026-12-16T11:04:47Z",
+  "changed_after_download": "nothing"
+}

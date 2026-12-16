@@ -9,6 +9,7 @@ import threading
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,10 +19,14 @@ from app.llm import (
     Gemini,
     Guarded,
     Ledger,
+    LlmRecorder,
+    LlmRefused,
     LlmRequest,
     LlmUnavailable,
     MemoryLedger,
+    NotRecorded,
     PostgresLedger,
+    ReplayModel,
     llm_from_env,
 )
 
@@ -207,6 +212,64 @@ def test_settings_from_the_environment() -> None:
     )
     assert llm is not None and llm.model.name == "gemini-3.5-flash-lite"
     assert llm.kill_switch and llm.incident_tokens == 5_000 and llm.daily_tokens == 3_000_000
+    assert llm.recorder is None  # recording only where MCP_RECORD_DIR says (CI)
+    recording = llm_from_env({"GEMINI_API_KEY": "k", "MCP_RECORD_DIR": "/tmp/rec"}, MemoryLedger())
+    assert recording is not None and recording.recorder is not None
+    assert recording.recorder.file == Path("/tmp/rec/gemini.jsonl")
+
+
+# ── The cassette: recorded in CI, replayed in tests (9.5) ────────────────────────────────────────────────────────────
+OTHER = LlmRequest("hypotheses", "be brief", "why is payment-service failing?", schema=SCHEMA)
+
+
+def test_every_answer_is_recorded_and_replays_the_same(tmp_path: Path) -> None:
+    file = tmp_path / "gemini.jsonl"
+    llm = Guarded(CountingModel(), MemoryLedger(), clock=lambda: NOW, recorder=LlmRecorder(file, clock=lambda: NOW))
+    answers = [llm.ask(QUESTION, 0), llm.ask(QUESTION, 0), llm.ask(OTHER, 0)]  # the second from the cache
+    with pytest.raises(LlmRefused):
+        Guarded(CountingModel(), MemoryLedger(), kill_switch=True, recorder=LlmRecorder(file)).ask(OTHER, 0)
+
+    lines = [json.loads(line) for line in file.read_text().splitlines()]
+    assert len(lines) == 3  # a refusal is no answer: not recorded
+    assert set(lines[0]) == {"at", "purpose", "model", "key", "cached", "tokens", "answer", "prompt"}  # nothing else
+    assert [(x["cached"], x["tokens"]) for x in lines] == [(False, 1_000), (True, 0), (False, 1_000)]
+    assert lines[0] | {"answer": None} == {
+        "at": "2026-12-15T09:00:00Z",
+        "purpose": "hypotheses",
+        "model": "counting",
+        "key": QUESTION.key("counting"),
+        "cached": False,
+        "tokens": 1_000,
+        "answer": None,
+        "prompt": "why is order-service failing?",
+    }
+
+    replay = ReplayModel.from_file(file)
+    replayed = Guarded(replay, MemoryLedger())
+    again = [replayed.ask(QUESTION, 0), replayed.ask(QUESTION, 0), replayed.ask(OTHER, 0)]
+    assert [a.data for a in again] == [a.data for a in answers] and [a.tokens for a in again] == [1_000, 0, 1_000]
+    assert replay.name == "counting" and replay.unused() == []
+
+
+def test_a_question_not_recorded_fails_loudly_and_says_what_changed(tmp_path: Path) -> None:
+    file = tmp_path / "gemini.jsonl"
+    Guarded(CountingModel(), MemoryLedger(), recorder=LlmRecorder(file)).ask(QUESTION, 0)
+    replay = ReplayModel.from_file(file)
+    llm = Guarded(replay, MemoryLedger())
+
+    with pytest.raises(NotRecorded) as changed:  # through the guardrails: a replay fails, it doesn't escalate
+        llm.ask(OTHER, 0)
+    assert "not recorded: hypotheses question 1 (the recording has 1); the prompt differs" in str(changed.value)
+    assert "-why is order-service failing?\n+why is payment-service failing?" in str(changed.value)
+    assert not issubclass(NotRecorded, LlmUnavailable) and llm.counters.failed == 0
+    assert [line["prompt"] for line in replay.unused()] == [QUESTION.prompt]  # recorded, never asked
+
+    # Questions are compared in order (the n-th of each purpose), so each case below is a replay of its own
+    same_prompt = LlmRequest("hypotheses", "be brief", QUESTION.prompt, schema={"type": "object"})
+    with pytest.raises(NotRecorded, match="the prompt is the same, so the system instruction, the schema or the"):
+        Guarded(ReplayModel.from_file(file), MemoryLedger()).ask(same_prompt, 0)
+    with pytest.raises(NotRecorded, match=r"verify question 1 \(the recording has 0\)$"):
+        Guarded(ReplayModel.from_file(file), MemoryLedger()).ask(LlmRequest("verify", "be brief", "anything"), 0)
 
 
 # ── The ledger in Postgres (CI) and in memory ────────────────────────────────────────────────────────────────────────

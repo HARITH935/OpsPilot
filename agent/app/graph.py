@@ -10,7 +10,8 @@ triage runs for every alert (9.1); the investigation (9.3, app/investigation.py)
 again only when a later one brings a service not looked at yet; then the LLM's reasoning (9.4, app/reasoning.py).
 Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the checkpointer,
 so a restarted pod continues where it stopped instead of starting over. The tool session and the LLM reach the
-nodes as LangGraph's runtime context (investigation.Context), which is never saved.
+nodes as LangGraph's runtime context (investigation.Context), which is never saved. With a Langfuse tracer (9.5,
+app/tracing.py) every alert's run is traced: a span per node, the tool calls and the model's questions inside them.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from app.llm import Guarded
 from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
 from app.state import Alert, IncidentState
 from app.tools import Tools
+from app.tracing import TracedTools, Tracer
 from app.triage import triage
 
 # The only classes a saved checkpoint may turn back into objects. LangGraph's default still allows any class it finds
@@ -52,15 +54,16 @@ def serializer() -> JsonPlusSerializer:
     return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
 
 
-def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Any:
+def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = None) -> Any:
+    traced = (tracer or Tracer()).node  # a span around each node (or the node itself, without Langfuse)
     graph = StateGraph(IncidentState, context_schema=Context)
-    graph.add_node("triage", triage)
-    graph.add_node("dependency_analysis", dependency_analysis)
+    graph.add_node("triage", traced("triage", triage))
+    graph.add_node("dependency_analysis", traced("dependency_analysis", dependency_analysis))
     for name, node in SPECIALISTS.items():
-        graph.add_node(name, node)
-    graph.add_node("gather", gather)
+        graph.add_node(name, traced(name, node))
+    graph.add_node("gather", traced("gather", gather))
     for name, node in (("hypotheses", hypotheses), ("verifier", verifier), ("probe", probe), ("conclude", conclude)):
-        graph.add_node(name, node)
+        graph.add_node(name, traced(name, node))
     graph.add_edge(START, "triage")
     graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", END])
     for name in SPECIALISTS:
@@ -86,14 +89,41 @@ def config(incident_id: str) -> dict[str, Any]:
 
 
 def run_alert(
-    graph: Any, incident_id: str, alert: Alert, tools: Tools | None = None, llm: Guarded | None = None
+    graph: Any,
+    incident_id: str,
+    alert: Alert,
+    tools: Tools | None = None,
+    llm: Guarded | None = None,
+    tracer: Tracer | None = None,
 ) -> IncidentState:
     """One alert through the graph, on its incident's thread. For a new incident this starts the state; for one that
     joins, the reducer adds it to the alerts already there and triage looks at all of them again. With `tools` the
-    graph may investigate (on the first alert, or when a new service alarms); with `llm` it then reasons."""
-    context = Context(tools=tools, llm=llm)
-    graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=context)
-    return current(graph, incident_id)
+    graph may investigate (on the first alert, or when a new service alarms); with `llm` it then reasons. With a
+    `tracer` the run is the root of an observation tree in the incident's Langfuse trace (the graph built with it)."""
+    tracer = tracer or Tracer()
+    if tools is not None and tracer.enabled:
+        tools = TracedTools(tools, tracer)
+    with tracer.alert(
+        incident_id, alert.event_id, alert.payload.service, alert.model_dump(mode="json", by_alias=True)
+    ) as root:
+        context = Context(tools=tools, llm=llm)
+        graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=context)
+        state = current(graph, incident_id)
+        root.update(output=outcome(state))
+    return state
+
+
+def outcome(state: IncidentState) -> dict[str, Any]:
+    """Where an incident stands, in short (the root observation's output)."""
+    root = state.root_cause
+    return {
+        "status": state.status,
+        "severity": state.severity,
+        "rootCause": f"{root.root_service}, {root.category} ({root.confidence:.2f})" if root else None,
+        "steps": state.step_count,
+        "tokens": state.token_usage,
+        "probes": state.probes,
+    }
 
 
 def current(graph: Any, incident_id: str) -> IncidentState:

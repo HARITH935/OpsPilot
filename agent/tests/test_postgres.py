@@ -72,3 +72,25 @@ def test_the_graded_run_in_postgres_matches_memory(clean: None) -> None:
     assert outcomes.count("new_incident") == 4  # as test_consumer's in-memory run
     assert outcomes.count("joined") == 18
     pool.close()
+
+
+def test_an_old_database_gets_the_summary_columns_and_old_incidents_are_listed(clean: None) -> None:
+    """A pod of the version before 12.2 made `agent_incidents` without the summary columns: starting the new one adds
+    them in place (ALTER ... IF NOT EXISTS), the old incident is listed with the defaults, and a redelivery fills it."""
+    from app.store import IncidentFilter
+
+    pool = open_pool()
+    with pool.connection() as conn:
+        conn.execute(
+            "CREATE TABLE agent_alerts (event_id text PRIMARY KEY, incident_id text NOT NULL, "
+            "received_at timestamptz NOT NULL DEFAULT now())"
+        )
+        conn.execute(
+            "CREATE TABLE agent_incidents (incident_id text PRIMARY KEY, first_alert_at timestamptz NOT NULL, "
+            "last_alert_at timestamptz NOT NULL)"
+        )
+        conn.execute("INSERT INTO agent_incidents VALUES ('det-old', '2026-12-14T09:00:00Z', '2026-12-14T09:01:00Z')")
+    handler = start(pool)  # the upgrade: setup() runs its ALTERs, twice over (every pod start does)
+    [row] = handler.store.list_incidents(IncidentFilter(), 10, None)
+    assert (row.incident_id, row.status, row.severity, row.services) == ("det-old", "open", None, [])
+    pool.close()

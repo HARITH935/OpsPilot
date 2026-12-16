@@ -8,7 +8,8 @@
 # tool servers against the real systems (mcp-check.sh; step 9.2, answers recorded for the tests), and an investigation
 # of the cluster's real data (investigation-check.sh; step 9.3, recorded for the replay test), in which the LLM reasons
 # over the evidence with Harith's free Gemini key (step 9.4: the one alert of this workflow that may spend quota, ~2-8
-# calls; agent-check.sh runs with the kill switch on). Runs on every pull
+# calls; agent-check.sh runs with the kill switch on), traced to Harith's free Langfuse Cloud account and recorded as a
+# cassette the replay tests run without a cluster (step 9.5). Runs on every pull
 # request to main and every push to main that can change what it installs (deploy/helm, deploy/k3s, deploy/k8s,
 # loadgen, agent, this file, the tools script). A PR can only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -118,6 +119,10 @@ jobs:
           # agent then stops at the evidence. Installed with the kill switch on: agent-check.sh asks it nothing.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AGENT_LLM_OFF: "true"
+          # Tracing (9.5): the incidents as traces in Langfuse Cloud; without these secrets nothing is traced
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}   # the account's region; empty: the EU one
       - name: An alert becomes an incident, is investigated, counts once, joins, and survives a restart
         run: deploy/k3s/agent-check.sh
       # From outside the cluster, like a customer: the runner's localhost:80 → kind → Traefik → Gateway API → the shop
@@ -164,6 +169,8 @@ jobs:
       # pod kills): every source answers, Jaeger's real graph with the saga's circle, order-service found behind the
       # gateway. What its tools answered, the alert and the incident are kept for the replay test (agent/tests). With the
       # key it switches the LLM on for its alert and checks the reasoning (9.4): cited ids real, reviewed, concluded.
+      # With Langfuse's keys the incident's trace is read back from Langfuse; the model's answers join the recording,
+      # a whole cassette (9.5).
       - name: The agent investigates the cluster's real data
         run: deploy/k3s/investigation-check.sh investigation-recorded
         env:
