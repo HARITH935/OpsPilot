@@ -246,5 +246,6 @@ How decisions 4 and 6 were built:
   and the state keeps the moment. (2) The replayed tool servers' clock is the time of the next recorded request
   (`Replay.now()`), and a request made again gets the answer recorded the second time, so a probe minutes after the
   gather sees what CI saw (Kubernetes' events print their window).
-- **Cassettes live in `agent/tests/data/cassettes/<name>/`** with a `source.json` naming the run. 9.3's
+- **Cassettes live in `agent/tests/data/cassettes/<name>/`** with a `source.json` naming the run. The first,
+  `pod-kills-healed` (run 49777513719), replays offline to exactly the incident CI reached. 9.3's
   `investigation-recorded` stays the test of the path without the model.

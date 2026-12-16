@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from test_investigation_recorded import MODULES
+from test_mcp_recorded import GIT_PERSON, _email_fields
 from test_reasoning import Scripted, hypothesis, review
 
 from app.graph import build_graph, current, run_alert, serializer
@@ -117,7 +118,10 @@ def test_a_cassette_replays_to_the_incident_ci_reached(folder: Path) -> None:
     assert {name: [e.path for e in r.unused()] for name, r in http.items()} == dict.fromkeys(MODULES, [])
 
 
-GIT_PERSON = re.compile(r"<([^<>\s]+@[^<>\s]+)>")  # "Name <address>", as git writes people
+# Addresses the prompts may show: none of a person's. The tools give the model GitHub logins, never addresses; only
+# GitHub's and Anthropic's public no-reply addresses (in commit messages) and the recorder's placeholder may appear
+ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+PUBLIC = ("@users.noreply.github.com", "noreply@github.com", "noreply@anthropic.com", REDACTED_EMAIL)
 
 
 @pytest.mark.parametrize("folder", CASSETTES, ids=[p.name for p in CASSETTES])
@@ -128,6 +132,15 @@ def test_a_cassette_keeps_no_credential_and_no_address(folder: Path) -> None:
             assert marker not in text, f"{file.name}: {marker}"
         for line in text.splitlines():
             row = json.loads(line)
-            body = row.get("prompt") if file.name == "gemini.jsonl" else Exchange.model_validate(row).text
-            people = GIT_PERSON.findall(str(body).replace("\\n", "\n"))
-            assert all(address == REDACTED_EMAIL for address in people), file.name
+            if file.name == "gemini.jsonl":  # the model's questions and answers
+                shown = ADDRESS.findall(row["prompt"] + json.dumps(row["answer"]))
+                assert all(address.endswith(PUBLIC) for address in shown), f"{file.name}: {shown}"
+                continue
+            exchange = Exchange.model_validate(row)  # the tools' answers: the rules of the committed recordings
+            try:
+                body = json.loads(exchange.text)
+            except json.JSONDecodeError:
+                continue
+            assert all(value == REDACTED_EMAIL for value in _email_fields(body)), f"{file.name} {exchange.path}"
+            people = GIT_PERSON.findall(json.dumps(body).replace("\\n", "\n"))
+            assert all(address == REDACTED_EMAIL for address in people), f"{file.name} {exchange.path}"
