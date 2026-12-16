@@ -1,6 +1,6 @@
 {{- /* Network rules for the four services (step 4.6b, ADR 0014). deploy/k8s/network-policies.yaml closes the
        namespace (nothing in, nothing out but DNS); each policy here opens exactly what one service needs:
-         api-gateway        ← Traefik, helm test, Prometheus   → order / inventory / payment, Redis, Collector
+         api-gateway        ← Traefik, helm test, Prometheus   → order / inventory / payment, the agent, Redis, Collector
          order, payment     ← api-gateway, Prometheus          → PostgreSQL, Kafka, Collector
          inventory-service  ← api-gateway, Prometheus          → PostgreSQL, Kafka, Redis, Collector
          helm test          → api-gateway
@@ -59,6 +59,16 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $np.redis.port }}
+    - to:   # the agent, in its own namespace (12.2): /graphql and /api/incidents
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.agent.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.agent.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $np.agent.port }}
     {{- include "opspilot.collectorEgress" $np | nindent 4 }}
 {{- range $backends }}
 ---
