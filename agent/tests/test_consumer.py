@@ -89,6 +89,30 @@ def test_a_redelivered_alert_is_a_duplicate_and_publishes_nothing() -> None:
     assert len(publisher.sent) == 1
 
 
+def test_every_alert_writes_the_incidents_summary_row() -> None:
+    store = MemoryStore()
+    handler = make_handler(store=store)
+    handler.handle(message("e1", "order-service", ("error_share_5xx",)))
+    handler.handle(message("e2", "api-gateway", seconds=20))  # joins: the row follows the state
+    row = store.get_summary("det-e1")
+    assert row is not None
+    assert (row.status, row.severity, row.services) == ("open", "SEV1", ["order-service", "api-gateway"])
+    assert row.started_at == T0 and row.last_alert_at == T0 + timedelta(seconds=20)
+
+
+def test_a_redelivery_repairs_a_row_that_a_crash_left_unfilled() -> None:
+    store = MemoryStore()
+    handler = make_handler(store=store)
+    handler.handle(message("e1", "order-service", ("error_share_5xx",)))
+    store.facts.pop("det-e1")  # the pod died between the graph and the row's write: the row is only what assign made
+    store.stamps.pop("det-e1")
+    row = store.get_summary("det-e1")
+    assert row is not None and row.severity is None
+    assert handler.handle(message("e1", "order-service", ("error_share_5xx",))) == "duplicate"  # Kafka redelivers
+    row = store.get_summary("det-e1")
+    assert row is not None and row.severity == "SEV1"  # the duplicate path rewrote it from the checkpoint
+
+
 @pytest.mark.parametrize(
     "value",
     [

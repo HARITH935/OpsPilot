@@ -17,8 +17,11 @@ LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY   tracing to Langfuse Cloud (9.5); with
 LANGFUSE_BASE_URL        default https://cloud.langfuse.com (EU); LANGFUSE_TRACING_ENVIRONMENT, LANGFUSE_RELEASE
 MCP_RECORD_DIR           CI only: the tools' HTTP answers and the model's answers saved there (the replay tests)
 
+PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
+
 Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
-GET /api/incidents/{id} (an incident's whole state, read-only).
+GET /api/incidents/{id} (an incident's whole state, read-only),
+POST /graphql (12.2, ADR 0025: the incident history and the service health, read-only; app/graphql_api.py).
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ from pydantic import BaseModel
 
 from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
+from app.graphql_api import graphql_router
+from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
@@ -67,7 +72,8 @@ class Parts:
     graph: Any
     handler: Handler
     loop: ConsumerLoop
-    tracer: Tracer = field(default_factory=Tracer)
+    health: HealthReader | None = None  # live service health for GraphQL (12.2); None: serviceHealth says "not here"
+    tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
 
 
 def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
@@ -115,7 +121,8 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         tracer=tracer,
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
-    return Parts(store, graph, handler, ConsumerLoop(consumer, handler), tracer), pool
+    loop = ConsumerLoop(consumer, handler)
+    return Parts(store, graph, handler, loop, health_from_env(os.environ), tracer), pool
 
 
 def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
@@ -138,6 +145,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             pool.close()
 
     app = FastAPI(title="OpsPilot agent", lifespan=lifespan)
+    app.include_router(graphql_router(), prefix="/graphql")
 
     @app.get("/healthz/live")
     def live() -> Response:

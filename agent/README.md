@@ -28,7 +28,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 |---|---|
 | `app/state.py` | §B5.1's `IncidentState` as Pydantic models, plus `alerts`, `severity`, `status`; the `AnomalyDetected` envelope it reads |
 | `app/triage.py` | severity from what the top signals say about customers (failing → SEV1, slowed or crashing → SEV2, only resources → SEV3; 3+ services → at least SEV2), the 5-minute rule for joining an incident |
-| `app/store.py` | Postgres tables `agent_incidents` + `agent_alerts`: which incident an alert joins, and a redelivered alert lands where it did the first time; the same rules in memory for tests |
+| `app/store.py` | Postgres tables `agent_incidents` + `agent_alerts`: which incident an alert joins, and a redelivered alert lands where it did the first time; since 12.2 also the incident's summary row (the list's read model, keyset pagination); the same rules in memory for tests |
 | `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes; with a tracer, a span around every node |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
 | `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather |
@@ -38,7 +38,9 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/reasoning.py` | the reasoning nodes: hypotheses, verifier, probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes that keep to 3 probes and 25 steps |
 | `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
-| `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`; settings from the environment; JSON log lines |
+| `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
+| `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
+| `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
 | [`mcp_servers/`](mcp_servers/README.md) | the five MCP tool servers (prometheus, loki, jaeger, kubernetes, github), read-only, each answer ≤ 4 KB; started by the agent as child processes (9.2) |
 
@@ -74,6 +76,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
 ## Known gaps
+0. **`/graphql` is not reachable from outside yet.** The gateway route, rate limit and timeout are step 12.2b; the REST
+   `GET /api/incidents/{id}` still returns each evidence item's raw tool output (`detail`), which GraphQL leaves out.
 1. **Out-of-order catch-up can split an incident.** The detector keys its events by its own incident id, so they spread
    over 3 partitions. Live, they arrive in time order. Read back from a backlog (after a long restart), partitions
    interleave, and an alert can arrive before the one that would have bridged it to an incident: then two incidents
@@ -95,7 +99,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 184 tests; the 9 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 229 tests; the 15 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
