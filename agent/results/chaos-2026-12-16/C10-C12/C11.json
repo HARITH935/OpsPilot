@@ -1,0 +1,36 @@
+{
+  "id": "C11",
+  "root_service": "order-service",
+  "category": "transient",
+  "passed": true,
+  "started_at": "2026-12-16T13:49:31+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-16T14:01:31+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "order-service": 1
+  },
+  "signal_value": 1.0,
+  "seconds_to_signal": 5.0,
+  "signal_during": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "reverted_at": "2026-12-16T14:08:36+00:00",
+  "seconds_to_recover": 1.0,
+  "order_after": "CONFIRMED",
+  "errors": []
+}

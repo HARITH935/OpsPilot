@@ -11,7 +11,8 @@ hypotheses from that evidence, a second call reviews them, up to 3 targeted prob
 review supports it, every citation checked by code; each incident traced to Langfuse Cloud, and whole investigations
 recorded in CI as cassettes that tests replay without a cluster or a model (9.5); graded on the chaos scenarios,
 end to end from the detector's own alerts, with the lab's fault switches hidden from the tools (9.6,
-[ADR 0026](../docs/adr/0026-grading-the-agent.md)).
+[ADR 0026](../docs/adr/0026-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
+([results](results/chaos-2026-12-16/README.md); why in known gap 7).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -100,6 +101,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    sample.
 6. **A changed prompt retires every cassette.** That is the point (the replay can't quietly test something else), but
    the new answers have to come from a CI run: its artifact `investigation-recorded` is the new cassette.
+7. **2 of 12 on the chaos scenarios** (graded run of 2026-12-16, [results](results/chaos-2026-12-16/README.md)): the
+   right service 7 of 12, every citation real, the answer key hidden, but: categories that overlap (`config_error` vs
+   `faulty_release`); one look at the first alert, when a building fault looks healed; false alarms before a fault
+   opening the incident its alerts then join; a reviewer that agreed 22 times out of 22 (so 0 probes); 5 of 48 calls
+   lost to a busy Gemini; 25 steps per incident, not per round.
 
 ## Commands
 ```bash

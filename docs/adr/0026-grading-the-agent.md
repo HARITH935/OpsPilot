@@ -65,3 +65,26 @@ the agent had only seen one planted alert per k8s run, never a real fault. Three
   knob, visible as a setting change, so C12 may read as `config_error`. Changing how the lab injects is not part of 9.6.
 - No tuning after seeing the answers (as ADR 0021 addendum 5 and ADR 0023): a miss is reported with where it misses.
 - Ordinary chaos runs take ~3 minutes longer (the agent's image is built and installed).
+
+## Addendum 1 — the first graded run (2026-12-16): 2 of 12, target missed
+[`chaos` 49806040930](https://github.com/HARITH935/OpsPilot/actions/runs/49806040930) on `dba6cb7`, Harith's yes, the
+rules above unchanged. Results and every incident: [`agent/results/chaos-2026-12-16/`](../../agent/results/chaos-2026-12-16/README.md).
+
+- **Correct: 2 of 12** (C05, C10). The right root service 7 of 12. Detector 11 of 12 again (C08 missed). 18 incidents,
+  48 model calls, 660 157 tokens (estimate in decision 7: 50–200 calls, 1–3 million: the 5-minute joining and the cache
+  kept it low). Cited ids found in the evidence: 115 of 115. Nothing named the lab in any evidence item.
+- **Where it misses, read after grading** (the grades stand as graded):
+  1. *Labels that overlap:* C01 and C12 named the cause in words (the typo in `DB_URL`, `PAYMENT_FAILURE_RATE=0.5`)
+     and filed it as `faulty_release`; the confound named above, and the same model labelled the same kind of fault
+     `config_error` in the next incident.
+  2. *Looking once, early:* an incident is investigated when its first alert comes and again only for a new service;
+     C02 (a leak) and C04 (latency) looked healed at minute one and were called `transient`.
+  3. *False alarms before the fault:* four graded incidents (C03, C06, C07, C09) had been opened by the detector's
+     alarms at the end of the warm-up; the fault's alerts joined them and the conclusion stayed with the old scene.
+  4. *A reviewer that always agrees:* 22 answered reviews, the leading hypothesis always 0.85 or 0.90; so 0 probes.
+  5. *A busy Gemini:* 5 of 48 calls answered 503 after the SDK's retries; C11's hypotheses never came (escalated).
+     The guard held: a review that failed capped the confidence below 0.7, so nothing unreviewed became a diagnosis.
+  6. *25 steps per incident:* a three-round incident (C03's) ran out of steps for its third round and kept the second's
+     conclusion.
+- **Not changed here.** Fixing these is new work, decided separately; a second graded run is a second sample, and
+  both are reported.
