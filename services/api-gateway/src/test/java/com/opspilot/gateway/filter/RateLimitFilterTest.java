@@ -13,6 +13,13 @@ class RateLimitFilterTest {
         assertThat(RateLimitFilter.routeOf("/api/orders/7f1c2a4e-1b2c-4d3e-8f9a-0b1c2d3e4f5a")).isEqualTo("orders");
         assertThat(RateLimitFilter.routeOf("/api/products/SKU-1")).isEqualTo("products");
         assertThat(RateLimitFilter.routeOf("/api/payments")).isEqualTo("payments");
+        assertThat(RateLimitFilter.routeOf("/api/incidents/det-e1")).isEqualTo("incidents");
+    }
+
+    @Test
+    void theIncidentQueriesHaveTheirOwnBudget() {
+        assertThat(RateLimitFilter.routeOf("/graphql")).isEqualTo("graphql");
+        assertThat(RateLimitFilter.routeOf("/graphql/extra")).isNull();   // not a route: nothing there to limit
     }
 
     @Test

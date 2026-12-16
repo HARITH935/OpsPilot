@@ -107,8 +107,12 @@ class SecurityConfig {
     }
 
     // A write (not GET / HEAD / OPTIONS / TRACE) whose token is the browser's cookie, not an Authorization header
+    // ...except /graphql: its only POSTs are queries (the agent's schema has no mutation, ADR 0025), so a forged one
+    // changes nothing, and a page on another site can't read the answer (no CORS). A logged-in visitor's query
+    // needs no token dance, and an anonymous one is the same request.
     static boolean writeWithTheCookie(HttpServletRequest request) {
-        return !SAFE_METHODS.contains(request.getMethod()) && TokenCookie.authenticatesWithCookie(request);
+        return !SAFE_METHODS.contains(request.getMethod()) && !request.getRequestURI().equals("/graphql")
+                && TokenCookie.authenticatesWithCookie(request);
     }
 
     // The token's "roles" claim (["ADMIN"]) becomes the authority ROLE_ADMIN, which hasRole("ADMIN") looks for

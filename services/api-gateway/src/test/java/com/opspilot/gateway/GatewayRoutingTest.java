@@ -33,6 +33,7 @@ class GatewayRoutingTest {
     private static final FakeService orders = FakeService.start();
     private static final FakeService products = FakeService.start();
     private static final FakeService payments = FakeService.start();
+    private static final FakeService agent = FakeService.start();   // the incident history (12.2)
 
     // Point the three routes at the fakes: the same env vars a real deployment sets (ORDER_SERVICE_URL, ...)
     @DynamicPropertySource
@@ -40,6 +41,7 @@ class GatewayRoutingTest {
         registry.add("ORDER_SERVICE_URL", orders::url);
         registry.add("INVENTORY_SERVICE_URL", products::url);
         registry.add("PAYMENT_SERVICE_URL", payments::url);
+        registry.add("AGENT_SERVICE_URL", agent::url);
     }
 
     @Autowired
@@ -50,6 +52,7 @@ class GatewayRoutingTest {
         orders.reset();
         products.reset();
         payments.reset();
+        agent.reset();
     }
 
     @AfterAll
@@ -57,6 +60,7 @@ class GatewayRoutingTest {
         orders.close();
         products.close();
         payments.close();
+        agent.close();
     }
 
     @Test
@@ -71,6 +75,22 @@ class GatewayRoutingTest {
                 .containsExactly("/api/products?page=0&size=5");
         assertThat(payments.received()).extracting(FakeService.Received::pathAndQuery)
                 .containsExactly("/api/payments?status=REFUNDED");
+    }
+
+    @Test
+    void theIncidentHistoryGoesToTheAgentWithItsPathAndBodyUnchanged() throws Exception {
+        String query = "{\"query\":\"{ incidents(first: 5) { edges { cursor } } }\"}";
+        agent.answer(200, "{\"data\":{\"incidents\":{\"edges\":[]}}}", Map.of());
+
+        mockMvc.perform(get("/api/incidents/det-e1")).andExpect(status().isOk());
+        mockMvc.perform(post("/graphql").contentType(MediaType.APPLICATION_JSON).content(query))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.incidents.edges").isEmpty());
+
+        assertThat(agent.received()).extracting(FakeService.Received::pathAndQuery)
+                .containsExactly("/api/incidents/det-e1", "/graphql");
+        assertThat(agent.lastReceived().body()).isEqualTo(query);
+        assertThat(orders.received()).isEmpty();
     }
 
     @Test

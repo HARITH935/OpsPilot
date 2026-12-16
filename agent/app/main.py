@@ -182,7 +182,11 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             raise HTTPException(status_code=404, detail=f"no incident {incident_id}")
         from app.state import IncidentState
 
-        return IncidentState.model_validate(values).model_dump(mode="json")
+        body = IncidentState.model_validate(values).model_dump(mode="json")
+        # Public through the gateway (12.2b): the tools' raw answers (logs, pod output) stay inside, as in GraphQL
+        for item in body["evidence"]:  # type: ignore[attr-defined]
+            item.pop("detail", None)
+        return body
 
     return app
 

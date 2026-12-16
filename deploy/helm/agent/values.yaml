@@ -63,6 +63,9 @@ resources:
 # opspilot-obs has no rules of its own.
 networkPolicy:
   enabled: true
+  gateway:                # the shop's api-gateway forwards /graphql and /api/incidents (12.2); nobody else may call
+    namespace: opspilot-apps
+    podLabels: {app.kubernetes.io/name: api-gateway}
   prometheus:
     namespace: opspilot-obs
     podLabels: {app.kubernetes.io/name: prometheus}

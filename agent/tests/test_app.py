@@ -13,9 +13,12 @@ from dataclasses import dataclass
 
 import pytest
 import uvicorn
+from conftest import make_alert
 from test_consumer import FakeConsumer, FakeMessage, make_handler, message, rewind_fake
+from test_investigation import FakeTools
 
 from app.consumer import ConsumerLoop
+from app.graph import run_alert
 from app.main import Parts, Settings, create_app, metrics_text
 from app.store import MemoryStore
 
@@ -94,6 +97,17 @@ def test_an_incident_can_be_read_back(running: Running) -> None:
     assert incident["affected_services"] == ["payment-service"]
     assert [e["step"] for e in incident["timeline"]] == ["triage"]
     assert get(f"{running.base}/api/incidents/no-such-thing")[0] == 404
+
+
+def test_the_rest_answer_leaves_out_the_tools_raw_output(running: Running) -> None:
+    # Public through the gateway (12.2b): as in GraphQL, evidence has its summary and query, not what a tool printed
+    alert = make_alert("e9", "order-service", ("error_share_5xx",))
+    state = run_alert(running.parts.graph, "det-e9", alert, FakeTools())
+    assert all(e.detail for e in state.evidence)  # the investigation did keep the raw answers
+    code, body = get(f"{running.base}/api/incidents/det-e9")
+    incident = json.loads(body)
+    assert code == 200 and incident["evidence"]
+    assert '"detail"' not in body
 
 
 def test_metrics_and_status(running: Running) -> None:

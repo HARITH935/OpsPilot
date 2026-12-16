@@ -56,6 +56,7 @@ class GithubLoginIntegrationTest {
     private static final FakeService githubApi = FakeService.start();     // api.github.com/user
     private static final FakeService products = FakeService.start();
     private static final FakeService orders = FakeService.start();
+    private static final FakeService agent = FakeService.start();        // the incident history (12.2)
 
     // GitHub's registration as the gateway builds it (GithubLoginConfig), but with the fakes' addresses
     @TestBean
@@ -77,6 +78,7 @@ class GithubLoginIntegrationTest {
     static void serviceUrls(DynamicPropertyRegistry registry) {
         registry.add("INVENTORY_SERVICE_URL", products::url);
         registry.add("ORDER_SERVICE_URL", orders::url);
+        registry.add("AGENT_SERVICE_URL", agent::url);
     }
 
     @Autowired
@@ -160,6 +162,24 @@ class GithubLoginIntegrationTest {
         mockMvc.perform(newProduct().cookie(token, csrf).header("X-XSRF-TOKEN", csrf.getValue()))
                 .andExpect(status().isCreated());
         assertThat(products.received()).hasSize(1);
+    }
+
+    @Test
+    void aQueryWithTheCookieNeedsNoCsrfTokenButAnOrderStillDoes() throws Exception {
+        // /graphql only reads (the agent's schema has no mutation): a logged-in page sends its query as it is
+        Cookie token = logIn("someone-else").getCookie(TokenCookie.NAME);
+        agent.answer(200, "{\"data\":{\"incidents\":{\"edges\":[]}}}", Map.of());
+
+        mockMvc.perform(post("/graphql").cookie(token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"{ incidents { edges { cursor } } }\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.incidents.edges").isEmpty());
+        assertThat(agent.lastReceived().pathAndQuery()).isEqualTo("/graphql");
+
+        // any other write with that cookie keeps its lock
+        mockMvc.perform(post("/api/orders").cookie(token).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        assertThat(orders.received()).isEmpty();
     }
 
     @Test
