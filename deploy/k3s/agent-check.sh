@@ -6,9 +6,7 @@
 #      investigated (9.3): the dependency analysis and the five specialists, evidence from every source;
 #   2. the same message again is a duplicate: nothing changes;
 #   3. another service's alert 30 s later joins the same incident, and that new service starts a second round;
-#   4. the pod is deleted: the new one still has the incident (Postgres checkpoints), and still knows the first alert;
-#   5. the incident history is reachable through the front door (12.2b): POST /graphql lists the incident, the REST
-#      answer leaves out the tools' raw output, GET /graphql is refused.
+#   4. the pod is deleted: the new one still has the incident (Postgres checkpoints), and still knows the first alert.
 # With an LLM (9.4; agent-up.sh with GEMINI_API_KEY and AGENT_LLM_OFF=true) the kill switch is on here: each round
 # ends escalated, with the reason on its timeline, and the model is never asked (no quota spent on these checks).
 # investigation-check.sh asks for more of the investigation later, when the cluster has restarts and traces to find.
@@ -78,22 +76,6 @@ get "/api/incidents/$incident" | jq -e --argjson n "$steps3" \
 send "$first"   # the new process has nothing in memory: only Postgres can tell it this one is known
 until_true /status '.alerts.duplicate >= 1' || fail "after the restart the first alert was not recognised"
 get "/api/incidents/$incident" | jq -e '(.alerts | length) == 2' > /dev/null || fail "the replay changed the incident"
-
-echo "5. The incident history through the front door (12.2b): Traefik -> api-gateway -> the agent, across namespaces"
-door=${FRONT_DOOR:-http://localhost}
-query='{"query":"{ incidents(first: 5) { edges { node { id severity status services } } } }"}'
-answer=$(curl -s -m 15 -H 'Content-Type: application/json' -d "$query" "$door/graphql" || true)
-echo "$answer" | jq -e --arg i "$incident" '[.data.incidents.edges[].node | select(.id == $i)][0]
-    | .severity == "SEV1" and .status != null' > /dev/null \
-  || fail "POST $door/graphql doesn't list incident $incident: ${answer:0:300}"
-echo "   POST /graphql lists $incident"
-rest=$(curl -s -m 15 "$door/api/incidents/$incident" || true)
-echo "$rest" | jq -e '.incident_id and (.evidence | length) > 0' > /dev/null || fail "GET /api/incidents/$incident through the front door: ${rest:0:300}"
-if grep -q '"detail"' <<< "$rest"; then fail "the public incident answer holds the tools' raw output (evidence detail)"; fi
-echo "   GET /api/incidents/{id} answers, without the tools' raw output"
-code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$door/graphql?query=%7Bincidents%7Bedges%7Bcursor%7D%7D%7D" || true)
-[[ $code == 4* ]] || fail "GET /graphql answered $code: queries must not go through GET"
-echo "   GET /graphql refused ($code)"
 
 get /status | jq -c .
 get /metrics | grep '^agent_' || true

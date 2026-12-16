@@ -37,6 +37,9 @@ namespace (`opspilot-agent`), both namespaces are closed by default (NetworkPoli
 ## Consequences
 - A shop installed without the agent answers `/graphql` with 503 (connection refused → the route's breaker), not 404.
 - The gateway pod needs `AGENT_SERVICE_URL`; a Compose stack has no agent, so the default points nowhere.
-- Proven in the `k8s` workflow by `agent-check.sh` step 5 (POST /graphql through Traefik lists the incident, the
-  REST answer has no `detail`, GET /graphql is refused); the Java side by `GatewayRoutingTest` (needs Docker: CI) and
-  `GithubLoginIntegrationTest` (ran locally, with a mutation check on the CSRF exemption).
+- The Java side is proven by `GatewayRoutingTest` and `GithubLoginIntegrationTest` (a mutation check on the CSRF
+  exemption). **The cluster cannot prove the route in this PR:** the `k8s` workflow deploys the images published from
+  `main` (the tag in `values.yaml`), so a PR's gateway code is not in that cluster. The check through Traefik (POST
+  /graphql lists an incident, the REST answer has no `detail`, GET /graphql is refused) comes in the PR that bumps the
+  image tag after this one is merged: first attempt in this PR failed for exactly that reason (the old gateway
+  answered 404).
