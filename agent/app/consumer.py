@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
 from pydantic import ValidationError
@@ -72,6 +73,9 @@ class Handler:
         incident_id, created = self.store.assign(alert)
         if has_alert(self.graph, incident_id, alert.event_id):
             log.info("alert %s already in incident %s", alert.event_id, incident_id, extra={"incident_id": incident_id})
+            # A redelivery: the checkpoint has the alert, but the pod may have died before the list's row was written.
+            # Writing it again is harmless (same state, same row) and repairs it (ADR 0025).
+            self.store.record(current(self.graph, incident_id), datetime.now(UTC))
             return "duplicate"
         before = 0 if created else len(current(self.graph, incident_id).timeline)
         if self.tools is None:
@@ -79,6 +83,9 @@ class Handler:
         else:
             with self.tools() as tools:  # servers start only if the graph investigates; all stop here
                 state = run_alert(self.graph, incident_id, alert, tools, self.llm)
+        self.store.record(
+            state, datetime.now(UTC)
+        )  # the incident list's row (12.2): after the checkpoint, before the steps go out
         self.counters.investigations += sum(1 for e in state.timeline[before:] if e.step == "gather")
         for entry in state.timeline[before:]:
             log.info("%s: %s", entry.step, entry.summary, extra={"incident_id": incident_id})

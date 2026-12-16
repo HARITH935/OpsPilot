@@ -14,8 +14,11 @@ GEMINI_MODEL             default gemini-3.5-flash-lite
 LLM_KILL_SWITCH          true: no model call at all (incidents are escalated, the reason on their timeline)
 LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS   the token budgets (defaults 200 000 per incident, 3 000 000 a day, UTC)
 
+PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
+
 Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
-GET /api/incidents/{id} (an incident's whole state, read-only).
+GET /api/incidents/{id} (an incident's whole state, read-only),
+POST /graphql (12.2, ADR 0025: the incident history and the service health, read-only; app/graphql_api.py).
 """
 
 from __future__ import annotations
@@ -38,6 +41,8 @@ from pydantic import BaseModel
 
 from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
+from app.graphql_api import graphql_router
+from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
@@ -63,6 +68,7 @@ class Parts:
     graph: Any
     handler: Handler
     loop: ConsumerLoop
+    health: HealthReader | None = None  # live service health for GraphQL (12.2); None: serviceHealth says "not here"
 
 
 def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
@@ -108,7 +114,7 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         llm=llm_from_env(os.environ, ledger),
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
-    return Parts(store, graph, handler, ConsumerLoop(consumer, handler)), pool
+    return Parts(store, graph, handler, ConsumerLoop(consumer, handler), health_from_env(os.environ)), pool
 
 
 def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
@@ -130,6 +136,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             pool.close()
 
     app = FastAPI(title="OpsPilot agent", lifespan=lifespan)
+    app.include_router(graphql_router(), prefix="/graphql")
 
     @app.get("/healthz/live")
     def live() -> Response:
