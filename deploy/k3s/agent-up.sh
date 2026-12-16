@@ -44,6 +44,15 @@ if [[ -n ${GEMINI_API_KEY:-} ]]; then
   extra+=(--set llm.apiKeySecret=agent-gemini)
 fi
 extra+=(--set "llm.killSwitch=${AGENT_LLM_OFF:-false}")
+# Langfuse Cloud (step 9.5), if both keys are set: in CI the repository's secrets (Harith's free Hobby account). Every
+# incident becomes a trace; without them nothing is traced. LANGFUSE_BASE_URL: the account's region (default EU).
+if [[ -n ${LANGFUSE_PUBLIC_KEY:-} && -n ${LANGFUSE_SECRET_KEY:-} ]]; then
+  kubectl create secret generic agent-langfuse --namespace opspilot-agent \
+      --from-file public-key=<(printf '%s' "$LANGFUSE_PUBLIC_KEY") \
+      --from-file secret-key=<(printf '%s' "$LANGFUSE_SECRET_KEY") --dry-run=client -o yaml | kubectl apply -f -
+  extra+=(--set langfuse.keysSecret=agent-langfuse --set "langfuse.environment=${LANGFUSE_TRACING_ENVIRONMENT:-ci}")
+  if [[ -n ${LANGFUSE_BASE_URL:-} ]]; then extra+=(--set "langfuse.baseUrl=$LANGFUSE_BASE_URL"); fi
+fi
 if ! helm upgrade --install --reset-values agent deploy/helm/agent --namespace opspilot-agent \
     --set image.tag="$TAG" ${extra[@]+"${extra[@]}"} --wait --timeout 5m; then
   kubectl describe pods --namespace opspilot-agent -l app.kubernetes.io/name=agent | tail -30 || true

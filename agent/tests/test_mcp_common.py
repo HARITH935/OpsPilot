@@ -212,6 +212,29 @@ def test_recorded_answers_replay_without_their_headers(local: str, tmp_path: Pat
     assert replay.asked[0] == ("/api", {"query": "up", "time": "999.0"})
 
 
+def test_a_request_made_again_gets_what_ci_got_the_second_time_and_the_clock_follows() -> None:
+    # The gather asks for the pods at 10:00:05; a probe asks the same at 10:01:40, when they had changed (9.5)
+    def at(when: str, path: str, text: str) -> Exchange:
+        return Exchange(server="k", at=when, path=path, params={"limit": "50"}, status=200, text=text)
+
+    replay = Replay(
+        [
+            at("2026-12-15T10:00:05Z", "/pods", "2 ready"),
+            at("2026-12-15T10:00:06Z", "/events", "killed"),
+            at("2026-12-15T10:01:40Z", "/pods", "3 ready"),
+        ]
+    )
+    assert replay.now() == datetime(2026, 12, 15, 10, 0, 5, tzinfo=UTC)  # before anything: the first request's time
+    assert replay.get("/pods", {"limit": "50"}).text == "2 ready"
+    assert replay.now() == datetime(2026, 12, 15, 10, 0, 6, tzinfo=UTC)  # the next one still to be answered
+    assert replay.get("/events", {"limit": "50"}).text == "killed"
+    assert replay.now() == datetime(2026, 12, 15, 10, 1, 40, tzinfo=UTC)
+    assert replay.get("/pods", {"limit": "50"}).text == "3 ready"  # asked again: the later answer
+    assert replay.get("/pods", {"limit": "50"}).text == "3 ready"  # more often than CI asked: the last again
+    assert replay.now() == datetime(2026, 12, 15, 10, 1, 40, tzinfo=UTC)  # all answered: the last time
+    assert replay.unused() == []
+
+
 def test_recordings_never_keep_an_email_address(tmp_path: Path) -> None:
     # Both CI recordings' mistakes, kept as a test. Run 1: an address-shaped pattern took "\n+@pytest.fixture" in a
     # diff for an address and broke the JSON. Run 2: replacing only the "email" fields left the address in the

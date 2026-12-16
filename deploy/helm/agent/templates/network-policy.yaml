@@ -1,6 +1,7 @@
 {{- /* What the agent may do on the network (opspilot-agent is closed by default, deploy/k8s/network-policies.yaml;
        DNS is allowed there for every pod): Prometheus may scrape it; it may reach Kafka and Postgres, and for its
-       tools (9.2) Prometheus, Loki, Jaeger and HTTPS (the Kubernetes API, GitHub). Nothing else. */}}
+       tools (9.2) Prometheus, Loki, Jaeger and HTTPS (the Kubernetes API, GitHub; Gemini 9.4, Langfuse Cloud 9.5).
+       Nothing else. */}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
 apiVersion: networking.k8s.io/v1

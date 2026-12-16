@@ -16,10 +16,15 @@
 
 A refusal or a failed call raises `LlmUnavailable` with the reason: the reasoning nodes then escalate instead of
 guessing.
+
+The cassette's model half (9.5, ADR 0024 decision 6): in CI `LlmRecorder` appends every answer the agent got to
+<recording folder>/gemini.jsonl; in tests `ReplayModel` answers from that file by the question's key and raises
+`NotRecorded` (with what changed) for a question CI never asked. Each question is also a Langfuse generation (9.5).
 """
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import logging
@@ -27,7 +32,10 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any, Literal, Protocol
+
+from app.tracing import Tracer
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +45,15 @@ DAILY_TOKENS = 3_000_000  # per day (UTC), all incidents together
 MAX_OUTPUT_TOKENS = 4_096  # an answer is a few hypotheses or one tool call: far below this
 CALL_TIMEOUT_S = 60  # per attempt; a long prompt can take Gemini 10-30 s
 SEED = 7  # any fixed number: the same question, the same sampling
+RECORD_FILE = "gemini.jsonl"  # the model's answers in a recording folder, beside <server>.jsonl
 
 
 class LlmUnavailable(Exception):
     """No answer from the model: refused by a guardrail or the call failed. The message says which."""
+
+
+class LlmRefused(LlmUnavailable):
+    """A guardrail said no (kill switch, a token budget): the model wasn't asked."""
 
 
 @dataclass(frozen=True)
@@ -258,6 +271,83 @@ class MemoryLedger:
         self.days[day] = self.days.get(day, 0) + tokens
 
 
+# ── The cassette: answers recorded in CI, replayed in tests ──────────────────────────────────────────────────────────
+class NotRecorded(Exception):
+    """A replay was asked something CI never asked. Deliberately not LlmUnavailable: a replay test must fail, not
+    escalate quietly."""
+
+
+class LlmRecorder:
+    """Appends each answer (from the model or the cache) as one JSON line: the question's key, purpose and prompt (for
+    a readable difference when a replay fails), the answer and its tokens. Never the key to Gemini: it is in no
+    request."""
+
+    def __init__(self, file: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.file = file
+        self._clock = clock
+        self._lock = threading.Lock()
+
+    def record(self, request: LlmRequest, model: str, answer: LlmAnswer) -> None:
+        line = {
+            "at": self._clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "purpose": request.purpose,
+            "model": model,
+            "key": request.key(model),
+            "cached": answer.cached,
+            "tokens": answer.tokens,
+            "answer": answer.data,
+            "prompt": request.prompt,
+        }
+        with self._lock:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            with self.file.open("a", encoding="utf-8") as out:
+                out.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+class ReplayModel:
+    """A Model that answers from a recorded gemini.jsonl. The key covers the system instruction, the prompt, the
+    schema and the tools: any change to what would be sent is a question not recorded."""
+
+    def __init__(self, lines: list[dict[str, Any]]) -> None:
+        self.lines = lines
+        self.name = str(lines[0]["model"]) if lines else DEFAULT_MODEL
+        self._by_key: dict[str, dict[str, Any]] = {}
+        for line in lines:
+            self._by_key.setdefault(str(line["key"]), line)
+        self.asked: list[LlmRequest] = []
+
+    @classmethod
+    def from_file(cls, file: Path) -> ReplayModel:
+        text = file.read_text(encoding="utf-8")
+        return cls([json.loads(line) for line in text.splitlines() if line.strip()])
+
+    def generate(self, request: LlmRequest) -> tuple[dict[str, Any], int]:
+        self.asked.append(request)
+        line = self._by_key.get(request.key(self.name))
+        if line is None:
+            raise NotRecorded(self._why(request))
+        return dict(line["answer"]), int(line["tokens"])
+
+    def unused(self) -> list[dict[str, Any]]:
+        """Recorded answers no question asked for: CI asked something this run didn't."""
+        asked = {r.key(self.name) for r in self.asked}
+        return [line for line in self.lines if line["key"] not in asked]
+
+    def _why(self, request: LlmRequest) -> str:
+        n = sum(1 for r in self.asked if r.purpose == request.purpose)  # this is the n-th question of its purpose
+        same = [line for line in self.lines if line["purpose"] == request.purpose]
+        head = f"not recorded: {request.purpose} question {n} (the recording has {len(same)})"
+        if n > len(same):
+            return head
+        recorded = str(same[n - 1]["prompt"])
+        if recorded == request.prompt:
+            return f"{head}; the prompt is the same, so the system instruction, the schema or the tools changed"
+        diff = difflib.unified_diff(
+            recorded.splitlines(), request.prompt.splitlines(), "recorded", "asked now", n=0, lineterm=""
+        )
+        return head + "; the prompt differs:\n" + "\n".join(list(diff)[:30])
+
+
 # ── The guardrails ───────────────────────────────────────────────────────────────────────────────────────────────────
 @dataclass
 class LlmCounters:
@@ -277,6 +367,8 @@ class Guarded:
         incident_tokens: int = INCIDENT_TOKENS,
         daily_tokens: int = DAILY_TOKENS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        tracer: Tracer | None = None,
+        recorder: LlmRecorder | None = None,
     ) -> None:
         self.model = model
         self.ledger = ledger
@@ -284,11 +376,37 @@ class Guarded:
         self.incident_tokens = incident_tokens
         self.daily_tokens = daily_tokens
         self._clock = clock
+        self.tracer = tracer or Tracer()  # Langfuse, or nothing (9.5)
+        self.recorder = recorder  # CI: the cassette's model half (9.5)
         self.counters = LlmCounters()
         self._lock = threading.Lock()
 
     def ask(self, request: LlmRequest, spent: int) -> LlmAnswer:
-        """`spent`: what this incident has used so far (IncidentState.token_usage)."""
+        """`spent`: what this incident has used so far (IncidentState.token_usage). One Langfuse generation per
+        question: the prompt in, the answer out, its tokens; a refusal a WARNING, a failure an ERROR, each with why."""
+        with self.tracer.observe(
+            f"llm {request.purpose}",
+            "generation",
+            model=self.model.name,
+            model_parameters={"temperature": 0, "seed": SEED, "thinking": "low"},
+            input=[{"role": "system", "content": request.system}, {"role": "user", "content": request.prompt}],
+        ) as generation:
+            try:
+                answer = self._ask(request, spent)
+            except LlmUnavailable as e:
+                level = "WARNING" if isinstance(e, LlmRefused) else "ERROR"
+                generation.update(level=level, status_message=str(e)[:500])
+                raise
+            generation.update(
+                output=answer.data,
+                usage_details={"total": answer.tokens},
+                metadata={"purpose": request.purpose, "cached": answer.cached},
+            )
+        if self.recorder is not None:
+            self.recorder.record(request, self.model.name, answer)
+        return answer
+
+    def _ask(self, request: LlmRequest, spent: int) -> LlmAnswer:
         key = request.key(self.model.name)
         hit = self.ledger.cached(key)
         if hit is not None:  # asked before: no quota, and even with the switch off (nothing goes to the model)
@@ -296,16 +414,16 @@ class Guarded:
             return LlmAnswer(hit, 0, cached=True)
         if self.kill_switch:
             self._refuse("kill_switch")
-            raise LlmUnavailable("the LLM is switched off (LLM_KILL_SWITCH=true)")
+            raise LlmRefused("the LLM is switched off (LLM_KILL_SWITCH=true)")
         need = request.estimate()
         if spent + need > self.incident_tokens:
             self._refuse("incident")
-            raise LlmUnavailable(f"the incident's token budget: {spent} used + ~{need} > {self.incident_tokens}")
+            raise LlmRefused(f"the incident's token budget: {spent} used + ~{need} > {self.incident_tokens}")
         day = self._clock().astimezone(UTC).date()
         today = self.ledger.spent(day)
         if today + need > self.daily_tokens:
             self._refuse("daily")
-            raise LlmUnavailable(f"the day's token budget: {today} used + ~{need} > {self.daily_tokens}")
+            raise LlmRefused(f"the day's token budget: {today} used + ~{need} > {self.daily_tokens}")
         try:
             data, tokens = self.model.generate(request)
         except LlmUnavailable:
@@ -329,16 +447,20 @@ class Guarded:
             self.counters.refused[why] += 1
 
 
-def llm_from_env(env: Mapping[str, str], ledger: Ledger) -> Guarded | None:
+def llm_from_env(env: Mapping[str, str], ledger: Ledger, tracer: Tracer | None = None) -> Guarded | None:
     """The guarded model if the pod has a key (GEMINI_API_KEY), else None: the investigation then stops at the
-    evidence, as in 9.3. GEMINI_MODEL, LLM_KILL_SWITCH, LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS as in the chart."""
+    evidence, as in 9.3. GEMINI_MODEL, LLM_KILL_SWITCH, LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS as in the chart.
+    MCP_RECORD_DIR (CI): the answers are recorded there too, as gemini.jsonl beside the tools' recordings."""
     key = env.get("GEMINI_API_KEY", "").strip()
     if not key:
         return None
+    record = env.get("MCP_RECORD_DIR", "").strip()
     return Guarded(
         Gemini(key, env.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL),
         ledger,
         kill_switch=env.get("LLM_KILL_SWITCH", "").strip().lower() == "true",
         incident_tokens=int(env.get("LLM_INCIDENT_TOKENS") or INCIDENT_TOKENS),
         daily_tokens=int(env.get("LLM_DAILY_TOKENS") or DAILY_TOKENS),
+        tracer=tracer,
+        recorder=LlmRecorder(Path(record) / RECORD_FILE) if record else None,
     )

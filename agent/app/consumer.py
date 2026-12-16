@@ -24,6 +24,7 @@ from app.state import Alert
 from app.store import Store
 from app.timeline import Publisher, PublishError, step_event
 from app.tools import Tools
+from app.tracing import Tracer
 
 log = logging.getLogger("agent")
 
@@ -54,6 +55,7 @@ class Handler:
     transient: tuple[type[BaseException], ...] = ()  # errors that mean "try again" (psycopg.OperationalError)
     tools: Callable[[], AbstractContextManager[Tools]] | None = None  # a tool session per alert; None: no investigation
     llm: Guarded | None = None  # the guarded model (9.4); None: the investigation stops at the evidence
+    tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
 
     def handle(self, value: bytes | None) -> Outcome:
         try:
@@ -79,10 +81,10 @@ class Handler:
             return "duplicate"
         before = 0 if created else len(current(self.graph, incident_id).timeline)
         if self.tools is None:
-            state = run_alert(self.graph, incident_id, alert)
+            state = run_alert(self.graph, incident_id, alert, tracer=self.tracer)
         else:
             with self.tools() as tools:  # servers start only if the graph investigates; all stop here
-                state = run_alert(self.graph, incident_id, alert, tools, self.llm)
+                state = run_alert(self.graph, incident_id, alert, tools, self.llm, self.tracer)
         self.store.record(
             state, datetime.now(UTC)
         )  # the incident list's row (12.2): after the checkpoint, before the steps go out

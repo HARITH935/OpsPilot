@@ -13,6 +13,9 @@ GEMINI_API_KEY           the LLM (9.4); without it the investigation stops at th
 GEMINI_MODEL             default gemini-3.5-flash-lite
 LLM_KILL_SWITCH          true: no model call at all (incidents are escalated, the reason on their timeline)
 LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS   the token budgets (defaults 200 000 per incident, 3 000 000 a day, UTC)
+LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY   tracing to Langfuse Cloud (9.5); without them nothing is traced
+LANGFUSE_BASE_URL        default https://cloud.langfuse.com (EU); LANGFUSE_TRACING_ENVIRONMENT, LANGFUSE_RELEASE
+MCP_RECORD_DIR           CI only: the tools' HTTP answers and the model's answers saved there (the replay tests)
 
 PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
 
@@ -29,7 +32,7 @@ import os
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -46,6 +49,7 @@ from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
+from app.tracing import Tracer, tracer_from_env
 
 log = logging.getLogger("agent")
 
@@ -69,6 +73,7 @@ class Parts:
     handler: Handler
     loop: ConsumerLoop
     health: HealthReader | None = None  # live service health for GraphQL (12.2); None: serviceHealth says "not here"
+    tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
 
 
 def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
@@ -104,17 +109,20 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     store.setup()
     ledger = PostgresLedger(pool)  # the LLM's cache and the day's tokens
     ledger.setup()
-    graph = build_graph(checkpointer)
+    tracer = tracer_from_env(os.environ)  # Langfuse, or nothing without its keys
+    graph = build_graph(checkpointer, tracer)
     handler = Handler(
         store=store,
         graph=graph,
         publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
         transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
         tools=tools_factory(os.environ),
-        llm=llm_from_env(os.environ, ledger),
+        llm=llm_from_env(os.environ, ledger, tracer),
+        tracer=tracer,
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
-    return Parts(store, graph, handler, ConsumerLoop(consumer, handler), health_from_env(os.environ)), pool
+    loop = ConsumerLoop(consumer, handler)
+    return Parts(store, graph, handler, loop, health_from_env(os.environ), tracer), pool
 
 
 def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
@@ -132,6 +140,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
         p.loop.start()
         yield
         p.loop.stop()
+        p.tracer.shutdown()  # what is still queued goes to Langfuse before the pod stops
         if pool is not None:
             pool.close()
 
@@ -180,6 +189,8 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
                 "refused": m.refused,
                 "failed": m.failed,
             }
+        tracer: Tracer = app.state.parts.tracer
+        answer["tracing"] = {"to": tracer.base_url} if tracer.enabled else None
         return answer
 
     @app.get("/api/incidents/{incident_id}")
