@@ -4,11 +4,12 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Steps 9.1–9.4 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
+**Steps 9.1–9.5 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
 (9.2, [mcp_servers/](mcp_servers/README.md)); the investigation without an LLM (9.3): the dependency graph, the root
 candidates and evidence from five specialists, each piece with its exact query; the LLM's part (9.4): Gemini forms
 hypotheses from that evidence, a second call reviews them, up to 3 targeted probes, and a root cause only when the
-review supports it, every citation checked by code. Langfuse tracing and replayable model answers come in 9.5.
+review supports it, every citation checked by code; each incident traced to Langfuse Cloud, and whole investigations
+recorded in CI as cassettes that tests replay without a cluster or a model (9.5).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -19,6 +20,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
                services, root candidates) tool servers in this pod)                 ▼
                          hypotheses ─► verifier ─┬─► conclude (diagnosed / escalated)
                          (Gemini)     (Gemini)   └─► probe (one tool call Gemini picks) ─► verifier   (≤ 3 probes)
+
+  Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
 
 | File | What it does |
@@ -26,11 +29,12 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/state.py` | §B5.1's `IncidentState` as Pydantic models, plus `alerts`, `severity`, `status`; the `AnomalyDetected` envelope it reads |
 | `app/triage.py` | severity from what the top signals say about customers (failing → SEV1, slowed or crashing → SEV2, only resources → SEV3; 3+ services → at least SEV2), the 5-minute rule for joining an incident |
 | `app/store.py` | Postgres tables `agent_incidents` + `agent_alerts`: which incident an alert joins, and a redelivered alert lands where it did the first time; the same rules in memory for tests |
-| `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes |
+| `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes; with a tracer, a span around every node |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
 | `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather |
 | `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason; `describe()` lists every tool as its server declares it (for the probe) |
-| `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`) |
+| `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |
+| `app/tracing.py` | Langfuse Cloud through its SDK (OpenTelemetry underneath): the incident's trace (its id derived from the incident id), the alert's root, node spans, tool observations; nothing without the keys; `python -m app.tracing <incident>` reads a trace back (CI) |
 | `app/reasoning.py` | the reasoning nodes: hypotheses, verifier, probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes that keep to 3 probes and 25 steps |
 | `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
@@ -58,6 +62,14 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 - **A small free quota, guarded** (Gemini's free tier, `gemini-3.5-flash-lite`): an identical question is answered from
   the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per incident, 3 000 000 a day; at most 3 probes
   and 25 graph steps. In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
+- **Every investigation can be replayed.** In CI the tools' HTTP answers and the model's answers are saved beside the
+  alert and the incident: a cassette (`tests/data/cassettes/`). Replayed, the tool servers answer from it and a
+  `ReplayModel` answers each question by its hash (system instruction, prompt, schema, tools): the same incident, no
+  cluster, no quota. A prompt that changed is "not recorded", with the lines that differ. For that the prompt must not
+  depend on the clock: Kubernetes and GitHub evidence shows "now (after the alert)", not the moment it was asked.
+- **Tracing never holds an investigation up.** The SDK sends finished observations in the background; an unreachable
+  Langfuse costs a log line, not an incident (`tests/test_tracing.py` points it at an address where nothing answers).
+  What goes there is lab data: the tools give GitHub logins, never e-mail addresses, and no credentials.
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
@@ -76,11 +88,15 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 5. **The model's judgement is not graded yet.** Three real calls on CI's recorded 9.3 incident (a planted alert after
    pods were killed and replaced, every service healthy again) gave "order-service, dependency_down, 0.85", and the
    first reviewer agreed. A careful engineer would say "transient". The reviewer's instructions were made more
-   sceptical (general rules, not this case's answer); how right it is, scenario by scenario, is 9.6's grading.
+   sceptical (general rules, not this case's answer); how right it is, scenario by scenario, is 9.6's grading. The
+   first CI run with that reviewer (9.4) said "order-service, transient, 0.85".
+6. **A changed prompt retires every cassette.** That is the point (the replay can't quietly test something else), but
+   the new answers have to come from a CI run: its artifact `investigation-recorded` is the new cassette.
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 166 tests; the 9 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 184 tests; the 9 on Postgres skip here
+uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
@@ -89,4 +105,5 @@ deploy/k3s/investigation-check.sh out/                # + after the load test: t
 CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Postgres 16 in a service container;
 `images` builds and scans the image (and imports every tool server in it); `k8s` installs it on the three-node
 cluster and runs `agent-check.sh` (kill switch on), `mcp-check.sh` and `investigation-check.sh` (the one alert that
-reaches Gemini, with the repository secret `GEMINI_API_KEY`).
+reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` it
+reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette).

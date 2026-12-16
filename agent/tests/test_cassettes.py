@@ -1,0 +1,133 @@
+"""Whole investigations replayed from cassettes (step 9.5, ADR 0024 decision 6): what the real systems answered
+(<server>.jsonl, mcp_servers.common.Recorder) and what the model answered (gemini.jsonl, app.llm.LlmRecorder), with
+the alert and the incident CI ended with. The five servers run in-process on the recorded answers, the model is a
+ReplayModel: no cluster, no network, no quota. A question CI didn't ask fails ("not recorded", with the difference),
+and so does a recorded answer nobody asks for.
+
+- data/cassettes/<name>/: recorded by the k8s workflow (investigation-check.sh, artifact investigation-recorded), each
+  with its source.json (run, commit, time). Replayed, each must reach the incident CI reached.
+- The round trip below records a scripted model on 9.3's recorded tool answers and replays it: the mechanism itself,
+  with a probe, on real data."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from test_investigation_recorded import MODULES
+from test_reasoning import Scripted, hypothesis, review
+
+from app.graph import build_graph, current, run_alert, serializer
+from app.llm import Guarded, LlmRecorder, MemoryLedger, Model, ReplayModel
+from app.state import Alert, IncidentState
+from app.tools import McpTools
+from mcp_servers.common import REDACTED_EMAIL, Exchange, Replay
+
+DATA = Path(__file__).parent / "data"
+CASSETTES = sorted(p for p in (DATA / "cassettes").glob("*") if p.is_dir()) if (DATA / "cassettes").is_dir() else []
+
+
+def replay(folder: Path, model: Model | None, record: Path | None = None) -> tuple[IncidentState, dict[str, Replay]]:
+    """The folder's alert through the real graph, the tools answering from the folder's recordings."""
+    alert = Alert.model_validate_json((folder / "alert.json").read_text(encoding="utf-8"))
+    http = {}
+    for name, module in MODULES.items():
+        file = folder / f"{name}.jsonl"
+        volatile = getattr(module, "VOLATILE", ())
+        http[name] = Replay.from_file(file, volatile) if file.exists() else Replay([], volatile)
+    servers = {name: module.build(http[name], clock=http[name].now) for name, module in MODULES.items()}
+    graph = build_graph(InMemorySaver(serde=serializer()))
+    incident_id = alert.payload.incident_id
+    llm = None
+    if model is not None:
+        llm = Guarded(model, MemoryLedger(), recorder=LlmRecorder(record) if record else None)
+    with McpTools(servers) as tools:
+        run_alert(graph, incident_id, alert, tools, llm)
+    return current(graph, incident_id), http
+
+
+def summary(state: IncidentState | dict[str, Any]) -> dict[str, Any]:
+    """What must come out the same: the conclusion, the hypotheses, every piece of evidence, the steps."""
+    s = state.model_dump(mode="json") if isinstance(state, IncidentState) else state
+    root = s["root_cause"]
+    return {
+        "status": s["status"],
+        "root_cause": root and (root["root_service"], root["category"], root["confidence"], root["supporting"]),
+        "hypotheses": [(h["id"], h["root_service"], h["category"], h["confidence"]) for h in s["hypotheses"]],
+        "evidence": sorted((e["data_ref"], e["source"], e["query"], e["summary"], e["detail"]) for e in s["evidence"]),
+        "steps": [entry["step"] for entry in s["timeline"]],
+        "tokens": s["token_usage"],
+        "probes": s["probes"],
+    }
+
+
+# ── The mechanism, on 9.3's recorded tool answers ────────────────────────────────────────────────────────────────────
+def unsure_then_probed() -> Scripted:
+    return Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "transient", 0.6, "k8s, now")]},
+        lambda r: {"reviews": [review(r, "h1", "unsure", 0.6, "k8s, now", check="the events of the last hour")]},
+        {"name": "kubernetes__get_events", "args": {"minutes": 60}},  # the same request, a new query: new evidence
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.8, "probe 1")]},
+    )
+
+
+def test_a_recorded_investigation_replays_to_the_same_incident(tmp_path: Path) -> None:
+    folder = DATA / "investigation-recorded"
+    cassette = tmp_path / "gemini.jsonl"
+    recorded, _ = replay(folder, unsure_then_probed(), record=cassette)
+    model = ReplayModel.from_file(cassette)
+    replayed, http = replay(folder, model)
+
+    assert recorded.status == "diagnosed" and recorded.probes == 1  # the path this test means to cover
+    assert [line["purpose"] for line in model.lines] == ["hypotheses", "verify", "probe", "verify"]
+    assert any(e.summary.startswith("probe 1:") and e.source == "k8s" for e in recorded.evidence)
+    assert summary(replayed) == summary(recorded)
+    assert model.unused() == []
+    assert "k8s, now (after the alert):" in model.lines[0]["prompt"]  # no clock reading: the same prompt each run
+
+
+def test_a_changed_prompt_is_not_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = DATA / "investigation-recorded"
+    cassette = tmp_path / "gemini.jsonl"
+    replay(folder, unsure_then_probed(), record=cassette)
+    import app.reasoning
+
+    monkeypatch.setattr(app.reasoning, "CONFIDENT", 0.71)  # shown nowhere in a prompt: still replays
+    replay(folder, ReplayModel.from_file(cassette))
+    monkeypatch.setattr(app.reasoning, "SYSTEM", app.reasoning.SYSTEM + "\n- A new rule.")
+    from app.llm import NotRecorded
+
+    with pytest.raises(NotRecorded, match="hypotheses question 1 .*the prompt is the same, so the system instruction"):
+        replay(folder, ReplayModel.from_file(cassette))
+
+
+# ── The cassettes CI recorded ────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("folder", CASSETTES, ids=[p.name for p in CASSETTES])
+def test_a_cassette_replays_to_the_incident_ci_reached(folder: Path) -> None:
+    ci = json.loads((folder / "incident.json").read_text(encoding="utf-8"))
+    model = ReplayModel.from_file(folder / "gemini.jsonl")
+    state, http = replay(folder, model)
+
+    assert summary(state) == summary(ci)
+    assert model.unused() == []
+    assert {name: [e.path for e in r.unused()] for name, r in http.items()} == dict.fromkeys(MODULES, [])
+
+
+GIT_PERSON = re.compile(r"<([^<>\s]+@[^<>\s]+)>")  # "Name <address>", as git writes people
+
+
+@pytest.mark.parametrize("folder", CASSETTES, ids=[p.name for p in CASSETTES])
+def test_a_cassette_keeps_no_credential_and_no_address(folder: Path) -> None:
+    for file in folder.glob("*.jsonl"):
+        text = file.read_text(encoding="utf-8")
+        for marker in ("Bearer ", "ghp_", "github_pat_", "ghs_", "eyJhbGci", "AIza", "sk-lf-", "pk-lf-"):
+            assert marker not in text, f"{file.name}: {marker}"
+        for line in text.splitlines():
+            row = json.loads(line)
+            body = row.get("prompt") if file.name == "gemini.jsonl" else Exchange.model_validate(row).text
+            people = GIT_PERSON.findall(str(body).replace("\\n", "\n"))
+            assert all(address == REDACTED_EMAIL for address in people), file.name

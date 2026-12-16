@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -316,12 +317,15 @@ class Recorder:
 class Replay:
     """Answers from recorded exchanges, for tests: no network. A request that was never recorded fails loudly
     ("not recorded") instead of quietly answering something else. Times in a request (the window "now" sets) differ
-    from run to run, so the parameters named `volatile` are left out when matching."""
+    from run to run, so the parameters named `volatile` are left out when matching. A request made again gets the
+    answer recorded the second time, if there is one (a probe asking what the gather asked minutes earlier)."""
 
     def __init__(self, exchanges: Iterable[Exchange], volatile: Iterable[str] = ()) -> None:
         self.exchanges = list(exchanges)
         self._volatile = frozenset(volatile)
         self.asked: list[tuple[str, dict[str, str]]] = []  # what the tools requested, for tests to look at
+        self._served: set[int] = set()  # the exchanges already answered with
+        self._lock = threading.Lock()  # the specialists run in parallel threads
 
     @classmethod
     def from_file(cls, file: Path, volatile: Iterable[str] = ()) -> Replay:
@@ -333,12 +337,26 @@ class Replay:
 
     def get(self, path: str, params: Mapping[str, str] | None = None, *, timeout: float = TOOL_DEADLINE_S) -> Fetched:
         params = dict(params or {})
-        self.asked.append((path, params))
         wanted = self._key(path, params)
-        for exchange in self.exchanges:
-            if self._key(exchange.path, exchange.params) == wanted:
-                return Fetched(exchange.status, exchange.text)
-        raise ToolError(f"not recorded: GET {path} {params}")
+        with self._lock:
+            self.asked.append((path, params))
+            matches = [i for i, e in enumerate(self.exchanges) if self._key(e.path, e.params) == wanted]
+            if not matches:
+                raise ToolError(f"not recorded: GET {path} {params}")
+            fresh = [i for i in matches if i not in self._served]
+            i = fresh[0] if fresh else matches[-1]  # the next recorded answer; the last one again after that
+            self._served.add(i)
+            exchange = self.exchanges[i]
+        return Fetched(exchange.status, exchange.text)
+
+    def now(self) -> datetime:
+        """A clock for the replayed server: when CI made the next request still to be answered (the last one's time
+        once all are). A tool that reads its clock before its request and prints the window (Kubernetes' events
+        "since") then prints what it printed in CI, also for a probe made minutes after the gather."""
+        with self._lock:
+            waiting = [e for i, e in enumerate(self.exchanges) if i not in self._served]
+            exchange = waiting[0] if waiting else self.exchanges[-1]
+        return datetime.fromisoformat(exchange.at)
 
     def unused(self) -> list[Exchange]:
         """The recorded exchanges no request has matched yet."""

@@ -108,6 +108,27 @@ spec:
               value: {{ .Values.llm.incidentTokens | int | quote }}
             - name: LLM_DAILY_TOKENS
               value: {{ .Values.llm.dailyTokens | int | quote }}
+            # Langfuse (9.5): both keys from one Secret, or no tracing at all
+            {{- with .Values.langfuse.keysSecret }}
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: public-key
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: secret-key
+            {{- end }}
+            - name: LANGFUSE_BASE_URL
+              value: {{ .Values.langfuse.baseUrl | quote }}
+            - name: LANGFUSE_RELEASE    # the image, so a trace says which code made it
+              value: {{ .Values.image.tag | quote }}
+            {{- with .Values.langfuse.environment }}
+            - name: LANGFUSE_TRACING_ENVIRONMENT
+              value: {{ . | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true    # only /tmp below is writable
