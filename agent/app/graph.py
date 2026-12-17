@@ -8,7 +8,7 @@
 
 triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
 (9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
-or the alarms go on 5 minutes past the last look's moment: at most 3 looks, 25 steps each (9.7, ADR 0027).
+or the alarms go on 5 minutes past the last look's moment: at most 3 looks, 25 steps each (9.7, ADR 0028).
 Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the checkpointer,
 so a restarted pod continues where it stopped instead of starting over. The tool session and the LLM reach the
 nodes as LangGraph's runtime context (investigation.Context), which is never saved. With a Langfuse tracer (9.5,

@@ -1,4 +1,4 @@
-"""The agent's grading on the chaos scenarios (step 9.6, ADR 0026): the rules fixed before the first graded run.
+"""The agent's grading on the chaos scenarios (step 9.6, ADR 0027): the rules fixed before the first graded run.
 
 Each case is one cluster folder as the chaos workflow saves it, made by hand: the runner's results, the detector's
 alerts, the agent's incidents (as GET /api/incidents/{id} answers them)."""

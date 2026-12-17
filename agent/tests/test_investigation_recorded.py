@@ -35,7 +35,7 @@ MODULES: dict[str, ModuleType] = {
 }
 
 
-# 9.7 (ADR 0027) asks other questions (logs and traces in two windows, 20 traces): this recording, made before, can't
+# 9.7 (ADR 0028) asks other questions (logs and traces in two windows, 20 traces): this recording, made before, can't
 # answer them. This PR's k8s run records new ones, which replace it in the PR's second push, and these marks go.
 # strict: a stale recording that passed anyway would be a test that no longer tests anything.
 RECORDED_BEFORE_9_7 = pytest.mark.xfail(strict=True, reason="recorded before 9.7's questions; re-recorded in CI")

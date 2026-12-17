@@ -1,4 +1,4 @@
-"""The agent on the chaos scenarios (step 9.6, ADR 0026).
+"""The agent on the chaos scenarios (step 9.6, ADR 0027).
 
     uv run python grade.py --run results/C01-C03 --run results/C04-C06 --out out/grades
 

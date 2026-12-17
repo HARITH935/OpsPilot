@@ -41,11 +41,11 @@ from mcp_servers.common import clip, iso
 
 CONFIDENT = 0.7  # B5.2: below this the verifier loop probes
 MAX_PROBES = 3  # B5.2: "loops < 3", per look
-MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per look (per incident until 9.7; at most 3 looks, ADR 0027)
+MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per look (per incident until 9.7; at most 3 looks, ADR 0028)
 MAX_HYPOTHESES = 3
 
 # The categories of the chaos scenarios' ground truth (chaos/scenarios/C01-C12, B6), what 9.6 grades against. The
-# meanings are general SRE ones, not the scenarios' injections. 9.7 (ADR 0027): each says WHAT is wrong (a value,
+# meanings are general SRE ones, not the scenarios' injections. 9.7 (ADR 0028): each says WHAT is wrong (a value,
 # new code, code already there, a dependency), as Part B's catalogue does, so they don't overlap: in the first graded
 # run "a newly deployed version misbehaves" also took in a wrong setting a rollout brought.
 CATEGORIES = {

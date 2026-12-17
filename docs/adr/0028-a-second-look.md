@@ -1,9 +1,9 @@
-# ADR 0027 — After the first graded run: a second look, a reviewer that must check, errors before and now
+# ADR 0028 — After the first graded run: a second look, a reviewer that must check, errors before and now
 
 - **Status:** Accepted (Harith, 2026-12-16: "b" = general fixes and a second graded run; then "25 per look, ≤ 3 looks",
   "Alternative + one probe", "Yes, before vs now")
 - **Date:** 2026-12-16
-- **Builds on:** [ADR 0026](0026-grading-the-agent.md) and its addendum 1 (the first graded run: 2 of 12),
+- **Builds on:** [ADR 0027](0027-grading-the-agent.md) and its addendum 1 (the first graded run: 2 of 12),
   [ADR 0024](0024-phase9-foundations.md) (evidence by code, the LLM to reason)
 - **Changes:** Part B §B5.2 (when the graph investigates again, when it probes) and CLAUDE.md §9 (the step limit)
 
@@ -55,7 +55,7 @@ causes that are not about any one scenario:
   and run 2 uses the same 12 scenarios. Each fix is a general rule, true for any incident (none names a scenario, a
   service or a setting), but a better score could still partly be fitting to these 12. Both runs are reported side by
   side, run 1 as the baseline; a fresh set of faults would be the clean test, and that isn't built.
-- The category clarification follows Part B's taxonomy. It probably makes C12's known confound (ADR 0026: the
+- The category clarification follows Part B's taxonomy. It probably makes C12's known confound (ADR 0027: the
   simulated provider's failure rate is a visible setting) read as `config_error`; that stays a reported confound.
 - **More model calls.** A look now asks at least 4 questions (hypotheses, review, probe, review) instead of 2, and an
   incident may have 3 looks: a graded run might ask ~3× run 1's 48. Whether that fits the free tier's requests per day

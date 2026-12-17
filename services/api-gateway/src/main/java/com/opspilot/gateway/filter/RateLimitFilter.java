@@ -46,7 +46,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     // The routes in application.yml. Any other /api path counts as "other", so a client inventing paths can't
     // create endless metric labels (each label value costs memory) or escape the limit.
-    private static final Set<String> ROUTES = Set.of("orders", "products", "payments");
+    private static final Set<String> ROUTES = Set.of("orders", "products", "payments", "incidents");
     private static final Duration WARN_EVERY = Duration.ofSeconds(30);
 
     private final SlidingWindowRateLimiter limiter;
@@ -116,12 +116,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         + ". Try again in " + decision.resetInSeconds() + " s.");
     }
 
-    // /api/orders/... → "orders", /auth/token → "login", /auth/me and /auth/logout → "auth", anything else (health,
+    // /api/orders/... → "orders", /graphql → "graphql", /auth/token → "login", /auth/me and /auth/logout → "auth", anything else (health,
     // metrics, public key) → null: not limited. The GitHub login's two steps never get here: Spring Security answers
     // them itself, before this filter (a known gap, ADR 0022).
     static String routeOf(String path) {
         if (path.equals("/auth/token")) {
             return "login";
+        }
+        if (path.equals("/graphql")) {
+            return "graphql"; // the Command Center's queries (12.2): their own budget, so they don't use up the shop's
         }
         if (path.startsWith("/auth/")) {
             return "auth";    // the Command Center asks /auth/me on every page: the normal budget, not 10 a minute

@@ -148,7 +148,7 @@ class IncidentState(BaseModel):
     probes: int = 0  # targeted probes in the latest look: at most 3 (B5.2's "loops < 3"; per look since 9.7)
     next_check: str = ""  # what the verifier would check next; the probe's brief
     alternative: str = ""  # the verifier's strongest other explanation (9.7): what the probe should tell apart
-    # 9.7, ADR 0027: an incident is looked at again (at most 3 times) when a new service alarms or its alarms continue
+    # 9.7, ADR 0028: an incident is looked at again (at most 3 times) when a new service alarms or its alarms continue
     looks: int = 0  # looks started
     look_at: datetime | None = None  # the moment the latest look examined: its newest alert's window end
     look_step: int = 0  # step_count when the latest look began: its 25 steps count from here

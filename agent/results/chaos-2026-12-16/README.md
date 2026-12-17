@@ -1,7 +1,7 @@
 # The agent on the 12 chaos scenarios — the graded run of 2026-12-16 (step 9.6)
 
 The agent (Phase 9: evidence by code, Gemini to form and review hypotheses) investigating what the anomaly detector
-raised during C01–C12, graded by the rules [ADR 0026](../../../docs/adr/0026-grading-the-agent.md) fixed before this
+raised during C01–C12, graded by the rules [ADR 0027](../../../docs/adr/0027-grading-the-agent.md) fixed before this
 run. The same run graded the detector a second time (ADR 0023's rules).
 
 - **Run:** [`chaos` 49806040930](https://github.com/HARITH935/OpsPilot/actions/runs/49806040930) (`grade: true`, four
@@ -33,7 +33,7 @@ Per scenario: [grades/agent-grades.md](grades/agent-grades.md) (also on the run'
 2. **Two misses are the label, not the reasoning.** C01's statement: "a newly deployed revision of payment-service
    introduced a configuration error with an incorrect database URL (postgres-rw-typo)", filed as `faulty_release`.
    C12's: "a newly deployed revision configured PAYMENT_FAILURE_RATE to 0.5", also `faulty_release`. The category
-   meanings overlap: a setting changed by a rollout *is* a new release. C12 is the confound ADR 0026 named before the
+   meanings overlap: a setting changed by a rollout *is* a new release. C12 is the confound ADR 0027 named before the
    run. The C01 fault's second incident (opened at its revert) did say `config_error`, and the C10 fault's second
    said `faulty_release`: the same model draws the line differently each time.
 3. **The agent looks once, early.** It investigates at the first alert (61–127 s after the fault here) and again only
@@ -70,5 +70,7 @@ cd agent
 uv run python grade.py --run results/chaos-2026-12-16/C01-C03 --run results/chaos-2026-12-16/C04-C06 \
   --run results/chaos-2026-12-16/C07-C09 --run results/chaos-2026-12-16/C10-C12 --out /tmp/grades
 ```
-Identical to CI's table, except the cluster column (the artifact folders were called `chaos-results-C01-C03`, …).
+Identical to CI's table, except the cluster column (the artifact folders were called `chaos-results-C01-C03`, …)
+and the rules' number in the table's last line: they were ADR 0026 at the time of the run and are ADR 0027 since
+step 12.2b's ADR took 0026 first. The tables here are kept exactly as CI made them, so they still say 0026.
 Scanned before committing: no e-mail address, no key or token.

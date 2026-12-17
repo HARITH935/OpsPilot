@@ -1,4 +1,4 @@
-"""The lab's switches never reach the agent (step 9.6, ADR 0026; Harith's choice, 2026-12-16).
+"""The lab's switches never reach the agent (step 9.6, ADR 0027; Harith's choice, 2026-12-16).
 
 The chaos lab turns its faults on with names that give the answer away (CHAOS_ORDER_ERROR_RATE, "CHAOS: …" log lines,
 InjectedFaultException). Each tool server hides them; the symptoms (the failed requests, the new revision, the error

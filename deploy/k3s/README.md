@@ -232,12 +232,12 @@ deploy/k3s/detector-report.sh chaos-results/detector   # after the scenarios: wh
 - `detector-report.sh` is a report, not a test: whether each scenario was detected, and how fast, is step 8.5's
   measurement. It fails only if the detector never polled or has events it couldn't deliver.
 
-## The agent in the chaos lab (step 9.6, ADR 0026)
+## The agent in the chaos lab (step 9.6, ADR 0027)
 Also **CI only**, in the `chaos` workflow: the agent investigates what the detector raises.
 ```bash
 deploy/k3s/agent-up.sh                                    # after the detector; AGENT_LLM_OFF=true unless grading
 deploy/k3s/agent-report.sh chaos-results/agent chaos-results   # after the scenarios: every incident as it ended
-(cd agent && uv run python grade.py --run ../chaos-results --out ../chaos-results/agent-grades)   # graded by ADR 0026
+(cd agent && uv run python grade.py --run ../chaos-results --out ../chaos-results/agent-grades)   # graded by ADR 0027
 ```
 - Every chaos run installs it, with the model's kill switch on (no Gemini quota spent): each run proves it fits beside
   the shop, the observability stack, Chaos Mesh and the detector, and that the report and the grading work. Only the

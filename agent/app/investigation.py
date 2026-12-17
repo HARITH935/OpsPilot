@@ -19,7 +19,7 @@ and checks hypotheses from it.
   repository's commits.
 
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
-and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0027): its first alert, an alert
+and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0028): its first alert, an alert
 from a service no look has seen, or alarms that go on past the last look's 5 minutes. Kubernetes and GitHub keep
 their own history (restarts, events, revisions).
 Every answer becomes an `Evidence` item with the exact query and the tool's answer (`detail`); a failed call too

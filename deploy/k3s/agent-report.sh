@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What the agent concluded during a chaos run (step 9.6, ADR 0026): every incident it holds, in its final state, one
+# What the agent concluded during a chaos run (step 9.6, ADR 0027): every incident it holds, in its final state, one
 # per line (GET /api/incidents/{id}: alerts, evidence, hypotheses, root cause, timeline), plus its /status, /metrics
 # and log. Written to <folder> (default agent-report/) and printed in short. A report, not a test: whether each
 # conclusion is right is agent/grade.py's job.

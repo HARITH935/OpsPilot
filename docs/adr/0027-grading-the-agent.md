@@ -1,4 +1,4 @@
-# ADR 0026 — Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category
+# ADR 0027 — Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category
 
 - **Status:** Accepted (Harith, 2026-12-16: "Service + category", "Hide the lab's switches", "Every chaos run")
 - **Date:** 2026-12-16

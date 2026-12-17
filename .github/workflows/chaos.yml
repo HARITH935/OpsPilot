@@ -8,7 +8,7 @@
 # Chaos Mesh (detector-up.sh); what it saw is reported at the end (detector-report.sh, in the chaos-results artifact).
 # Step 8.5 (ADR 0023): by hand with "grade the anomaly detector" ticked, four clusters run three scenarios each, every
 # fault after 12 min of shopping and held at least 7 min; then the grade job compares the model with the SLO rules.
-# Step 9.6 (ADR 0026): the agent investigates whatever the detector raises, in every run: with its model switched off
+# Step 9.6 (ADR 0027): the agent investigates whatever the detector raises, in every run: with its model switched off
 # (no Gemini quota spent) except when grading, when the grade job also grades its conclusions against the scenarios'
 # ground truth (agent/grade.py). Each cluster's own table is on the run's summary page.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
@@ -151,7 +151,7 @@ jobs:
       # service only after 10 min of complete data, and shoppers run only during a scenario: scoring the scenarios is 8.5
       - name: The anomaly detector
         run: deploy/k3s/detector-up.sh
-      # Step 9.6 (ADR 0026): the agent, built from this checkout, reads what the detector raises and investigates it.
+      # Step 9.6 (ADR 0027): the agent, built from this checkout, reads what the detector raises and investigates it.
       # Its model (Gemini, the repository's free key) only when grading: every other run installs it with the kill
       # switch on, so each run proves it fits beside everything else and reports, without spending any quota.
       # Langfuse traces only for the graded run. The github tool gets this job's own read-only token. If it can't be
@@ -225,7 +225,7 @@ jobs:
       - name: What the anomaly detector saw
         if: ${{ !cancelled() }}
         run: deploy/k3s/detector-report.sh chaos-results/detector
-      # This cluster's scenarios graded by ADR 0026's rules, on its own (a graded run's four come together in the grade
+      # This cluster's scenarios graded by ADR 0027's rules, on its own (a graded run's four come together in the grade
       # job). With the model off every answer is "escalated": what this proves is the report and the grading.
       - name: The agent's conclusions, graded
         if: ${{ !cancelled() }}
@@ -266,7 +266,7 @@ jobs:
           retention-days: 7
 
   # Step 8.5 (ADR 0023): the four clusters' results → the model against the three SLO rules, as a table on the run's
-  # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure. Step 9.6 (ADR 0026): the
+  # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure. Step 9.6 (ADR 0027): the
   # agent's conclusions against the ground truth, in the same summary and artifact (agent-grades.json).
   grade:
     needs: [changes, chaos]
@@ -300,7 +300,7 @@ jobs:
           for folder in ../../graded/*/; do runs+=(--run "$folder"); done
           uv run --no-sync python grade.py "${runs[@]}" --out ../../grades
           cat ../../grades/grades.md >> "$GITHUB_STEP_SUMMARY"
-      # Step 9.6 (ADR 0026): the agent's conclusions against each scenario's ground truth, the four clusters together
+      # Step 9.6 (ADR 0027): the agent's conclusions against each scenario's ground truth, the four clusters together
       - name: The agent against the ground truth
         if: ${{ !cancelled() }}
         working-directory: agent

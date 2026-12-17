@@ -37,7 +37,7 @@ server, `memory` (`similar_incidents`, `get_runbook`), comes with incident memor
   like Kubernetes names (`a-z`, `0-9`, `-`, `.`). A quote, a brace or `..` can't change the query.
 - **Each server sees only its own settings** (`launch.py`): only the github server gets `GITHUB_TOKEN`, and none of
   them gets the agent's database password.
-- **The lab's switches are hidden** (step 9.6, [ADR 0026](../../docs/adr/0026-grading-the-agent.md)). The chaos lab
+- **The lab's switches are hidden** (step 9.6, [ADR 0027](../../docs/adr/0027-grading-the-agent.md)). The chaos lab
   names its faults (`CHAOS_*` settings, "CHAOS: …" log lines, `InjectedFaultException`): the answer key, not a
   symptom. Anything matching `chaos|injected.?fault` is hidden before an answer leaves a server: a line in which the
   lab speaks (a changed `CHAOS_*` setting, a log line, an event about a Chaos Mesh object) is left out; a lab name in
