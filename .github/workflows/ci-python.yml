@@ -161,8 +161,15 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U agent_user -d agent"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7.4.12-alpine   # as deploy/helm/redis; throwaway and without a password, it lives as long as this job
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       AGENT_TEST_POSTGRES: "1"   # the tests marked "postgres" run instead of being skipped
+      AGENT_TEST_REDIS_HOST: localhost   # ... and those marked "redis" (12.3a: the control-plane cache on a real Redis)
       PGHOST: localhost
       PGPORT: "5432"
       PGDATABASE: agent
@@ -188,3 +195,9 @@ jobs:
             cat /tmp/pg.txt; echo "::error::a Postgres test was skipped"; exit 1
           fi
           tail -1 /tmp/pg.txt
+      - name: No Redis test was skipped
+        run: |
+          if uv run pytest -q -m redis -rs 2>&1 | tee /tmp/redis.txt | grep -q "skipped"; then
+            cat /tmp/redis.txt; echo "::error::a Redis test was skipped"; exit 1
+          fi
+          tail -1 /tmp/redis.txt

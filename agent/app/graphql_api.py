@@ -33,8 +33,22 @@ from strawberry.scalars import JSON
 from strawberry.types import Info
 
 from app import state as model
+from app.cache import (
+    TTL_HEALTH,
+    TTL_INCIDENT,
+    Cache,
+    dump_health,
+    dump_state,
+    dump_summaries,
+    dump_summary,
+    hash_of,
+    parse_health,
+    parse_state,
+    parse_summaries,
+    parse_summary,
+)
 from app.graph import config
-from app.health import HealthReader, HealthUnavailable
+from app.health import Health, HealthReader, HealthUnavailable
 from app.store import MAX_PAGE, Cursor, IncidentSummary, Store
 from app.store import IncidentFilter as StoreFilter
 
@@ -78,11 +92,13 @@ class EvidenceSource(Enum):
 # ── What a request carries ─────────────────────────────────────────────────────────────────────────────────────────
 @dataclass
 class Context(BaseContext):
-    """One per request: the store, a way to read an incident's checkpoint, live health, and the DataLoader."""
+    """One per request: the store, a way to read an incident's checkpoint, live health, the DataLoader, and the
+    control-plane cache (12.3; None = every read goes to its source)."""
 
     store: Store
     load_state: Callable[[str], model.IncidentState | None]  # blocking: called in a thread
     health: HealthReader | None
+    cache: Cache | None = None
     states: DataLoader[str, model.IncidentState | None] = field(init=False)
     _gate: asyncio.Semaphore = field(init=False)
 
@@ -96,8 +112,22 @@ class Context(BaseContext):
         an incident asked for by several fields (hypotheses, evidence, plan) is read once for the whole request."""
 
         async def one(incident_id: str) -> model.IncidentState | None:
-            async with self._gate:
-                return await asyncio.to_thread(self.load_state, incident_id)
+            async def read() -> model.IncidentState | None:
+                async with self._gate:
+                    return await asyncio.to_thread(self.load_state, incident_id)
+
+            if self.cache is None:
+                return await read()
+            # watch_writes: the checkpoint changes while an investigation runs, and only its end invalidates (B5.7)
+            return await self.cache.fetch(
+                "incident_state",
+                f"incident:{incident_id}",
+                TTL_INCIDENT,
+                read,
+                dump_state,
+                parse_state,
+                watch_writes=True,
+            )
 
         return list(await asyncio.gather(*(one(i) for i in ids)))
 
@@ -297,7 +327,16 @@ class Query:
             since=f.from_,
             until=f.to,
         )
-        rows = await asyncio.to_thread(info.context.store.list_incidents, where, first, cursor)
+
+        async def read_page() -> list[IncidentSummary]:
+            return await asyncio.to_thread(info.context.store.list_incidents, where, first, cursor)
+
+        cache = info.context.cache
+        if cache is None:
+            rows = await read_page()
+        else:
+            key = hash_of(where.status, where.severity, where.service, where.since, where.until, first, after)
+            rows = await cache.fetch_list("incident_list", key, read_page, dump_summaries, parse_summaries)
         page = rows[:first]  # the store returns one more, only to say there is a next page
         edges = [IncidentEdge(cursor=Cursor(r.started_at, r.incident_id).encode(), node=_incident(r)) for r in page]
         return IncidentConnection(
@@ -307,7 +346,24 @@ class Query:
 
     @strawberry.field
     async def incident(self, info: Ctx, id: strawberry.ID) -> Incident | None:
-        row = await asyncio.to_thread(info.context.store.get_summary, str(id))
+        incident_id = str(id)
+
+        async def read_row() -> IncidentSummary | None:
+            return await asyncio.to_thread(info.context.store.get_summary, incident_id)
+
+        cache = info.context.cache
+        if cache is None:
+            row = await read_row()
+        else:
+            row = await cache.fetch(
+                "incident",
+                f"incident:{incident_id}:summary",
+                TTL_INCIDENT,
+                read_row,
+                dump_summary,
+                parse_summary,
+                watch_writes=True,
+            )
         return _incident(row) if row else None
 
     @strawberry.field
@@ -329,12 +385,19 @@ class Query:
         return [ServiceLink(caller=link.caller, callee=link.callee, calls=link.calls) for link in health.links]
 
 
-async def _health(info: Ctx) -> Any:
+async def _health(info: Ctx) -> Health:
     reader = info.context.health
     if reader is None:
         raise PublicError("service health is not available here (no Prometheus and Jaeger configured)")
-    try:
+
+    async def read() -> Health:
         return await asyncio.to_thread(reader.read)
+
+    try:
+        if info.context.cache is None:
+            return await read()
+        # One entry for both fields: serviceHealth and serviceLinks come from the same Prometheus + Jaeger read
+        return await info.context.cache.fetch("health", "metrics:health", TTL_HEALTH, read, dump_health, parse_health)
     except HealthUnavailable as e:
         raise PublicError(str(e)) from None
 
@@ -365,7 +428,9 @@ def load_state(graph: Any, incident_id: str) -> model.IncidentState | None:
 
 async def _context(request: Request) -> Context:
     parts = request.app.state.parts
-    return Context(store=parts.store, load_state=lambda i: load_state(parts.graph, i), health=parts.health)
+    return Context(
+        store=parts.store, load_state=lambda i: load_state(parts.graph, i), health=parts.health, cache=parts.cache
+    )
 
 
 def graphql_router() -> GraphQLRouter[Context, None]:

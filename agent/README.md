@@ -39,6 +39,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
+| `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
