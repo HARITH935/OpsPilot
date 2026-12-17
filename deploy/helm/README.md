@@ -42,9 +42,10 @@ The services reach it at `postgres-rw.opspilot-data.svc:5432` ("rw" = the primar
 
 ## redis
 Our own chart, no operator: a StatefulSet, two Services and a test, all written here. The release name names
-everything, so the same chart serves the data-plane `redis` (opspilot-apps, now) and the control-plane `redis-control`
-(opspilot-agent, Phase 12). Needs the Secret `redis` (key `password`) in the namespace: locally from
-[`deploy/k3s/secrets-from-env.sh`](../k3s/secrets-from-env.sh).
+everything, so the same chart serves the data-plane `redis` (opspilot-apps) and the control-plane `redis-control`
+(opspilot-agent, 12.3: [`values-control.yaml`](redis/values-control.yaml), installed by `deploy/k3s/agent-up.sh`, only the
+agent may connect). Needs a Secret with the key `password` in the namespace (`redis`, and `redis-control` with its own
+password): locally from [`deploy/k3s/secrets-from-env.sh`](../k3s/secrets-from-env.sh).
 
 ```bash
 helm upgrade --install redis deploy/helm/redis -n opspilot-apps

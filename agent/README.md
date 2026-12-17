@@ -124,3 +124,8 @@ reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBL
 reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette). `chaos` installs it
 in every lab cluster beside the detector (kill switch on, except in the graded run), saves its incidents with
 `agent-report.sh` and grades them with `grade.py` (9.6).
+8. **The list lags the investigation, with the cache.** The incident's row exists from `assign()`, but its facts
+   (severity, services, root cause) are written, and the cache told, only when `run_alert` returns (consumer.py): a list
+   page cached before an alert hides the new incident for the whole investigation (seconds, minutes with the model), and
+   without the cache it shows the incident with no severity until the end. Found by 12.3b's first cluster run
+   (`agent-check.sh` step 6 failed). Fixed in 12.6a (the row and the cache follow every graph step).

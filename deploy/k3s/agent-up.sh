@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The agent on the kind cluster (step 9.1, ADR 0024): its image built from this checkout and loaded into the nodes (a
 # pull request's image is never published), the chart installed in opspilot-agent, ready = its database answers.
-# Needs kind-up.sh (namespaces, network rules) and shop-up.sh (Postgres with the agent's database, Kafka) first.
+# Also the agent's own Redis, redis-control (12.3). Needs kind-up.sh (namespaces, network rules) and shop-up.sh
+# (Postgres with the agent's database, Kafka) first.
 # For CI (the k8s workflow); then deploy/k3s/agent-check.sh. Usage: deploy/k3s/agent-up.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -21,6 +22,13 @@ echo "::endgroup::"
 # The agent's database is created by the postgres chart (shop-up.sh); its login Secret by secrets-from-env.sh
 kubectl wait database/postgres-agent --namespace opspilot-data --for=jsonpath='{.status.applied}'=true --timeout 2m
 kubectl apply -f deploy/k8s/namespaces.yaml -f deploy/k8s/network-policies.yaml
+
+# The agent's own Redis (12.3, ADR 0027): the redis chart a second time, in this namespace, with its own Secret
+# (secrets-from-env.sh) and only the agent let in. Ready before the agent starts; the agent works without it too
+# (fail-open), but this script is what proves that it works with it.
+helm upgrade --install --reset-values redis-control deploy/helm/redis --namespace opspilot-agent \
+    -f deploy/helm/redis/values-control.yaml --wait --timeout 5m
+helm test redis-control --namespace opspilot-agent
 
 # The github tool server's token (step 9.2), if GITHUB_TOKEN is set: in CI the workflow's own, read-only and gone when
 # the job ends. Without one GitHub allows 60 requests an hour per IP address, and CI runners share theirs with other
