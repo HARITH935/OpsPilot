@@ -105,8 +105,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    killed and replaced, every service healthy again) gave "order-service, dependency_down, 0.85", and the first
    reviewer agreed. A careful engineer would say "transient". The reviewer's instructions were made more sceptical
    (general rules, not this case's answer); CI then said "transient, 0.85" twice and once "config_error, 0.75" on
-   the same kind of scene. Temperature 0 and a fixed seed don't make Gemini repeatable. One graded run (9.6) is one
-   sample.
+   the same kind of scene; after 9.7 (a probe and a second review) "transient, 0.85" and "transient, 0.8". Temperature
+   0 and a fixed seed don't make Gemini repeatable. One graded run (9.6) is one sample.
 6. **A changed prompt retires every cassette.** That is the point (the replay can't quietly test something else), but
    the new answers have to come from a CI run: its artifact `investigation-recorded` is the new cassette.
 7. **2 of 12 on the chaos scenarios** (graded run of 2026-12-16, [results](results/chaos-2026-12-16/README.md)): the

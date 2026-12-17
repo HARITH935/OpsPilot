@@ -59,7 +59,8 @@ causes that are not about any one scenario:
    `recent_commits`' printed "since" moved by 1 s and the first prompt was "not recorded". With the stamp moved back
    to the request in a scratch copy, everything matched (4 model answers, every tool answer). Fix: the recorder
    stamps when the request is sent. That recording is not committed with an edited time; the next k8s run records
-   again with the fixed recorder.
+   again with the fixed recorder. It did (run 49975348457): that recording is now the cassette `pod-kills-healed` and replays
+   exactly, with and without the model; the expected failures are gone.
 
 ## Consequences
 - **The second graded run is weaker proof than the first.** These fixes were designed after seeing run 1's answers,
