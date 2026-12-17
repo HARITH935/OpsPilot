@@ -37,7 +37,7 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          both='^(\.github/workflows/images\.yml$|\.github/scripts/build-images\.sh$)'
+          both='^(\.github/workflows/images\.yml$|\.github/scripts/build-images\.sh$|\.trivyignore\.yaml$)'
           targets=""
           if echo "$changed" | grep -qE "^services/|$both"; then targets="--services"; fi
           if echo "$changed" | grep -qE "^ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then

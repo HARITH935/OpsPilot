@@ -66,6 +66,29 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+# ── The lab's own switches, hidden from the agent (step 9.6, ADR 0027) ───────────────────────────────────────────────
+# The chaos lab turns its faults on with names that say so: CHAOS_* environment variables, the "CHAOS: …" warning a
+# service logs when one is on, Flyway's "chaos missing index" migration, order-service's InjectedFaultException
+# ("Injected fault (CHAOS_ORDER_ERROR_RATE=0.3)"). They are the scenario's answer key, not a symptom: a real incident
+# carries no such label, and an agent that read it would be graded on lookup, not diagnosis (Harith's choice,
+# 2026-12-16). The same rule as the runbooks (7.6a). So the servers hide them before an answer leaves: a line in which
+# the lab speaks (a log line, a changed setting) is left out; a lab name inside a real symptom (an error log's
+# exception, a failed span, a metric label) becomes HIDDEN. The symptoms stay: the 500s, the restarts, the slow
+# queries, the new revision. Real settings (DB_URL, the pool size, PAYMENT_FAILURE_RATE) are not the lab's: they stay.
+LAB = re.compile(r"chaos|injected.?fault", re.IGNORECASE)
+HIDDEN = "[hidden]"
+
+
+def is_lab(text: str | None) -> bool:
+    """Does this text name the lab's switches?"""
+    return bool(text) and LAB.search(text or "") is not None
+
+
+def unlabelled(text: str | None) -> str | None:
+    """The text, or HIDDEN if it names the lab's switches (all of it: the rest would say what was switched on)."""
+    return HIDDEN if is_lab(text) else text
+
+
 # ── Answers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Answer(BaseModel):
     """Every tool answer. `omitted` counts the items left out so the answer stays within 4 KB."""

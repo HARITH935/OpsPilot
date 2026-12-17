@@ -19,7 +19,7 @@ server, `memory` (`similar_incidents`, `get_runbook`), comes with incident memor
 
 | Shared file | What it does |
 |---|---|
-| `common.py` | HTTP on Python's own `urllib`, as the detector and the chaos runner do: GET only; a time limit; at most 4 MB read; an error status becomes a message that says why. The 4 KB rule. Recording and replaying answers |
+| `common.py` | HTTP on Python's own `urllib`, as the detector and the chaos runner do: GET only; a time limit; at most 4 MB read; an error status becomes a message that says why. The 4 KB rule. Recording and replaying answers. What hides the lab's switches (9.6) |
 | `promdata.py` | Prometheus' result shapes → short series (Loki's metric queries answer in the same shapes) |
 | `launch.py` | how the agent starts a server: the command, and the environment variables that server may see |
 | `check.py` | every tool called over MCP against the real systems: `deploy/k3s/mcp-check.sh` runs it in the agent's pod (k8s workflow) |
@@ -37,6 +37,12 @@ server, `memory` (`similar_incidents`, `get_runbook`), comes with incident memor
   like Kubernetes names (`a-z`, `0-9`, `-`, `.`). A quote, a brace or `..` can't change the query.
 - **Each server sees only its own settings** (`launch.py`): only the github server gets `GITHUB_TOKEN`, and none of
   them gets the agent's database password.
+- **The lab's switches are hidden** (step 9.6, [ADR 0027](../../docs/adr/0027-grading-the-agent.md)). The chaos lab
+  names its faults (`CHAOS_*` settings, "CHAOS: …" log lines, `InjectedFaultException`): the answer key, not a
+  symptom. Anything matching `chaos|injected.?fault` is hidden before an answer leaves a server: a line in which the
+  lab speaks (a changed `CHAOS_*` setting, a log line, an event about a Chaos Mesh object) is left out; a lab name in
+  a real symptom (an error log's exception, a failed span, a metric label) becomes `[hidden]`. The symptoms, the new
+  revision and real settings (`DB_URL`, the pool size, `PAYMENT_FAILURE_RATE`) stay. `tests/test_lab_hidden.py`.
 - **Read-only, twice over.** The servers only send GET. In Kubernetes the ServiceAccount may only `get`/`list` pods,
   their logs, events, Deployments and ReplicaSets, and only in `opspilot-apps`
   ([rbac.yaml](../../deploy/helm/agent/templates/rbac.yaml)). `mcp-check.sh` proves it with `kubectl auth can-i`:

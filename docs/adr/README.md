@@ -12,7 +12,7 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0005](0005-phase2-foundations.md) | Phase 2: Spring Cloud Gateway MVC, a shared messaging module, a polling outbox, open reads | 2026-11-01 |
 | [0006](0006-refund-late-payments.md) | Refund a payment that completed after its order was cancelled | 2026-11-03 |
 | [0007](0007-provider-breaker-judges-payments.md) | The payment provider's circuit breaker judges payments, not attempts | 2026-11-04 |
-| [0008](0008-phase3-foundations.md) | Phase 3: one Dockerfile for all services, the jar built inside Docker, Temurin 21 base images | 2026-11-04 |
+| [0008](0008-phase3-foundations.md) | Phase 3: one Dockerfile for all services, the jar built inside Docker, Temurin 21 base images (addendum 1: letting one scan finding pass, narrowly) | 2026-11-04 |
 | [0009](0009-lean-local-kubernetes.md) | Phase 4: a one-node kind cluster locally, the full three-node cluster in CI | 2026-11-09 |
 | [0010](0010-postgres-on-kubernetes.md) | PostgreSQL on Kubernetes: CloudNativePG in opspilot-data, local Secrets from .env, Sealed Secrets in Phase 5 | 2026-11-09 |
 | [0011](0011-kafka-on-kubernetes.md) | Kafka on Kubernetes: Strimzi in opspilot-data, one KRaft node, topics as KafkaTopic objects | 2026-11-10 |
@@ -29,3 +29,6 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0022](0022-github-login.md) | Log in with GitHub: a stateless gateway, a token cookie, CSRF tokens | 2026-12-13 |
 | [0023](0023-grading-the-detector.md) | Grading the detector on the chaos scenarios: a 12-min warm-up, faults held 7 min, four clusters in parallel | 2026-12-14 |
 | [0024](0024-phase9-foundations.md) | Phase 9 foundations: evidence by code, the LLM to reason, MCP tools in the agent's pod, Gemini's free tier, Langfuse Cloud | 2026-12-14 |
+| [0025](0025-incident-history-graphql.md) | The incident history API: a read model in the agent, GraphQL on top | 2026-12-15 |
+| [0026](0026-the-gateway-routes-to-the-agent.md) | The gateway routes the incident history to the agent | 2026-12-16 |
+| [0027](0027-grading-the-agent.md) | Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category (numbered 0026 until 12.2b's ADR took 0026 first) | 2026-12-16 |

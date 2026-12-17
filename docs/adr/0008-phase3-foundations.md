@@ -54,3 +54,20 @@ GitHub's standard runners are amd64.
   in `apt` that the base image didn't have fixed yet. The price: two builds of the same commit on different days can
   contain different Ubuntu package versions. The `sha-…` tag names the code, not the exact packages; the registry
   digest names the exact image.
+
+## Addendum 1 (2026-12-17): letting one finding pass, narrowly
+On 2026-12-17 every image on Ubuntu 24.04 failed the scan on CVE-2026-150246 (`login`/`passwd`, "affected, no fix").
+The images already held the fix: Ubuntu's changelog of `shadow 1:4.13+dfsg1-4ubuntu3.4` (noble-security, USN-9867-1)
+carries the CVE's patches, and Ubuntu's tracker lists noble as fixed in that version. Trivy's Ubuntu data (built from
+`aquasecurity/vuln-list`) still said "needed", and it syncs about once a day, so the required `images` check blocked
+every PR touching an image. **Harith chose a narrow ignore over waiting** (2026-12-17).
+- **`.trivyignore.yaml`** at the repository root, passed to every scan with `--ignorefile`. Each entry: **one** CVE,
+  **only the exact package versions** named (Trivy's purl form: the epoch as a qualifier; a constraint without `arch`
+  covers both chips; a constraint's version must equal the package's, so an older, really vulnerable version still
+  fails: Trivy 0.76.1's `purl.Match`), the reason, and an **`expired_at`** about a week out, after which Trivy drops
+  the entry and reports the finding again if it is still there.
+- `--show-suppressed`: the scan's log lists what was let pass; nothing passes silently.
+- A change to `.trivyignore.yaml` re-scans every image (`images.yml`).
+- Not chosen: `--ignore-unfixed` (hides every unfixed finding, for good) and the plain `.trivyignore` (no package or
+  version filter). Rule for later entries: only with the distribution's own word that the installed version is not
+  affected, and Harith's yes.

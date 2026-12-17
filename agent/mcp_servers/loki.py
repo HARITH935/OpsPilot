@@ -27,12 +27,14 @@ from mcp_servers.common import (
     UrlHttp,
     When,
     clip,
+    is_lab,
     iso,
     json_of,
     parse_time,
     recording_http,
     reply,
     setup_logging,
+    unlabelled,
     utc_now,
 )
 from mcp_servers.promdata import Series, series_of
@@ -129,14 +131,15 @@ def build(http: Http, clock: Callable[[], datetime] = utc_now) -> MCPServer:
         start = stop - timedelta(minutes=minutes)
         # `service` is a checked Name (letters, digits, "-", "."), so it can't close the quotes and change the query
         query = f'{{service_name="{service}"}} | severity_text=~"{ERRORISH}" or detected_level=~"{ERRORISH}"'
-        entries = _entries(_query_range(http, query, start, stop, SCAN))
+        data = _query_range(http, query, start, stop, SCAN)
+        entries = _entries(data)
         groups = _group(entries)[:limit]
         answer = TopErrors(
             service=service,
             start=iso(start),
             end=iso(stop),
             scanned=len(entries),
-            capped=len(entries) >= SCAN,
+            capped=_lines_in(data) >= SCAN,  # what Loki sent, before the lab's lines were left out
             groups=groups,
         )
         return reply(answer, "groups")
@@ -168,15 +171,22 @@ class _Entry:
     pattern: str  # what top_errors groups by
 
 
+def _lines_in(data: dict[str, Any]) -> int:
+    return sum(len(stream.get("values") or []) for stream in data.get("result") or [])
+
+
 def _entries(data: dict[str, Any]) -> list[_Entry]:
     """Every line of every stream, newest first. A stream is one set of labels + metadata: with a trace_id in the
-    metadata nearly every line is its own stream, so lines are merged and sorted again."""
+    metadata nearly every line is its own stream, so lines are merged and sorted again. A line in which the lab speaks
+    ("CHAOS: …") is left out; a lab name in a line's exception becomes "[hidden]" (common.LAB)."""
     found: list[tuple[int, _Entry]] = []
     for stream in data.get("result") or []:
         labels: dict[str, str] = stream.get("stream") or {}
         level = next((labels[k] for k in LEVEL_KEYS if labels.get(k)), None)
-        exception = _exception(labels)
+        exception = unlabelled(_exception(labels))
         for at, text, *_ in stream.get("values") or []:
+            if is_lab(text):
+                continue
             line = Line(
                 time=iso(datetime.fromtimestamp(int(at) / 1e9, UTC)),
                 service=labels.get("service_name"),
