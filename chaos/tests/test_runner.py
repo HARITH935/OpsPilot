@@ -101,6 +101,7 @@ def test_a_graded_run_shops_at_least_its_warm_up_before_every_fault() -> None:
         assert result.passed and result.warmup_seconds == expected, (own, at_least)
         assert seen[0] == expected  # the first look at the signal comes after exactly that much shopping
         assert result.root_service == "payment-service"  # graded later without the scenario file
+        assert result.category == "external_dependency"  # the agent is graded on both (9.6)
 
 
 def test_a_graded_run_holds_every_fault_at_least_its_minimum() -> None:

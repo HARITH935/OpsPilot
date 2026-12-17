@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from mcp_servers.common import Number, ToolError, clip, iso, number
+from mcp_servers.common import HIDDEN, Number, ToolError, clip, is_lab, iso, number
 
 T = TypeVar("T")
 SAMPLES = 12  # values kept per series over a window: enough to see the shape (a step, a ramp), small enough for 4 KB
@@ -48,7 +48,9 @@ def series_of(data: dict[str, Any]) -> list[Series]:
 
 
 def _labels(metric: dict[str, str]) -> dict[str, str]:
-    return {key: clip(value, 120) for key, value in metric.items()}
+    """A lab name in a label (Spring's exception="InjectedFaultException" on the request counters) becomes "[hidden]"
+    (common.LAB); the series and its numbers stay."""
+    return {key: HIDDEN if is_lab(value) else clip(value, 120) for key, value in metric.items()}
 
 
 def _window(metric: dict[str, str], values: list[list[Any]]) -> Series:

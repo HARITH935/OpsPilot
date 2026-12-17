@@ -4,12 +4,15 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Steps 9.1–9.5 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
+**Steps 9.1–9.6 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
 (9.2, [mcp_servers/](mcp_servers/README.md)); the investigation without an LLM (9.3): the dependency graph, the root
 candidates and evidence from five specialists, each piece with its exact query; the LLM's part (9.4): Gemini forms
 hypotheses from that evidence, a second call reviews them, up to 3 targeted probes, and a root cause only when the
 review supports it, every citation checked by code; each incident traced to Langfuse Cloud, and whole investigations
-recorded in CI as cassettes that tests replay without a cluster or a model (9.5).
+recorded in CI as cassettes that tests replay without a cluster or a model (9.5); graded on the chaos scenarios,
+end to end from the detector's own alerts, with the lab's fault switches hidden from the tools (9.6,
+[ADR 0027](../docs/adr/0027-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
+([results](results/chaos-2026-12-16/README.md); why in known gap 7).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -42,6 +45,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
+| `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0027): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
 | [`mcp_servers/`](mcp_servers/README.md) | the five MCP tool servers (prometheus, loki, jaeger, kubernetes, github), read-only, each answer ≤ 4 KB; started by the agent as child processes (9.2) |
 
@@ -88,18 +92,26 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 4. **One alert at a time.** An investigation (~30 tool calls, a few seconds) and the model's part (2-8 calls, minutes)
    run inside the Kafka loop, so the next alert waits. Fine at the detector's pace; `max.poll.interval.ms` is 30
    minutes so a slow round doesn't make Kafka drop the consumer.
-5. **The model's judgement is not graded yet.** Three real calls on CI's recorded 9.3 incident (a planted alert after
-   pods were killed and replaced, every service healthy again) gave "order-service, dependency_down, 0.85", and the
-   first reviewer agreed. A careful engineer would say "transient". The reviewer's instructions were made more
-   sceptical (general rules, not this case's answer); how right it is, scenario by scenario, is 9.6's grading. The
-   first CI run with that reviewer (9.4) said "order-service, transient, 0.85".
+5. **The model's judgement varies.** Three real calls on CI's recorded 9.3 incident (a planted alert after pods were
+   killed and replaced, every service healthy again) gave "order-service, dependency_down, 0.85", and the first
+   reviewer agreed. A careful engineer would say "transient". The reviewer's instructions were made more sceptical
+   (general rules, not this case's answer); CI then said "transient, 0.85" twice and once "config_error, 0.75" on
+   the same kind of scene. Temperature 0 and a fixed seed don't make Gemini repeatable. One graded run (9.6) is one
+   sample.
 6. **A changed prompt retires every cassette.** That is the point (the replay can't quietly test something else), but
    the new answers have to come from a CI run: its artifact `investigation-recorded` is the new cassette.
+7. **2 of 12 on the chaos scenarios** (graded run of 2026-12-16, [results](results/chaos-2026-12-16/README.md)): the
+   right service 7 of 12, every citation real, the answer key hidden, but: categories that overlap (`config_error` vs
+   `faulty_release`); one look at the first alert, when a building fault looks healed; false alarms before a fault
+   opening the incident its alerts then join; a reviewer that agreed 22 times out of 22 (so 0 probes); 5 of 48 calls
+   lost to a busy Gemini; 25 steps per incident, not per round.
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 229 tests; the 15 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 253 tests; the 15 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
+uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
+uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
@@ -109,4 +121,6 @@ CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Po
 `images` builds and scans the image (and imports every tool server in it); `k8s` installs it on the three-node
 cluster and runs `agent-check.sh` (kill switch on), `mcp-check.sh` and `investigation-check.sh` (the one alert that
 reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` it
-reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette).
+reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette). `chaos` installs it
+in every lab cluster beside the detector (kill switch on, except in the graded run), saves its incidents with
+`agent-report.sh` and grades them with `grade.py` (9.6).
