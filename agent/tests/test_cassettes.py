@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from test_investigation_recorded import MODULES, RECORDED_BEFORE_9_7
+from test_investigation_recorded import MODULES
 from test_mcp_recorded import GIT_PERSON, _email_fields
 from test_reasoning import Scripted, hypothesis, review
 
@@ -30,8 +30,6 @@ from mcp_servers.common import REDACTED_EMAIL, Exchange, Replay
 
 DATA = Path(__file__).parent / "data"
 CASSETTES = sorted(p for p in (DATA / "cassettes").glob("*") if p.is_dir()) if (DATA / "cassettes").is_dir() else []
-STALE = {"pod-kills-healed"}  # recorded before 9.7's questions and prompts (see RECORDED_BEFORE_9_7)
-REPLAYED = [pytest.param(p, id=p.name, marks=[RECORDED_BEFORE_9_7] if p.name in STALE else []) for p in CASSETTES]
 
 
 def replay(folder: Path, model: Model | None, record: Path | None = None) -> tuple[IncidentState, dict[str, Replay]]:
@@ -114,7 +112,7 @@ def test_a_changed_prompt_is_not_recorded(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 # ── The cassettes CI recorded ────────────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("folder", REPLAYED)
+@pytest.mark.parametrize("folder", CASSETTES, ids=[p.name for p in CASSETTES])
 def test_a_cassette_replays_to_the_incident_ci_reached(folder: Path) -> None:
     ci = json.loads((folder / "incident.json").read_text(encoding="utf-8"))
     model = ReplayModel.from_file(folder / "gemini.jsonl")
