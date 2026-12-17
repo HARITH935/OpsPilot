@@ -106,8 +106,10 @@ if [[ $llm == true ]]; then
   if [[ $made == "no hypotheses: "* && $made =~ (Gemini\ answered\ (429|500|503)|no\ answer\ from\ Gemini) ]]; then
     echo "::warning::Gemini was busy, the model's part is not checked this run: $made"
   else
-    if echo "$incident_json" | jq -e '(.hypotheses | length) >= 1 and .token_usage > 0' > /dev/null
-    then ok "the model formed hypotheses ($(echo "$incident_json" | jq .token_usage) tokens so far): $made"
+    # Formed, as the hypotheses step says ("1 hypotheses: h1 …"): since 9.7 the reviewer may refute them all by the
+    # end, and an incident with none left escalates. That is an answer; only none formed at all is a failure
+    if [[ $made =~ ^[1-9][0-9]*\ hypothes ]] && echo "$incident_json" | jq -e '.token_usage > 0' > /dev/null
+    then ok "the model formed hypotheses ($(echo "$incident_json" | jq .token_usage) tokens so far, $(echo "$incident_json" | jq '.hypotheses | length') left at the end): $made"
     else bad "no hypotheses: $made"; fi
     # Every id a hypothesis or the root cause cites is a real piece of evidence (code checks it; this proves it)
     if echo "$incident_json" | jq -e '[.evidence[].data_ref] as $ids
