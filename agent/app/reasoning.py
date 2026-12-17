@@ -1,19 +1,23 @@
 """The investigation's second half (Part B §B5.2, step 9.4, ADR 0024 decision 1): the LLM reasons over the evidence
 that code gathered, and code checks every claim it makes.
 
-    gather → hypotheses → verifier ─┬─ (confident, or 3 probes done, or near 25 steps) ─→ conclude → END
-                                    └─ (best < 0.7) → probe → verifier
+    gather → hypotheses → verifier ─┬─ (first review of the look, or best < 0.7) → probe → verifier
+                                    └─ (checked once and confident, or 3 probes, or near 25 steps) → conclude → END
 
 - **hypotheses:** the model reads every piece of evidence (summary, exact query, the tool's answer) and forms 1-3
   root-cause hypotheses: which service, which category, how sure, and the ids of the evidence for and against.
 - **verifier** (B5.2's reflection): a second call, as a sceptical reviewer. Is each claim backed by what it cites?
-  Does other evidence contradict it? A verdict (supported / unsure / refuted), a new confidence, and the one check
-  that would settle it.
-- **probe:** when no hypothesis reaches 0.7, the model picks ONE tool call (function calling) from the read-only tools
-  the MCP servers declare; code runs it, the answer becomes evidence, and the verifier looks again. At most 3 per
-  incident.
+  Does other evidence contradict it? What is the strongest other explanation, and does the evidence rule it out? A
+  verdict (supported / unsure / refuted), a new confidence, and the one check that would tell the two apart.
+- **probe:** the model picks ONE tool call (function calling) from the read-only tools the MCP servers declare; code
+  runs it, the answer becomes evidence, and the verifier looks again. Every look probes once before it concludes
+  (9.7: in the first graded run the reviewer agreed 22 times out of 22, so no probe ever ran), then again while no
+  hypothesis reaches 0.7. At most 3 per look.
 - **conclude:** a root cause only if the verifier called it "supported" with confidence ≥ 0.7 (status diagnosed);
   otherwise escalated, with the reason and the best guess, for a human.
+
+An incident can have up to 3 looks (app/investigation.py, 9.7): a later look is told what the earlier ones concluded,
+and sees their evidence as one-line summaries and its own in full. Each look has its own 25 steps and 3 probes.
 
 What code enforces, not the model: an answer's shape is a JSON schema in which root_service can only be a service
 the evidence names, category one of the chaos scenarios' categories, and a cited id one of the evidence ids
@@ -36,24 +40,30 @@ from app.tools import Tools
 from mcp_servers.common import clip, iso
 
 CONFIDENT = 0.7  # B5.2: below this the verifier loop probes
-MAX_PROBES = 3  # B5.2: "loops < 3"
-MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per incident
+MAX_PROBES = 3  # B5.2: "loops < 3", per look
+MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per look (per incident until 9.7; at most 3 looks, ADR 0027)
 MAX_HYPOTHESES = 3
 
 # The categories of the chaos scenarios' ground truth (chaos/scenarios/C01-C12, B6), what 9.6 grades against. The
-# meanings are general SRE ones, not the scenarios' injections.
+# meanings are general SRE ones, not the scenarios' injections. 9.7 (ADR 0027): each says WHAT is wrong (a value,
+# new code, code already there, a dependency), as Part B's catalogue does, so they don't overlap: in the first graded
+# run "a newly deployed version misbehaves" also took in a wrong setting a rollout brought.
 CATEGORIES = {
-    "config_error": "a wrong setting (an environment variable, a URL, a key or secret) stops a service or breaks it",
-    "code_bug": "a defect in code that runs (e.g. a memory leak, an exception on some path), not tied to a new release",
-    "faulty_release": "a newly deployed version misbehaves: errors or slowness that begin with a rollout",
+    "config_error": "a setting has a wrong value (an environment variable, a URL, a file path, a key or secret): the "
+    "code is fine, the value isn't, whether a rollout brought it or not",
+    "code_bug": "a defect in code that was already running (e.g. a memory leak, an exception on some path): the "
+    "previous version would do it too",
+    "faulty_release": "a new version of the code (a new image or build) misbehaves: errors or slowness begin with its "
+    "rollout, and no wrong setting explains them",
     "missing_index": "the database lacks an index a query needs: slow queries, latency growing with data",
-    "misconfigured_pool": "a pool (database connections, threads) is too small: requests wait for a connection",
+    "misconfigured_pool": "a pool (database connections, threads) is set too small: requests wait for a connection",
     "slow_consumer": "a message consumer falls behind: Kafka lag grows",
     "resource_saturation": "CPU or memory is exhausted: throttling, slowness, out-of-memory kills",
     "network_latency": "the network between components is slow: latency without errors in the services' own work",
-    "dependency_down": "a dependency (a database, a cache, the message broker) is unreachable or gone",
-    "external_dependency": "an outside provider the shop calls (e.g. payments) fails or is slow; the shop is healthy",
-    "transient": "a short disruption that healed by itself (e.g. a pod killed and replaced)",
+    "dependency_down": "a dependency the shop runs (a database, a cache, the message broker) is unreachable or gone",
+    "external_dependency": "an outside provider the shop calls (e.g. the payment provider) fails or is slow: the "
+    "failures come from it, not from the shop's own work",
+    "transient": "a short disruption that healed by itself (e.g. a pod killed and replaced) and does not continue",
 }
 SOURCE_OF = {"prometheus": "metrics", "loki": "logs", "jaeger": "traces", "kubernetes": "k8s", "github": "changes"}
 # Kubernetes and GitHub answer for the moment they're asked, not the alert's. The prompt says "now" for them, not the
@@ -79,6 +89,14 @@ normal latency, pods ready, no restarts in the window), a hypothesis about an on
 disruption that healed by itself (e.g. pods replaced) is "transient".
 - Warnings while a process starts (connections retried during boot, probes failing until it is ready) are normal \
 unless they continue.
+- Logs and traces come in two windows: the last 5 minutes up to the alert's moment, and the 15 minutes before them. \
+An error that was already there before, at a similar rate, is the shop's background noise and not the cause: the \
+cause starts or grows with the trouble.
+- Name the category by what is wrong: a value (config_error), a new version's code (faulty_release), code that was \
+already running (code_bug), or a dependency. When two fit, choose the more specific one (a pool set too small is \
+misconfigured_pool, not config_error).
+- An incident is looked at again when its alarms continue or spread. An earlier look's conclusion is a hypothesis \
+like any other: weigh it against the newer evidence; alarms that continue contradict "transient".
 - Confidence is your honest probability that the hypothesis is the root cause. Use 0.9 only when the evidence leaves \
 little doubt, and stay low when the evidence is thin or only the alert itself points somewhere."""
 
@@ -87,7 +105,7 @@ little doubt, and stay low when the evidence is thin or only the alert itself po
 def hypotheses(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     services, ids = known_services(state), [e.data_ref for e in state.evidence]
     prompt = (
-        f"{_header(state)}\n\nCategories:\n{_categories()}\n\nEvidence:\n{_render(state.evidence, details=True)}\n\n"
+        f"{_header(state)}\n\nCategories:\n{_categories()}\n\n{_evidence(state)}\n\n"
         f"Form 1 to {MAX_HYPOTHESES} root-cause hypotheses, the most likely first."
     )
     request = LlmRequest("hypotheses", SYSTEM, prompt, schema=_hypotheses_schema(services, ids))
@@ -121,19 +139,21 @@ def verifier(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
         for h in state.hypotheses
     )
     prompt = (
-        f"{_header(state)}\n\nHypotheses to check:\n{listed}\n\nEvidence:\n{_render(state.evidence, details=True)}\n\n"
+        f"{_header(state)}\n\nHypotheses to check:\n{listed}\n\n{_evidence(state)}\n\n"
         "You did not write these hypotheses: check each as a sceptical reviewer, since one who agrees by default is "
         "useless. Is every claim backed by the evidence it cites? Does other evidence contradict it? A hypothesis "
-        "with contradicting evidence it doesn't explain is at most unsure. For each: a verdict (supported, unsure or "
-        "refuted), a new confidence, the ids that support and that contradict it, the reason in one sentence, and the "
-        "one check (a query) that would most raise or lower your confidence."
+        "with contradicting evidence it doesn't explain is at most unsure. Then name the strongest alternative: "
+        "another service or category that would explain the same evidence. A hypothesis is supported only if the "
+        "evidence rules that alternative out; if it doesn't, it is unsure. For each: a verdict (supported, unsure or "
+        "refuted), a new confidence, the ids that support and that contradict it, the reason in one sentence, the "
+        "alternative, and the one check (a query) that would best tell the hypothesis and the alternative apart."
     )
     schema = _reviews_schema([h.id for h in state.hypotheses], ids)
     try:
         answer = _llm(runtime).ask(LlmRequest("verify", SYSTEM, prompt, schema=schema), state.token_usage)
     except LlmUnavailable as e:  # unverified: nothing may count as confident
         capped = [h.model_copy(update={"confidence": min(h.confidence, CONFIDENT - 0.01)}) for h in state.hypotheses]
-        return _step(runtime, "verifier", f"not verified: {e}", hypotheses=capped, next_check="")
+        return _step(runtime, "verifier", f"not verified: {e}", hypotheses=capped, next_check="", alternative="")
     reviews = {r.get("id"): r for r in _objects(answer.data, "reviews")}
     kept, notes = [], []
     for h in state.hypotheses:
@@ -157,12 +177,16 @@ def verifier(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     summary = f"{line}" + (f" (out: {'; '.join(notes)})" if notes else "")
     if best.get("reason"):
         summary += f"; why: {clip(str(best['reason']), 200)}"
+    alternative = clip(str(best.get("alternative", "")), 300)
+    if alternative:
+        summary += f"; alternative: {clip(alternative, 200)}"
     return _step(
         runtime,
         "verifier",
         summary + _spent(answer),
         hypotheses=kept,
         next_check=clip(str(best.get("next_check", "")), 300),
+        alternative=alternative,
         token_usage=state.token_usage + answer.tokens,
     )
 
@@ -177,11 +201,12 @@ def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     leading = "\n".join(f"{h.id}: {_line(h)}: {h.statement}" for h in state.hypotheses)
     prompt = (
         f"{_header(state)}\n\nHypotheses, the most likely first:\n{leading}\n\n"
+        f"The reviewer's strongest alternative: {state.alternative or '(none given)'}\n"
         f"The reviewer's open question: {state.next_check or '(none given)'}\n\n"
         f"The alert's window ended at {iso(anchor(state))}: pass it as `at` or `end` where a tool takes one, so the "
         f"answer describes the alarm.\n\nAlready asked (don't repeat these):\n{asked}\n\n"
         f"Evidence so far:\n{_render(state.evidence, details=False)}\n\n"
-        "Call exactly one tool: the one whose answer would most confirm or refute the leading hypothesis."
+        "Call exactly one tool: the one whose answer would best tell the leading hypothesis from the alternative."
     )
     if not functions:
         return _step(runtime, "probe", f"probe {n}: no tools to call", probes=n, next_check="")
@@ -209,45 +234,57 @@ def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
 
 
 def conclude(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+    """The look's conclusion. A later look's replaces an earlier one's: the incident stands where its newest look
+    left it. Each is kept in `concluded` (without the clock's time) to tell a later look."""
     best = state.hypotheses[0] if state.hypotheses else None
     if best is not None and best.confidence >= CONFIDENT:
         cites = ", ".join(best.supporting)
-        return _step(
-            runtime,
-            "conclude",
-            f"root cause: {best.root_service}, {best.category} ({best.confidence:.2f}): {best.statement} [{cites}]",
-            root_cause=best,
-            status="diagnosed",
-        )
+        root = f"{best.root_service}, {best.category} ({best.confidence:.2f})"
+        summary = f"root cause: {root}: {best.statement} [{cites}]"
+        return _step(runtime, "conclude", summary, root_cause=best, status="diagnosed", concluded=_told(state, summary))
     if best is None:
         why = "no hypothesis the evidence supports"
     elif state.probes >= MAX_PROBES:
         why = f"still below {CONFIDENT} after {state.probes} probes"
-    elif state.step_count + 1 >= MAX_STEPS:
-        why = f"the {MAX_STEPS}-step limit"
+    elif look_steps(state) + 1 >= MAX_STEPS:
+        why = f"the look's {MAX_STEPS}-step limit"
     else:
         why = f"below {CONFIDENT} and nothing left to check"
     guess = f"; best guess: {_line(best)}: {best.statement}" if best else ""
-    return _step(runtime, "conclude", f"escalated to a human: {why}{guess}", root_cause=None, status="escalated")
+    summary = f"escalated to a human: {why}{guess}"
+    return _step(runtime, "conclude", summary, root_cause=None, status="escalated", concluded=_told(state, summary))
 
 
 # ── Routes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def look_steps(state: IncidentState) -> int:
+    """The steps of the latest look so far (9.7: the 25-step limit counts per look)."""
+    return state.step_count - state.look_step
+
+
 def after_gather(state: IncidentState, runtime: Runtime[Context]) -> str:
-    """To the model if the pod has one; the round needs at least hypotheses + verifier + conclude."""
+    """To the model if the pod has one; the look needs at least hypotheses + verifier + conclude."""
     if runtime.context.llm is None:
         return "end"
-    return "hypotheses" if state.step_count + 3 <= MAX_STEPS else "conclude"
+    return "hypotheses" if look_steps(state) + 3 <= MAX_STEPS else "conclude"
 
 
 def after_hypotheses(state: IncidentState) -> str:
-    return "verifier" if state.hypotheses and state.step_count + 2 <= MAX_STEPS else "conclude"
+    return "verifier" if state.hypotheses and look_steps(state) + 2 <= MAX_STEPS else "conclude"
 
 
 def after_verifier(state: IncidentState) -> str:
-    best = state.hypotheses[0].confidence if state.hypotheses else 0.0
-    if not state.hypotheses or best >= CONFIDENT or not state.next_check or state.probes >= MAX_PROBES:
+    """Every look checks once before it concludes (9.7), also after a review that failed (it gets a second chance);
+    then it probes again only while the best is below CONFIDENT and the reviewer has a question. At most MAX_PROBES,
+    and always room left for probe + verifier + conclude."""
+    if not state.hypotheses:
         return "conclude"
-    return "probe" if state.step_count + 3 <= MAX_STEPS else "conclude"  # probe + verifier + conclude
+    room = look_steps(state) + 3 <= MAX_STEPS
+    if state.probes == 0:
+        return "probe" if room else "conclude"
+    best = state.hypotheses[0].confidence
+    if best >= CONFIDENT or not state.next_check or state.probes >= MAX_PROBES:
+        return "conclude"
+    return "probe" if room else "conclude"
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -327,9 +364,19 @@ def _reviews_schema(hids: list[str], ids: list[str]) -> dict[str, Any]:
             "supporting": cite,
             "contradicting": cite,
             "reason": {"type": "string"},
-            "next_check": {"type": "string", "description": "the one query that would most change the confidence"},
+            "alternative": {
+                "type": "string",
+                "description": "the strongest other explanation of the same evidence: service, category and why",
+            },
+            "next_check": {
+                "type": "string",
+                "description": "the one query that would best tell the hypothesis and the alternative apart",
+            },
         },
-        "required": ["id", "verdict", "confidence", "supporting", "contradicting", "reason", "next_check"],
+        "required": [
+            *("id", "verdict", "confidence", "supporting", "contradicting"),
+            *("reason", "alternative", "next_check"),
+        ],
     }
     return {
         "type": "object",
@@ -345,11 +392,33 @@ def _header(state: IncidentState) -> str:
         + ", ".join(f"{s.column} {s.ratio:.3g}x its normal error" for s in a.payload.top_signals)
         for a in state.alerts
     )
+    earlier = ""
+    if state.concluded:
+        earlier = "\nEarlier looks at this incident (since then its alarms continued or spread):\n" + "\n".join(
+            f"- {line}" for line in state.concluded
+        )
     return (
         f"Incident {state.incident_id} ({state.severity or 'no severity'}).\nAlerts:\n{alerts}\n"
         f"Root candidates from the dependency graph (the deepest failing services): "
         f"{', '.join(state.root_candidates) or 'none'}.\nBlast radius: {', '.join(state.blast_radius) or 'none'}."
+        f"{earlier}"
     )
+
+
+def _evidence(state: IncidentState) -> str:
+    """This look's evidence with the tools' answers; an earlier look's as one-line summaries (still citable): they
+    described an earlier moment, and in full they would crowd out the new (and the incident's token budget)."""
+    older, newer = state.evidence[: state.look_evidence], state.evidence[state.look_evidence :]
+    text = f"Evidence:\n{_render(newer, details=True)}"
+    if older:
+        text = f"Evidence from earlier looks (summaries):\n{_render(older, details=False)}\n\n{text}"
+    return text
+
+
+def _told(state: IncidentState, summary: str) -> list[str]:
+    """`concluded` with this look's conclusion added; the moment it looked at, not the clock's time (a replay)."""
+    at = iso(state.look_at) if state.look_at else "?"
+    return [*state.concluded, clip(f"look {state.looks}, at {at}: {summary}", 600)]
 
 
 def _categories() -> str:

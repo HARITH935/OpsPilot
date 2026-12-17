@@ -195,7 +195,10 @@
 - [ ] 9.6 In the graded chaos run: grading rules first, then every scenario investigated; ≥ 8/12; Phase 9 wrap-up
   - [x] 9.6a The rules, fixed before the run ([ADR 0026](adr/0026-grading-the-agent.md), Harith's three choices): end to end from the detector's own alerts; correct = diagnosed with the ground truth's service **and** category, every cited id in the evidence; the lab's fault switches hidden from the agent's tools; the agent in every chaos run (kill switch on unless grading), `agent-report.sh`, `agent/grade.py` (PR #120)
   - [x] 9.6b The graded run ([49806040930](https://github.com/HARITH935/OpsPilot/actions/runs/49806040930), Harith's yes; Gemini on): **2 of 12 correct, target missed** (the right service 7 of 12; 115 of 115 cited ids real; nothing named the lab); results and where it misses in `agent/results/chaos-2026-12-16/` ([ADR 0026](adr/0026-grading-the-agent.md) addendum 1); graded as the rules say, no tuning after seeing the answers (PR #120)
-  - [ ] Phase 9 wrap-up: Harith decides: close Phase 9 with the miss reported, or general fixes first and a second graded run, both numbers reported
+  - [ ] Phase 9 wrap-up: Harith chose general fixes first (9.7) and a second graded run, both numbers reported (2026-12-16: "b")
+- [ ] 9.7 General fixes after the first graded run ([ADR 0027](adr/0027-a-second-look.md); Harith's choices: 25 steps per look and ≤ 3 looks, the reviewer names the strongest alternative + a probe in every look, logs and traces before vs now); run 1 stays the baseline
+  - [ ] 9.7a The fixes: a look when a new service alarms or the alarms go on 5 min past the last look; earlier conclusions told, earlier evidence in short; errors and failing traces for the last 5 min vs the 15 before ("new" / "×N before"); the reviewer's alternative, one probe per look; categories by what is wrong; Gemini 5 attempts; CI recordings re-recorded
+  - [ ] 9.7b The second graded run (Harith's yes, after checking AI Studio's limits): results beside run 1's
 - **Acceptance:** [ ] correct root cause with cited evidence on ≥ 8/12 scenarios (first graded run: **2 of 12, missed**)
 
 ## Phase 10 — Autonomous Remediation

@@ -35,6 +35,12 @@ MODULES: dict[str, ModuleType] = {
 }
 
 
+# 9.7 (ADR 0027) asks other questions (logs and traces in two windows, 20 traces): this recording, made before, can't
+# answer them. This PR's k8s run records new ones, which replace it in the PR's second push, and these marks go.
+# strict: a stale recording that passed anyway would be a test that no longer tests anything.
+RECORDED_BEFORE_9_7 = pytest.mark.xfail(strict=True, reason="recorded before 9.7's questions; re-recorded in CI")
+
+
 def replays() -> dict[str, Replay]:
     return {
         name: Replay.from_file(DATA / f"{name}.jsonl", getattr(module, "VOLATILE", ()))
@@ -62,6 +68,7 @@ def recorded() -> dict[str, Any]:
     return json.loads((DATA / "incident.json").read_text(encoding="utf-8"))
 
 
+@RECORDED_BEFORE_9_7
 def test_the_same_alert_reaches_the_same_incident(replayed: tuple[IncidentState, dict[str, Replay]]) -> None:
     state, _ = replayed
     ci = recorded()
@@ -76,6 +83,7 @@ def test_the_same_alert_reaches_the_same_incident(replayed: tuple[IncidentState,
     assert not [e.query for e in state.evidence if e.summary.startswith("no answer")]
 
 
+@RECORDED_BEFORE_9_7
 def test_every_recorded_answer_was_asked_for(replayed: tuple[IncidentState, dict[str, Replay]]) -> None:
     _, http = replayed
     assert {name: [e.path for e in replay.unused()] for name, replay in http.items()} == dict.fromkeys(MODULES, [])

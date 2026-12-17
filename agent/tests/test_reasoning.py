@@ -17,7 +17,7 @@ from test_investigation import AT, FakeTools
 from app.graph import build_graph, config, current, run_alert, serializer
 from app.investigation import Context
 from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
-from app.reasoning import MAX_STEPS, after_gather, after_verifier
+from app.reasoning import MAX_STEPS, after_gather, after_verifier, look_steps
 from app.state import Hypothesis, IncidentState
 
 Step = dict[str, Any] | Callable[[LlmRequest], dict[str, Any]] | LlmUnavailable
@@ -60,7 +60,14 @@ def hypothesis(
 
 
 def review(
-    r: LlmRequest, hid: str, verdict: str, confidence: float, *cite: str, check: str = "", ids: tuple[str, ...] = ()
+    r: LlmRequest,
+    hid: str,
+    verdict: str,
+    confidence: float,
+    *cite: str,
+    check: str = "",
+    ids: tuple[str, ...] = (),
+    alternative: str = "",
 ) -> dict[str, Any]:
     return {
         "id": hid,
@@ -69,6 +76,7 @@ def review(
         "supporting": [ref(r, text) for text in cite] + list(ids),
         "contradicting": [],
         "reason": f"{verdict} by the evidence",
+        "alternative": alternative,
         "next_check": check,
     }
 
@@ -82,6 +90,7 @@ def diagnose(model: Scripted, tools: FakeTools | None = None, **guard: Any) -> I
 
 ROLLOUT = "env FAULT_ERROR_RATE"  # order-service's new revision (test_investigation's C05 shape)
 CRASHES = "IllegalStateException: injected 500"  # its error logs
+PROBE = {"name": "prometheus__query_promql", "args": {"query": "sum by (job) (up)", "at": AT}}  # one targeted check
 
 
 def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> None:
@@ -94,10 +103,12 @@ def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> N
         },
         lambda r: {
             "reviews": [
-                review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES),
+                review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES, alternative="api-gateway, config_error"),
                 review(r, "h2", "refuted", 0.05, "api-gateway.error_share_5xx"),
             ]
         },
+        PROBE,  # 9.7: checked once even though the reviewer agreed
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES, "probe 1:")]},
     )
     state = diagnose(model)
 
@@ -109,17 +120,27 @@ def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> N
         0.85,
     )
     by_ref = {e.data_ref: e for e in state.evidence}
-    assert [by_ref[i].source for i in root.supporting] == ["changes", "logs"]  # every citation is real evidence
+    assert [by_ref[i].source for i in root.supporting] == ["changes", "logs", "metrics"]  # real evidence; the probe's
     assert [h.id for h in state.hypotheses] == ["h1"]  # h2 refuted
-    assert [r.purpose for r in model.asked] == ["hypotheses", "verify"] and state.token_usage == 2_000
+    assert [r.purpose for r in model.asked] == ["hypotheses", "verify", "probe", "verify"]
+    assert state.token_usage == 4_000 and state.probes == 1
     steps = [e.step for e in state.timeline]
-    assert steps[-3:] == ["hypotheses", "verifier", "conclude"] and state.step_count == 11
-    assert "h2 refuted" in state.timeline[-2].summary
+    assert steps[-5:] == ["hypotheses", "verifier", "probe", "verifier", "conclude"] and state.step_count == 13
+    assert "h2 refuted" in state.timeline[-4].summary
+    assert "alternative: api-gateway, config_error" in state.timeline[-4].summary
+    probe = model.asked[2]  # the probe is briefed with the reviewer's alternative
+    assert "strongest alternative: api-gateway, config_error" in probe.prompt
+    assert "tell the leading hypothesis from the alternative" in probe.prompt
+    verify = model.asked[1]
+    assert "strongest alternative" in verify.prompt and "supported only if the evidence rules that" in verify.prompt
+    item = verify.schema["properties"]["reviews"]["items"]  # type: ignore[index]
+    assert "alternative" in item["required"] and "alternative" in item["properties"]
 
     first = model.asked[0]  # what the model was shown and allowed to answer
     schema = first.schema["properties"]["hypotheses"]["items"]["properties"]  # type: ignore[index]
     assert {"order-service", "redis"} <= set(schema["root_service"]["enum"])  # redis: from the pods, not Jaeger
-    assert schema["supporting"]["items"]["enum"] == [e.data_ref for e in state.evidence]
+    gathered = [e.data_ref for e in state.evidence if not e.summary.startswith("probe ")]  # the probe came later
+    assert schema["supporting"]["items"]["enum"] == gathered
     assert "faulty_release" in schema["category"]["enum"] and len(schema["category"]["enum"]) == 11
     assert '"changes": ["env FAULT_ERROR_RATE' in first.prompt  # the tools' answers, not only the summaries
 
@@ -134,10 +155,12 @@ def test_invented_ids_unknown_services_and_categories_are_dropped() -> None:
             ]
         },
         lambda r: {"reviews": [review(r, "h3", "supported", 0.9, CRASHES, ids=("traces:00000000",))]},
+        PROBE,
+        lambda r: {"reviews": [review(r, "h3", "supported", 0.9, CRASHES, ids=("traces:00000000",))]},
     )
     state = diagnose(model)
 
-    made = state.timeline[-3].summary
+    made = next(e.summary for e in state.timeline if e.step == "hypotheses")
     assert "h1: cites no evidence that exists" in made and "h2: unknown service 'mystery-service'" in made
     assert state.root_cause is not None and state.root_cause.id == "h3"
     assert len(state.root_cause.supporting) == 1  # the invented ids are gone, the real one stays
@@ -195,23 +218,41 @@ def test_the_kill_switch_escalates_without_asking_the_model() -> None:
 
 
 def test_a_failed_verification_is_not_trusted() -> None:
+    busy = LlmUnavailable("Gemini answered 503: overloaded")
     model = Scripted(
         lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.95, ROLLOUT)]},
-        LlmUnavailable("Gemini answered 503: overloaded"),
+        busy,  # the review
+        busy,  # the probe (a second chance, 9.7)
+        busy,  # the review again
     )
     state = diagnose(model)
 
     assert "not verified: Gemini answered 503" in next(e.summary for e in state.timeline if e.step == "verifier")
+    assert [e.step for e in state.timeline][-4:] == ["verifier", "probe", "verifier", "conclude"]
     assert state.status == "escalated" and state.hypotheses[0].confidence < 0.7
     assert "best guess: h1 order-service faulty_release 0.69" in state.timeline[-1].summary
 
 
-def test_the_routes_keep_within_25_steps_and_3_probes() -> None:
+def test_a_failed_review_gets_a_second_chance_through_the_probe() -> None:
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.8, ROLLOUT)]},
+        LlmUnavailable("Gemini answered 503: overloaded"),
+        PROBE,
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, "probe 1:")]},
+    )
+    state = diagnose(model)
+    assert state.status == "diagnosed" and state.probes == 1
+    assert "(none given)" in model.asked[2].prompt  # the failed review left no question and no alternative
+
+
+def test_the_routes_keep_within_25_steps_and_3_probes_per_look() -> None:
     llm = SimpleNamespace(context=SimpleNamespace(llm=object()))
     none = SimpleNamespace(context=SimpleNamespace(llm=None))
     assert after_gather(IncidentState(incident_id="i", step_count=22), llm) == "hypotheses"  # type: ignore[arg-type]
     assert after_gather(IncidentState(incident_id="i", step_count=23), llm) == "conclude"  # type: ignore[arg-type]
     assert after_gather(IncidentState(incident_id="i", step_count=8), none) == "end"  # type: ignore[arg-type]
+    later = IncidentState(incident_id="i", step_count=45, look_step=23)  # a later look: 22 steps of its own
+    assert look_steps(later) == 22 and after_gather(later, llm) == "hypotheses"  # type: ignore[arg-type]
 
     h = Hypothesis(
         id="h1",
@@ -222,13 +263,53 @@ def test_the_routes_keep_within_25_steps_and_3_probes() -> None:
         supporting=["x"],
         contradicting=[],
     )
-    unsure = {"incident_id": "i", "hypotheses": [h], "next_check": "look", "step_count": 12}
+    unsure = {"incident_id": "i", "hypotheses": [h], "next_check": "look", "step_count": 12, "probes": 1}
     assert after_verifier(IncidentState(**unsure)) == "probe"
     assert after_verifier(IncidentState(**{**unsure, "probes": 3})) == "conclude"
     assert after_verifier(IncidentState(**{**unsure, "next_check": ""})) == "conclude"
     assert after_verifier(IncidentState(**{**unsure, "step_count": 23})) == "conclude"
+    assert after_verifier(IncidentState(**{**unsure, "step_count": 48, "look_step": 30})) == "probe"  # 18 of its own
     sure = h.model_copy(update={"confidence": 0.7})
     assert after_verifier(IncidentState(**{**unsure, "hypotheses": [sure]})) == "conclude"
+    # 9.7: a look's first review is checked once, however sure, without a question, or after a failed review
+    first = {**unsure, "probes": 0, "next_check": ""}
+    assert after_verifier(IncidentState(**{**first, "hypotheses": [sure]})) == "probe"
+    assert after_verifier(IncidentState(**{**first, "step_count": 23})) == "conclude"  # no room: conclude anyway
+    assert after_verifier(IncidentState(**{**first, "hypotheses": []})) == "conclude"
+
+
+def test_a_later_look_is_told_the_earlier_conclusion_and_sees_its_evidence_in_short() -> None:
+    """9.7: the alarms go on 6 minutes later, so a second look; it is told what the first concluded, reads the first
+    look's evidence as summaries (citable) and its own in full, and its conclusion is the incident's."""
+
+    def look(category: str) -> list[Any]:
+        return [
+            lambda r: {"hypotheses": [hypothesis(r, "order-service", category, 0.8, ROLLOUT)]},
+            lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT)]},
+            PROBE,
+            lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT)]},
+        ]
+
+    model = Scripted(*look("transient"), *look("faulty_release"))
+    graph = build_graph(InMemorySaver(serde=serializer()))
+    llm = Guarded(model, MemoryLedger())
+    for event, minutes in (("e1", 0), ("e2", 6)):
+        alert = make_alert(event, service="api-gateway", features=("error_share_5xx",), at=timedelta(minutes=minutes))
+        state = run_alert(graph, "inc-1", alert, FakeTools(), llm)
+
+    assert state.looks == 2 and len(model.asked) == 8 and state.status == "diagnosed"
+    assert state.root_cause is not None and state.root_cause.category == "faulty_release"  # the newest look's
+    assert state.concluded[0].startswith("look 1, at 2026-12-14T09:00:00Z: root cause: order-service, transient (0.85)")
+    assert state.concluded[1].startswith("look 2, at 2026-12-14T09:06:00Z: root cause: order-service, faulty_release")
+
+    first, second = model.asked[0].prompt, model.asked[4].prompt
+    assert "Earlier looks" not in first
+    assert "Earlier looks at this incident" in second and "- look 1, at 2026-12-14T09:00:00Z: root cause:" in second
+    older, _, newer = second.partition("\n\nEvidence:\n")
+    assert older.count("\n[") == state.look_evidence and "  answer:" not in older  # earlier: one line each
+    shown = 1 + newer.split("\n\nForm ")[0].count("\n[")  # its own, in full: all but its probe's (not asked yet)
+    assert shown == len(state.evidence) - state.look_evidence - 1 and "\n  answer: " in newer
+    assert look_steps(state) == 12  # dependency analysis … conclude, the second look's own
 
 
 def test_answers_in_odd_shapes_are_survived_not_crashed_on() -> None:

@@ -10,14 +10,18 @@ and checks hypotheses from it.
   specialists look at, are the root candidates first, then the alerting services: at most 3.
 - **metrics:** the detector's own features (ml/anomaly-detector export.py --list) for all services at once
   (`sum by (job)`), so each answer also shows the healthy services to compare with.
-- **logs / traces:** each target's errors grouped by pattern (Loki) and its failing traces (Jaeger).
+- **logs / traces:** each target's errors grouped by pattern (Loki) and its failing traces (Jaeger), in two windows:
+  the last 5 minutes and the 15 minutes before them (9.7). Normal background errors were blamed for faults in the
+  first graded run; "new" or "×N before" on each line lets the model tell what started with the trouble.
 - **k8s:** every pod of opspilot-apps (Redis included: it emits no traces, so only here can C09 show), the events,
   and the log of a target's container before its last restart.
 - **changes:** each target's rollout history (the chaos faults are Deployment changes: an env var, an image) and the
   repository's commits.
 
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
-and a replay gets the same answers. Kubernetes and GitHub keep their own history (restarts, events, revisions).
+and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0027): its first alert, an alert
+from a service no look has seen, or alarms that go on past the last look's 5 minutes. Kubernetes and GitHub keep
+their own history (restarts, events, revisions).
 Every answer becomes an `Evidence` item with the exact query and the tool's answer (`detail`); a failed call too
 ("no answer: ..."), so a missing source is visible instead of silent.
 """
@@ -27,7 +31,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from langgraph.runtime import Runtime
@@ -38,8 +42,15 @@ from app.state import Alert, Evidence, IncidentState, TimelineEntry
 from app.tools import ToolAnswer, Tools
 from mcp_servers.common import iso
 
-WINDOW_MIN = 15  # B5.2: "the last 15 min of Jaeger spans"; logs and traces of the same window
-MAX_TARGETS = 3  # services the specialists look at in one round
+WINDOW_MIN = 15  # B5.2: "the last 15 min of Jaeger spans": the dependency graph's window
+RECENT_MIN = 5  # 9.7: logs and traces of the last 5 min, the trouble's own (the alert comes 1-2 min into a fault)...
+BEFORE_MIN = 15  # ... and of the 15 min before them: what was there already
+RECENT = timedelta(minutes=RECENT_MIN)
+TRACE_LIMIT = 20  # failing traces counted per window: "20" means 20 or more
+ERROR_GROUPS = 30  # error patterns listed per window (the tool's most): a pattern beyond them would look "new"
+MAX_TARGETS = 3  # services the specialists look at in one look
+MAX_LOOKS = 3  # 9.7: looks per incident
+RELOOK = RECENT  # alarms that go on this long after the last look's moment: its "last 5 minutes" are over
 SLO_ERROR_SHARE = 0.01  # B3: error rate < 1 %
 SLO_P95_S = 0.3  # B3: p95 latency < 300 ms
 
@@ -89,8 +100,15 @@ class Context:
 
 # ── When ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def should_investigate(state: IncidentState, tools: Tools | None) -> bool:
-    """On the incident's first alert, and again only if an alert brings a service no round has looked at."""
-    return tools is not None and not set(state.affected_services) <= set(state.investigated)
+    """A look on the incident's first alert; another when an alert brings a service no look has seen, or when the
+    alarms go on: an alert whose window ends RELOOK or more after the moment the last look examined, so its "last 5
+    minutes" no longer overlap (9.7: the first graded run looked once, ~1 minute in, when a building fault looked
+    healed). At most MAX_LOOKS. Event time, not the clock: a replay decides the same."""
+    if tools is None or state.looks >= MAX_LOOKS:
+        return False
+    if not set(state.affected_services) <= set(state.investigated):
+        return True
+    return state.look_at is not None and anchor(state) >= state.look_at + RELOOK
 
 
 def anchor(state: IncidentState) -> datetime:
@@ -133,6 +151,14 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
     )
     return {
         "status": "investigating",
+        # a new look (9.7): its own steps and probes; what came before it is the earlier looks'
+        "looks": state.looks + 1,
+        "look_at": at,
+        "look_step": state.step_count,
+        "look_evidence": len(state.evidence),
+        "probes": 0,
+        "next_check": "",
+        "alternative": "",
         "blast_radius": result.blast_radius,
         "root_candidates": result.root_candidates,
         "investigated": list(dict.fromkeys([*state.investigated, *state.affected_services, *targets])),
@@ -155,17 +181,11 @@ def logs_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any
     tools, at = _tools(runtime), anchor(state)
     evidence = []
     for service in targets_of(state):
-        answer = tools.call("loki", "top_errors", {"service": service, "minutes": WINDOW_MIN, "end": iso(at)})
-        groups = answer.data.get("groups", [])
-        if groups:
-            top = groups[0]
-            line = (
-                f"{service}: {len(groups)} kinds of error/warning in {WINDOW_MIN} min ({answer.data.get('scanned')} "
-                f"lines); most often ×{top['count']}: {top.get('exception') or top['pattern']}"
-            )
-        else:
-            line = f"{service}: no error or warning lines in {WINDOW_MIN} min"
-        evidence.append(evidence_of("logs", answer, at, line))
+        now = tools.call("loki", "top_errors", {"service": service, "minutes": RECENT_MIN, "end": iso(at)})
+        args = {"service": service, "minutes": BEFORE_MIN, "limit": ERROR_GROUPS, "end": iso(at - RECENT)}
+        before = tools.call("loki", "top_errors", args)
+        evidence.append(evidence_of("logs", now, at, _errors_now(service, now, before)))
+        evidence.append(evidence_of("logs", before, at, _errors_before(service, before), at - RECENT))
     return _done("logs_agent", evidence, runtime)
 
 
@@ -173,19 +193,12 @@ def traces_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, A
     tools, at = _tools(runtime), anchor(state)
     evidence = []
     for service in targets_of(state):
-        args = {"service": service, "minutes": WINDOW_MIN, "limit": 5, "end": iso(at)}
-        answer = tools.call("jaeger", "find_error_traces", args)
-        traces = answer.data.get("traces", [])
-        failures = [f for t in traces for f in t.get("failures", [])]
-        if failures:
-            first = failures[0]
-            line = (
-                f"{service}: {len(traces)} failing traces in {WINDOW_MIN} min; e.g. {first['service']} "
-                f"{first['operation']}: {first.get('message') or 'status ERROR'}"
-            )
-        else:
-            line = f"{service}: no failing traces in {WINDOW_MIN} min"
-        evidence.append(evidence_of("traces", answer, at, line))
+        args = {"service": service, "minutes": RECENT_MIN, "limit": TRACE_LIMIT, "end": iso(at)}
+        now = tools.call("jaeger", "find_error_traces", args)
+        args = {"service": service, "minutes": BEFORE_MIN, "limit": TRACE_LIMIT, "end": iso(at - RECENT)}
+        before = tools.call("jaeger", "find_error_traces", args)
+        evidence.append(evidence_of("traces", now, at, _traces_now(service, now, before)))
+        evidence.append(evidence_of("traces", before, at, _traces_before(service, before), at - RECENT))
     return _done("traces_agent", evidence, runtime)
 
 
@@ -264,6 +277,74 @@ def failing_services(alerts: Iterable[Alert], errors: ToolAnswer, latency: ToolA
             if job and value is not None and value > limit:
                 worse(job, value / limit)
     return failing
+
+
+def _errors_now(service: str, now: ToolAnswer, before: ToolAnswer) -> str:
+    """The last minutes' error patterns, each marked "new" or with its count in the window before (if that answered)."""
+    groups = now.data.get("groups", [])
+    if not groups:
+        return f"{service}: no error or warning lines in the last {RECENT_MIN} min"
+    earlier = {g.get("pattern"): g.get("count") for g in before.data.get("groups", [])} if before.ok else None
+
+    def told(group: dict[str, Any]) -> str:
+        name = group.get("exception") or group.get("pattern")
+        if earlier is None:
+            return f"×{group.get('count')} {name}"
+        was = earlier.get(group.get("pattern"))
+        return f"×{group.get('count')} {name} ({'new' if was is None else f'×{was} in the {BEFORE_MIN} min before'})"
+
+    shown = "; ".join(told(g) for g in groups[:3])
+    return (
+        f"{service}: {len(groups)} kinds of error/warning in the last {RECENT_MIN} min "
+        f"({now.data.get('scanned')} lines): {shown}"
+    )
+
+
+def _errors_before(service: str, before: ToolAnswer) -> str:
+    groups = before.data.get("groups", [])
+    if not groups:
+        return f"{service}, the {BEFORE_MIN} min before: no error or warning lines"
+    top = groups[0]
+    return (
+        f"{service}, the {BEFORE_MIN} min before: {len(groups)} kinds of error/warning ({before.data.get('scanned')} "
+        f"lines); most often ×{top.get('count')}: {top.get('exception') or top.get('pattern')}"
+    )
+
+
+def _failures(answer: ToolAnswer) -> list[dict[str, Any]]:
+    return [f for t in answer.data.get("traces", []) for f in t.get("failures", []) if isinstance(f, dict)]
+
+
+def _trace_count(answer: ToolAnswer) -> str:
+    """How many failing traces: those listed and those the 4 KB cut left out; the limit means "at least"."""
+    n = len(answer.data.get("traces", [])) + int(answer.data.get("omitted", 0) or 0)
+    return f"{n} or more" if n >= TRACE_LIMIT else str(n)
+
+
+def _traces_now(service: str, now: ToolAnswer, before: ToolAnswer) -> str:
+    failures = _failures(now)
+    then = f" ({_trace_count(before)} in the {BEFORE_MIN} min before)" if before.ok else ""
+    if not failures:
+        return f"{service}: no failing traces in the last {RECENT_MIN} min{then}"
+    first = failures[0]
+    key = (first.get("service"), first.get("operation"), first.get("message"))
+    seen = {(f.get("service"), f.get("operation"), f.get("message")) for f in _failures(before)}
+    mark = "" if not before.ok else (" (also before)" if key in seen else " (new)")
+    return (
+        f"{service}: {_trace_count(now)} failing traces in the last {RECENT_MIN} min{then}; "
+        f"e.g. {first.get('service')} {first.get('operation')}: {first.get('message') or 'status ERROR'}{mark}"
+    )
+
+
+def _traces_before(service: str, before: ToolAnswer) -> str:
+    failures = _failures(before)
+    if not failures:
+        return f"{service}, the {BEFORE_MIN} min before: no failing traces"
+    first = failures[0]
+    return (
+        f"{service}, the {BEFORE_MIN} min before: {_trace_count(before)} failing traces; e.g. {first.get('service')} "
+        f"{first.get('operation')}: {first.get('message') or 'status ERROR'}"
+    )
 
 
 def _tools(runtime: Runtime[Context]) -> Tools:

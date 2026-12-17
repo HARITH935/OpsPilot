@@ -1,5 +1,6 @@
 """The investigation (step 9.3) through the real graph, on HAND-MADE tool answers shaped like C05: order-service
-answers 500 to 30 % of requests, and the detector alarms on the api-gateway that passes them on. What the real tool
+answers 500 to 30 % of requests, and the detector alarms on the api-gateway that passes them on. Its error is new in
+the last 5 minutes; an optimistic-lock warning is the shop's background, there before too (9.7). What the real tool
 servers answer is checked in test_mcp_recorded.py and, end to end, by agent-check.sh on the CI cluster."""
 
 from __future__ import annotations
@@ -14,10 +15,21 @@ from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.graph import build_graph, run_alert, serializer
-from app.investigation import METRICS, SLO_ERRORS, SLO_LATENCY
+from app.investigation import (
+    BEFORE_MIN,
+    MAX_LOOKS,
+    METRICS,
+    RECENT_MIN,
+    SLO_ERRORS,
+    SLO_LATENCY,
+    TRACE_LIMIT,
+    _errors_now,
+    _traces_now,
+)
 from app.tools import ToolAnswer, ToolSpec
 
 AT = "2026-12-14T09:00:00Z"  # make_alert's window end: every metric, log and trace is asked for this moment
+BEFORE_END = "2026-12-14T08:55:00Z"  # 9.7: the window before the last 5 minutes ends here
 LINKS = [  # the shop's real shape (tests/data/mcp-recorded): the gateway in front, the saga's services in a circle
     ("api-gateway", "order-service"),
     ("api-gateway", "inventory-service"),
@@ -68,11 +80,14 @@ class FakeTools:
             case "prometheus", "query_promql":
                 return series(order_service=1.0, api_gateway=2.0)
             case "loki", "top_errors" if args["service"] == "order-service":
-                group = {"pattern": "Order # failed", "count": 41, "exception": "IllegalStateException: injected 500"}
-                return {"service": "order-service", "scanned": 120, "groups": [group]}
+                recent = args["minutes"] == RECENT_MIN  # the fault's error is new; the lock warning is always there
+                fault = {"pattern": "Order # failed", "count": 41, "exception": "IllegalStateException: injected 500"}
+                background = {"pattern": "Optimistic lock failed for order #", "count": 2 if recent else 9}
+                groups = [fault, background] if recent else [background]
+                return {"service": "order-service", "scanned": 43 if recent else 9, "groups": groups}
             case "loki", "top_errors":
                 return {"service": args["service"], "scanned": 0, "groups": []}
-            case "jaeger", "find_error_traces" if args["service"] == "order-service":
+            case "jaeger", "find_error_traces" if args["service"] == "order-service" and args["minutes"] == RECENT_MIN:
                 failure = {"service": "order-service", "operation": "POST /api/orders", "message": "injected 500"}
                 return {"traces": [{"trace_id": "ab" * 16, "failures": [failure]}]}
             case "jaeger", "find_error_traces":
@@ -129,8 +144,22 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     assert all(e.query and e.detail for e in state.evidence)
 
     by_query = {e.query: e for e in state.evidence}
-    logs = by_query['loki.top_errors({"end": "2026-12-14T09:00:00Z", "minutes": 15, "service": "order-service"})']
-    assert logs.timestamp == T0 and "×41: IllegalStateException: injected 500" in logs.summary
+    logs = by_query['loki.top_errors({"end": "2026-12-14T09:00:00Z", "minutes": 5, "service": "order-service"})']
+    assert logs.timestamp == T0 and logs.summary == (
+        "order-service: 2 kinds of error/warning in the last 5 min (43 lines): ×41 IllegalStateException: injected 500 "
+        "(new); ×2 Optimistic lock failed for order # (×9 in the 15 min before)"
+    )
+    before = by_query[
+        'loki.top_errors({"end": "2026-12-14T08:55:00Z", "limit": 30, "minutes": 15, "service": "order-service"})'
+    ]
+    assert before.timestamp == T0 - timedelta(minutes=5) and before.data_ref != logs.data_ref
+    assert before.summary.startswith("order-service, the 15 min before: 1 kinds of error/warning (9 lines)")
+    asked = '{"end": "2026-12-14T09:00:00Z", "limit": 20, "minutes": 5, "service": "order-service"}'
+    traces = by_query[f"jaeger.find_error_traces({asked})"]
+    assert traces.summary == (
+        "order-service: 1 failing traces in the last 5 min (0 in the 15 min before); "
+        "e.g. order-service POST /api/orders: injected 500 (new)"
+    )
     rollout = by_query['kubernetes.rollout_history({"deployment": "order-service"})']
     assert "env FAULT_ERROR_RATE: (none) → 0.3" in rollout.summary  # the fault itself, as a Deployment change
     pods = by_query["kubernetes.get_pods({})"]  # the finished helm test pod is not "not well"
@@ -141,7 +170,13 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     asked = {(s, t) for s, t, _ in tools.calls}
     assert ("kubernetes", "get_logs") in asked  # order-service restarted: its log before the restart
     assert sum(1 for s, t, _ in tools.calls if (s, t) == ("prometheus", "query_promql")) == 2 + len(METRICS)
-    assert all(a.get("end", AT) == AT and a.get("at", AT) == AT for _, _, a in tools.calls)
+    assert all(a.get("at", AT) == AT for _, _, a in tools.calls)
+    ends = {(t, a["minutes"], a["end"]) for _, t, a in tools.calls if t in ("top_errors", "find_error_traces")}
+    assert ends == {
+        (tool, minutes, end)
+        for tool in ("top_errors", "find_error_traces")
+        for minutes, end in ((RECENT_MIN, AT), (BEFORE_MIN, BEFORE_END))
+    }
 
     steps = [entry.step for entry in state.timeline]
     assert steps[:2] == ["triage", "dependency_analysis"] and steps[-1] == "gather"
@@ -150,13 +185,13 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     assert "root candidates: order-service" in state.timeline[1].summary
 
 
-def test_a_later_alert_investigates_again_only_for_a_new_service() -> None:
+def test_a_later_alert_investigates_again_for_a_new_service_or_when_the_alarms_go_on() -> None:
     tools = FakeTools()
     first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
     again = make_alert("e2", service="order-service", features=("error_share_5xx",), at=timedelta(minutes=1))
     investigate(tools, first, again)
     rounds = sum(1 for s, t, _ in tools.calls if t == "service_dependencies")
-    assert rounds == 1  # order-service was already looked at as the root candidate
+    assert rounds == 1  # order-service was already looked at as the root candidate, a minute ago
 
     tools = FakeTools()
     new = make_alert("e3", service="payment-service", features=("restarts",), at=timedelta(minutes=2))
@@ -164,6 +199,63 @@ def test_a_later_alert_investigates_again_only_for_a_new_service() -> None:
     assert sum(1 for s, t, _ in tools.calls if t == "service_dependencies") == 2
     assert [a for _, t, a in tools.calls if t == "service_dependencies"][1]["end"] == "2026-12-14T09:02:00Z"
     assert sum(1 for e in state.evidence if e.data_ref.startswith("alert:")) == 2  # each alert once
+
+
+def test_alarms_that_go_on_get_another_look_at_most_three() -> None:
+    """9.7: the same service alarming again starts a look once its window ends 5 minutes or more after the moment the
+    last look examined (its "last 5 minutes" are then over); never more than MAX_LOOKS."""
+    tools = FakeTools()
+    offsets = (0, 4, 5, 9, 10, 15, 30)  # minutes after the first alert, all api-gateway
+    alerts = [make_alert(f"e{m}", service="api-gateway", at=timedelta(minutes=m)) for m in offsets]
+    state = investigate(tools, *alerts)
+
+    looked = [a["end"] for _, t, a in tools.calls if t == "service_dependencies"]
+    assert looked == ["2026-12-14T09:00:00Z", "2026-12-14T09:05:00Z", "2026-12-14T09:10:00Z"] and MAX_LOOKS == 3
+    assert state.looks == 3 and state.look_at == T0 + timedelta(minutes=10)  # 15 and 30: no more looks
+    assert len(state.alerts) == len(offsets)
+    first_of_last = state.look_evidence  # what the third look found came after the earlier looks' evidence
+    assert 0 < first_of_last < len(state.evidence)
+    asked = {e.timestamp for e in state.evidence[first_of_last:] if e.source in ("logs", "traces")}
+    assert asked == {T0 + timedelta(minutes=10), T0 + timedelta(minutes=5)}  # its last 5 minutes, and the 15 before
+
+
+def test_each_look_has_its_own_steps() -> None:
+    tools = FakeTools()
+    state = investigate(tools, make_alert("e1"), make_alert("e2", at=timedelta(minutes=6)))
+    assert state.step_count == 16 and state.look_step == 9  # the first look: 8 steps; the second: its triage, then 7
+
+
+def test_before_and_now_mark_what_is_new() -> None:
+    def errors(*groups: tuple[str, int], ok: bool = True) -> ToolAnswer:
+        data = {"scanned": sum(n for _, n in groups), "groups": [{"pattern": p, "count": n} for p, n in groups]}
+        return ToolAnswer("loki", "top_errors", {}, ok=ok, text="", data=data if ok else {})
+
+    now = errors(("timeout #", 30), ("lock #", 2))
+    assert _errors_now("s", now, errors(("lock #", 9))) == (
+        "s: 2 kinds of error/warning in the last 5 min (32 lines): ×30 timeout # (new); ×2 lock # (×9 in the 15 min "
+        "before)"
+    )
+    assert _errors_now("s", now, errors(ok=False)).endswith("×30 timeout #; ×2 lock #")  # nothing to compare: no mark
+    assert _errors_now("s", errors(), errors(("lock #", 9))) == "s: no error or warning lines in the last 5 min"
+
+    def traces(*messages: str, omitted: int = 0, ok: bool = True) -> ToolAnswer:
+        failures = [{"service": "s", "operation": "GET /x", "message": m} for m in messages]
+        data = {"traces": [{"failures": [f]} for f in failures], "omitted": omitted}
+        return ToolAnswer("jaeger", "find_error_traces", {}, ok=ok, text="", data=data if ok else {})
+
+    assert _traces_now("s", traces("boom"), traces("boom", omitted=19)) == (
+        f"s: 1 failing traces in the last 5 min ({TRACE_LIMIT} or more in the 15 min before); "
+        "e.g. s GET /x: boom (also before)"
+    )
+    assert _traces_now("s", traces("boom"), traces("other")).endswith("boom (new)")
+    assert (
+        _traces_now("s", traces("boom"), traces(ok=False))  # the window before didn't answer: no comparison
+        == "s: 1 failing traces in the last 5 min; e.g. s GET /x: boom"
+    )
+    assert (
+        _traces_now("s", traces(), traces("x", "y"))
+        == "s: no failing traces in the last 5 min (2 in the 15 min before)"
+    )
 
 
 def test_a_second_round_for_the_same_moment_adds_no_second_copy_of_the_evidence() -> None:

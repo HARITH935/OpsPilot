@@ -31,3 +31,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0024](0024-phase9-foundations.md) | Phase 9 foundations: evidence by code, the LLM to reason, MCP tools in the agent's pod, Gemini's free tier, Langfuse Cloud | 2026-12-14 |
 | [0025](0025-incident-history-graphql.md) | The incident history API: a read model in the agent, GraphQL on top | 2026-12-15 |
 | [0026](0026-grading-the-agent.md) | Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category | 2026-12-16 |
+| [0027](0027-a-second-look.md) | After the first graded run: a second look, a reviewer that must check, errors before and now | 2026-12-16 |

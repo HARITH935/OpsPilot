@@ -6,8 +6,9 @@
   (structured output: the model can only answer in that shape) or a list of functions it must call one of
   (function calling: the targeted probe picks a tool).
 - `Gemini`: the google-genai client. Temperature 0 and a fixed seed, so the same question gets the same answer as
-  far as the model allows. Thinking level LOW (thinking tokens count against the budgets). 3 attempts on 429 / 5xx
-  with backoff, 60 s per attempt.
+  far as the model allows. Thinking level LOW (thinking tokens count against the budgets). 5 attempts on 429 / 5xx,
+  waiting about 5, 10, 20 and 40 s between them (9.7: in the first graded run 5 of 48 calls still failed with 503
+  "high demand" after 3 attempts ~7 s apart in all), 60 s per attempt.
 - `Guarded`: the guardrails, in this order: a question answered before comes from the cache (no quota spent);
   LLM_KILL_SWITCH=true refuses every call; the incident's token budget and the day's; then the model. Every call's
   tokens go into the ledger, so the day's budget holds across incidents and pod restarts.
@@ -40,10 +41,14 @@ from app.tracing import Tracer
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"  # Harith's choice, 2026-12-15: the most free requests a day (ADR 0024)
-INCIDENT_TOKENS = 200_000  # per incident: ~25 pieces of evidence (≤ 4 KB each) read 2-8 times
+INCIDENT_TOKENS = 200_000  # per incident: ~25-30 pieces of evidence (≤ 4 KB each) read ~4 times a look, ~50k tokens;
+#                            up to 3 looks, an earlier look's evidence then read in one-line summaries (9.7)
 DAILY_TOKENS = 3_000_000  # per day (UTC), all incidents together
 MAX_OUTPUT_TOKENS = 4_096  # an answer is a few hypotheses or one tool call: far below this
 CALL_TIMEOUT_S = 60  # per attempt; a long prompt can take Gemini 10-30 s
+ATTEMPTS = 5  # 9.7: a busy free tier ("503 high demand") gets ~75 s to recover instead of ~7 s
+RETRY_FIRST_S, RETRY_MAX_S = 5.0, 60.0  # the SDK's wait doubles from the first (+ up to 1 s jitter): 5, 10, 20, 40 s;
+#                                         inside the Kafka loop, whose max.poll.interval.ms is 30 min
 SEED = 7  # any fixed number: the same question, the same sampling
 RECORD_FILE = "gemini.jsonl"  # the model's answers in a recording folder, beside <server>.jsonl
 
@@ -109,7 +114,7 @@ class Model(Protocol):
 # ── Gemini ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Gemini:
     def __init__(
-        self, api_key: str, model: str = DEFAULT_MODEL, base_url: str | None = None, attempts: int = 3
+        self, api_key: str, model: str = DEFAULT_MODEL, base_url: str | None = None, attempts: int = ATTEMPTS
     ) -> None:
         from google import genai
         from google.genai import types
@@ -119,7 +124,9 @@ class Gemini:
         options = types.HttpOptions(
             timeout=CALL_TIMEOUT_S * 1000,  # milliseconds
             base_url=base_url,  # None: Google's own; tests point it at a local fake
-            retry_options=types.HttpRetryOptions(attempts=attempts, initial_delay=2.0, max_delay=30.0),
+            retry_options=types.HttpRetryOptions(
+                attempts=attempts, initial_delay=RETRY_FIRST_S, max_delay=RETRY_MAX_S, exp_base=2
+            ),
         )
         self._client = genai.Client(api_key=api_key, http_options=options)
 

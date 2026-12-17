@@ -120,7 +120,8 @@ def add_evidence(have: list[Evidence], new: list[Evidence]) -> list[Evidence]:
 
 
 def add_steps(have: int, new: int) -> int:
-    """Each node counts itself (returns 1), parallel ones included: the guardrail's "at most 25 steps" (9.4)."""
+    """Each node counts itself (returns 1), parallel ones included: the guardrail's "at most 25 steps" (9.4; per
+    look since 9.7, counted from `look_step`)."""
     return have + new
 
 
@@ -144,8 +145,15 @@ class IncidentState(BaseModel):
     evidence: Annotated[list[Evidence], add_evidence] = []
     hypotheses: list[Hypothesis] = []  # the surviving ones, the most likely first (9.4)
     root_cause: Hypothesis | None = None
-    probes: int = 0  # targeted probes so far: at most 3 per incident (B5.2's "loops < 3")
+    probes: int = 0  # targeted probes in the latest look: at most 3 (B5.2's "loops < 3"; per look since 9.7)
     next_check: str = ""  # what the verifier would check next; the probe's brief
+    alternative: str = ""  # the verifier's strongest other explanation (9.7): what the probe should tell apart
+    # 9.7, ADR 0027: an incident is looked at again (at most 3 times) when a new service alarms or its alarms continue
+    looks: int = 0  # looks started
+    look_at: datetime | None = None  # the moment the latest look examined: its newest alert's window end
+    look_step: int = 0  # step_count when the latest look began: its 25 steps count from here
+    look_evidence: int = 0  # how many evidence items came before the latest look (earlier looks', shown in short)
+    concluded: list[str] = []  # each finished look's conclusion, oldest first: what a later look is told
     similar_incidents: list[dict[str, object]] = []
     plan: RemediationPlan | None = None
     approval: Literal["pending", "approved", "rejected"] | None = None

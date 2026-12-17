@@ -4,7 +4,7 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Steps 9.1–9.6 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
+**Steps 9.1–9.7 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
 (9.2, [mcp_servers/](mcp_servers/README.md)); the investigation without an LLM (9.3): the dependency graph, the root
 candidates and evidence from five specialists, each piece with its exact query; the LLM's part (9.4): Gemini forms
 hypotheses from that evidence, a second call reviews them, up to 3 targeted probes, and a root cause only when the
@@ -12,7 +12,9 @@ review supports it, every citation checked by code; each incident traced to Lang
 recorded in CI as cassettes that tests replay without a cluster or a model (9.5); graded on the chaos scenarios,
 end to end from the detector's own alerts, with the lab's fault switches hidden from the tools (9.6,
 [ADR 0026](../docs/adr/0026-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
-([results](results/chaos-2026-12-16/README.md); why in known gap 7).
+([results](results/chaos-2026-12-16/README.md); why in known gap 7). General fixes since (9.7,
+[ADR 0027](../docs/adr/0027-a-second-look.md)): up to 3 looks per incident, logs and traces before vs now, a reviewer
+that names the strongest alternative and a probe in every look, categories that don't overlap.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -22,7 +24,10 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   (severity)  (Jaeger graph, failing     (in parallel, through the five MCP         │       ◄── AgentStepCompleted
                services, root candidates) tool servers in this pod)                 ▼
                          hypotheses ─► verifier ─┬─► conclude (diagnosed / escalated)
-                         (Gemini)     (Gemini)   └─► probe (one tool call Gemini picks) ─► verifier   (≤ 3 probes)
+                         (Gemini)     (Gemini)   └─► probe (one tool call Gemini picks) ─► verifier
+                                                     (once in every look, then while < 0.7; ≤ 3 per look)
+
+  a look: the first alert · an alert from a service no look has seen · alarms 5 min past the last look (≤ 3 looks)
 
   Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
@@ -34,11 +39,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/store.py` | Postgres tables `agent_incidents` + `agent_alerts`: which incident an alert joins, and a redelivered alert lands where it did the first time; since 12.2 also the incident's summary row (the list's read model, keyset pagination); the same rules in memory for tests |
 | `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes; with a tracer, a span around every node |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
-| `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather |
+| `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather; when to look again (9.7); logs and traces for the last 5 minutes and the 15 before, each error "new" or "×N before" |
 | `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason; `describe()` lists every tool as its server declares it (for the probe) |
 | `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |
 | `app/tracing.py` | Langfuse Cloud through its SDK (OpenTelemetry underneath): the incident's trace (its id derived from the incident id), the alert's root, node spans, tool observations; nothing without the keys; `python -m app.tracing <incident>` reads a trace back (CI) |
-| `app/reasoning.py` | the reasoning nodes: hypotheses, verifier, probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes that keep to 3 probes and 25 steps |
+| `app/reasoning.py` | the reasoning nodes: hypotheses, verifier (with the strongest alternative), probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes: a probe in every look, then ≤ 3, 25 steps per look; what a later look is told |
 | `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
@@ -66,8 +71,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   checks again: an id that doesn't exist is removed, a hypothesis left without support is dropped, and only a
   "supported" verdict with confidence ≥ 0.7 makes a root cause; otherwise the incident is escalated with the reason.
 - **A small free quota, guarded** (Gemini's free tier, `gemini-3.5-flash-lite`): an identical question is answered from
-  the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per incident, 3 000 000 a day; at most 3 probes
-  and 25 graph steps. In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
+  the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per incident, 3 000 000 a day; at most 3 looks
+  per incident, each with at most 3 probes and 25 graph steps (9.7). In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
 - **Every investigation can be replayed.** In CI the tools' HTTP answers and the model's answers are saved beside the
   alert and the incident: a cassette (`tests/data/cassettes/`). Replayed, the tool servers answer from it and a
   `ReplayModel` answers each question by its hash (system instruction, prompt, schema, tools): the same incident, no
@@ -76,6 +81,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 - **Tracing never holds an investigation up.** The SDK sends finished observations in the background; an unreachable
   Langfuse costs a log line, not an incident (`tests/test_tracing.py` points it at an address where nothing answers).
   What goes there is lab data: the tools give GitHub logins, never e-mail addresses, and no credentials.
+- **Look again, compare with before, doubt once** (9.7, ADR 0027, after the first graded run). An incident gets a new
+  look when its alarms go on or spread, told what the earlier looks concluded; the logs and traces show what is new
+  since the 15 minutes before; the reviewer must name the strongest other explanation and every look runs one targeted
+  check before it concludes. Each fix is a general rule, not a scenario's answer; a second graded run on the same 12
+  scenarios is still weaker proof than the first, and both are reported.
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
@@ -105,11 +115,12 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    right service 7 of 12, every citation real, the answer key hidden, but: categories that overlap (`config_error` vs
    `faulty_release`); one look at the first alert, when a building fault looks healed; false alarms before a fault
    opening the incident its alerts then join; a reviewer that agreed 22 times out of 22 (so 0 probes); 5 of 48 calls
-   lost to a busy Gemini; 25 steps per incident, not per round.
+   lost to a busy Gemini; 25 steps per incident, not per round. Each has a general fix in 9.7; whether they help is
+   the second graded run's question, and it uses the same 12 scenarios the fixes were designed after.
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 252 tests; the 15 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 257 tests; the 15 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
