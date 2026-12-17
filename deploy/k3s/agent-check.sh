@@ -8,7 +8,10 @@
 #   3. another service's alert 30 s later joins the same incident, and that new service starts a second round;
 #   4. the pod is deleted: the new one still has the incident (Postgres checkpoints), and still knows the first alert;
 #   5. the incident history is reachable through the front door (12.2b): POST /graphql lists the incident, the REST
-#      answer leaves out the tools' raw output, GET /graphql is refused.
+#      answer leaves out the tools' raw output, GET /graphql is refused;
+#   6. the control-plane cache (12.3): GraphQL reads are answered from redis-control, a new incident is in the list
+#      within a second although the page before was cached, and with redis-control scaled to 0 the answers are the same
+#      (fail-open) and come back from Redis once it is back.
 # With an LLM (9.4; agent-up.sh with GEMINI_API_KEY and AGENT_LLM_OFF=true) the kill switch is on here: each round
 # ends escalated, with the reason on its timeline, and the model is never asked (no quota spent on these checks).
 # investigation-check.sh asks for more of the investigation later, when the cluster has restarts and traces to find.
@@ -95,8 +98,61 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$door/graphql?query=%7Binci
 [[ $code == 4* ]] || fail "GET /graphql answered $code: queries must not go through GET"
 echo "   GET /graphql refused ($code)"
 
+echo "6. The control-plane cache (12.3): from Redis, an update visible at once, Redis down changes no answer"
+gql() { curl -s -m 15 -H 'Content-Type: application/json' -d "$1" http://localhost:19000/graphql; }   # straight to the agent: no gateway rate limit
+list='{"query":"{ incidents(first: 20) { edges { node { id } } } }"}'
+health='{"query":"{ serviceHealth { name errorShare } }"}'
+in_list() { jq -e --arg i "$1" '[.data.incidents.edges[].node.id] | index($i) != null' > /dev/null; }
+requests() { get /metrics | awk -v c="cache=\"$1\",result=\"$2\"" 'index($0, "cache_requests_total{" c "}") == 1 {print $2}' | head -n 1; }
+errors() { get /metrics | awk '/^cache_errors_total/ {s += $2} END {print s + 0}'; }
+timed() { curl -s -m 15 -o /dev/null -w '%{time_total}' -H 'Content-Type: application/json' -d "$1" http://localhost:19000/graphql | awk '{printf "%d", $1 * 1000000}'; }
+average_ms() { local total=0 i; for i in $(seq 1 20); do total=$((total + $(timed "$1"))); done; awk -v t="$total" 'BEGIN {printf "%.1f", t / 20000}'; }
+
+hits0=$(requests incident_list hit); hits0=${hits0:-0}
+gql "$list" > /dev/null; gql "$list" > /dev/null
+hits1=$(requests incident_list hit); hits1=${hits1:-0}
+(( hits1 > hits0 )) || fail "two identical incident lists, and Redis answered none of them (hits $hits0 -> $hits1)"
+echo "   the incident list was answered from Redis (hits $hits0 -> $hits1)"
+
+late=$(uuid)   # a new incident: its alert is 25 min older than every other, so it joins none of them
+gql "$list" | in_list "$late" && fail "incident $late is in the list before it exists"
+send "$(alert "$(uuid)" "$late" payment-service error_share_5xx "$(at -1500)")"
+until_true "/api/incidents/$late" '.severity != null' || fail "the new incident $late was not recorded within 90 s"
+seen=no
+for tries in $(seq 1 10); do   # the page before was cached (60 s): only the consumer's invalidation can show the new one sooner
+  if gql "$list" | in_list "$late"; then seen=yes; break; fi
+  sleep 0.1
+done
+[[ $seen == yes ]] || fail "incident $late was not in GraphQL's list a second after its row was written: the cached page stayed"
+echo "   the new incident was in the list at try $tries of 10 (0.1 s apart) after its row was written"
+
+cached_list=$(average_ms "$list"); cached_health=$(average_ms "$health")
+hits2=$(requests incident_list hit)
+echo "   Redis down: scaling redis-control to 0"
+errors0=$(errors)
+kubectl scale statefulset/redis-control --namespace opspilot-agent --replicas=0
+kubectl wait --namespace opspilot-agent --for=delete pod/redis-control-0 --timeout 60s
+gql "$list" | in_list "$late" || fail "with redis-control down, GraphQL no longer lists $late"
+gql "$health" | jq -e '.data.serviceHealth != null and (.errors | not)' > /dev/null \
+  || fail "with redis-control down, serviceHealth no longer answers"
+(( $(errors) > errors0 )) || fail "redis-control is down and no cache error was counted"
+echo "   the same answers without Redis; $(( $(errors) - errors0 )) cache errors counted"
+plain_list=$(average_ms "$list"); plain_health=$(average_ms "$health")
+kubectl scale statefulset/redis-control --namespace opspilot-agent --replicas=1
+kubectl rollout status statefulset/redis-control --namespace opspilot-agent --timeout 2m
+back=no
+for _ in $(seq 1 30); do   # the cache looks at Redis again after its 5 s pause
+  gql "$list" > /dev/null; gql "$list" > /dev/null
+  if (( $(requests incident_list hit) > hits2 )); then back=yes; break; fi
+  sleep 1
+done
+[[ $back == yes ]] || fail "redis-control is back and GraphQL still doesn't read from it"
+echo "   redis-control back: answered from Redis again"
+echo "   mean of 20 answers, straight from the agent (ms): incident list ${cached_list} with Redis vs ${plain_list} without; serviceHealth ${cached_health} vs ${plain_health}"
+
 get /status | jq -c .
 get /metrics | grep '^agent_' || true
+get /metrics | grep -E '^cache_(requests|errors)_total' || true
 if ! get /status | jq -e '.alerts.invalid == 0 and .publishFailures == 0' > /dev/null; then
   fail "an alert was invalid or a step wasn't published"
 fi
@@ -104,4 +160,4 @@ fi
 if [[ $llm == true ]] && ! get /status | jq -e '.llm.calls == 0 and .llm.failed == 0' > /dev/null; then
   fail "with the kill switch on, the model was asked"
 fi
-echo "The agent: incident, investigation, duplicate, join and restart all as expected"
+echo "The agent: incident, investigation, duplicate, join, restart and the control-plane cache all as expected"

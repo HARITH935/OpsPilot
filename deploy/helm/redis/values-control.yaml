@@ -1,0 +1,12 @@
+# The control plane's Redis (12.3, ADR 0027): the same chart as the data plane's `redis`, installed as `redis-control` in
+# opspilot-agent, so that chaos C09 (the data-plane Redis scaled to 0, in opspilot-apps) can't blind the dashboard or the
+# agent. Its own Secret (key "password", made by deploy/k3s/secrets-from-env.sh from REDIS_CONTROL_PASSWORD).
+#   helm upgrade --install redis-control deploy/helm/redis -n opspilot-agent -f deploy/helm/redis/values-control.yaml
+passwordSecret:
+  name: redis-control
+  key: password
+
+# Only the agent connects (its pods carry app.kubernetes.io/name=agent); the gateway and inventory-service never do.
+networkPolicy:
+  enabled: true
+  allowedApps: [agent]

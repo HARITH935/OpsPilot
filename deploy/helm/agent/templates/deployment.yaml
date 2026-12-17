@@ -121,6 +121,18 @@ spec:
                   name: {{ . }}
                   key: secret-key
             {{- end }}
+            # The control-plane cache (12.3): GraphQL reads through it, fail-open; no host, no cache
+            {{- with .Values.controlCache.host }}
+            - name: REDIS_CONTROL_HOST
+              value: {{ . | quote }}
+            - name: REDIS_CONTROL_PORT
+              value: {{ $.Values.controlCache.port | quote }}
+            - name: REDIS_CONTROL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.controlCache.passwordSecret }}
+                  key: password
+            {{- end }}
             - name: LANGFUSE_BASE_URL
               value: {{ .Values.langfuse.baseUrl | quote }}
             - name: LANGFUSE_RELEASE    # the image, so a trace says which code made it

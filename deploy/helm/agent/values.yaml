@@ -54,6 +54,14 @@ langfuse:
   baseUrl: https://cloud.langfuse.com   # the account's region (https://us.cloud.langfuse.com for the US)
   environment: ""                   # e.g. ci: Langfuse's environment filter
 
+# The control-plane cache behind GraphQL (12.3, ADR 0027): the Redis release `redis-control` of deploy/helm/redis in this
+# namespace (deploy/k3s/agent-up.sh installs it first). Empty host = no cache, every answer read live. The password
+# comes from a Secret's key "password"; the tool servers never see it (mcp_servers/launch.py gives each only its own).
+controlCache:
+  host: redis-control
+  port: 6379
+  passwordSecret: redis-control
+
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
 resources:

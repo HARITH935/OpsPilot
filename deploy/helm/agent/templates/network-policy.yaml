@@ -1,6 +1,6 @@
 {{- /* What the agent may do on the network (opspilot-agent is closed by default, deploy/k8s/network-policies.yaml;
        DNS is allowed there for every pod): Prometheus may scrape it, the shop's api-gateway may call it (12.2); it may
-       reach Kafka and Postgres, and for its tools (9.2) Prometheus, Loki, Jaeger and HTTPS (the Kubernetes API, GitHub;
+       reach Kafka, Postgres and its own Redis (12.3), and for its tools (9.2) Prometheus, Loki, Jaeger and HTTPS (the Kubernetes API, GitHub;
        Gemini 9.4, Langfuse Cloud 9.5). Nothing else. */}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
@@ -44,6 +44,16 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .port }}
+    {{- end }}
+    {{- with .Values.controlCache.host }}
+    - to:                  # its own Redis (12.3): the redis chart's pod, in this namespace; its own rule lets the agent in
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+              app.kubernetes.io/instance: {{ . }}
+      ports:
+        - protocol: TCP
+          port: {{ $.Values.controlCache.port }}
     {{- end }}
     - ports:               # no "to": any address, but only these ports
         {{- range $np.httpsPorts }}
