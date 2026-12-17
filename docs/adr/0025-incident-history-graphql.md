@@ -44,3 +44,13 @@ filtered by status, severity, service and time cannot be answered from checkpoin
 - The summary row can lag the checkpoint by one step if the pod dies between the two writes (repaired on redelivery).
 - Cache (12.3) goes in front of these resolvers; the version-key invalidation hooks into `Store.record`.
 - Postgres SQL is proven by CI's `python-agent` job (service container), not on the laptop.
+
+## Addendum 1 (12.6a): the row really is written after every step
+Decision 1 said the row is written "after every step", but the consumer wrote it once, after the whole investigation
+(`run_alert` returned). `assign()` had already inserted the row, so without a cache the list showed a new incident at
+once, with no severity until the end. With 12.3's cache it was worse: the page cached just before the alert stayed
+until its TTL, hiding the incident for the whole investigation (seconds, minutes with the model). Found by 12.3b's first
+cluster run. Now `run_alert(..., on_progress=)` streams the state after each graph step and the consumer calls
+`store.record` + `cache.incident_changed` for each, and `incident_changed` also right after `assign()`. The streamed state is
+used, not a re-read of the checkpoint: LangGraph writes checkpoints in the background, so a read right after a step can show
+the step before (found by a test). Cost: about one row write and two Redis calls per graph step (8-12 per alert).

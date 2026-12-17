@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, TypeVar
@@ -391,6 +392,64 @@ def test_what_the_consumer_writes_is_visible_to_the_next_query() -> None:
     assert ids(world.run(LIST)) == ["det-e3", "det-e1"]  # but every list is new: the new incident is there already
 
 
+class Probe(FakeTools):
+    """Looks at the incident list from inside the investigation, the first time a tool is called."""
+
+    def __init__(self, look: Callable[[], Any]) -> None:
+        super().__init__()
+        self.look = look
+        self.looked: list[Any] = []
+
+    def call(self, *args: Any, **kwargs: Any) -> Any:
+        if not self.looked:
+            self.looked.append(self.look())  # one look is enough; the specialists run side by side
+        return super().call(*args, **kwargs)
+
+
+def test_the_list_shows_a_new_incident_while_it_is_still_being_investigated() -> None:
+    """12.6: a visitor must be able to watch an incident appear, not find it when its investigation has ended. The
+    list page was cached (empty) just before the alert; assign() and each step must have invalidated it."""
+    cache, redis, _ = make_cache()
+    handler = make_handler()
+    handler.cache = cache
+    world = World(store=handler.store, graph=handler.graph, redis=redis)  # type: ignore[arg-type]
+    world.cache = cache
+    page = "{ incidents { edges { node { id severity status services } } } }"
+    nodes = lambda: [e["node"] for e in world.run(page)["data"]["incidents"]["edges"]]  # noqa: E731
+    assert nodes() == [] and nodes() == []  # cached: the second read did not reach the store
+
+    probe = Probe(nodes)
+    handler.tools = lambda: nullcontext(probe)  # type: ignore[assignment,return-value]
+    handler.handle(message("e1", "payment-service", ("error_share_5xx",)))
+
+    [during] = probe.looked
+    assert [n["id"] for n in during] == ["det-e1"]  # there, though no investigation had ended
+    assert during[0]["severity"] == "SEV1"  # triage had already been recorded
+    assert during[0]["services"] == ["payment-service"]
+    assert nodes()[0]["severity"] == "SEV1"  # and still right at the end
+
+
+def test_the_incidents_row_follows_every_step_and_ends_on_the_final_state() -> None:
+    handler = make_handler()
+    rows: list[Any] = []
+    original = handler.store.record
+
+    def spy(state: model.IncidentState, now: Any) -> None:
+        original(state, now)
+        rows.append((state.severity, state.status, len(state.timeline)))
+
+    handler.store.record = spy  # type: ignore[method-assign]
+    handler.tools = lambda: nullcontext(FakeTools())  # type: ignore[assignment,return-value]
+    handler.handle(message("e1", "payment-service", ("error_share_5xx",)))
+    lengths = [n for _, _, n in rows]
+    assert len(rows) >= 4  # the input, triage, the investigation's steps
+    assert lengths == sorted(lengths) and lengths[0] == 0 and lengths[-1] > lengths[1]  # it grows, step by step
+    final = current(handler.graph, "det-e1")
+    assert rows[-1] == (final.severity, final.status, len(final.timeline))  # the last write is the finished state
+    summary = handler.store.get_summary("det-e1")
+    assert summary is not None and summary.severity == final.severity and summary.status == final.status
+
+
 def test_a_redelivered_alert_also_tells_the_cache() -> None:
     cache, redis, _ = make_cache()
     handler = make_handler()
@@ -415,9 +474,9 @@ def test_the_cache_is_told_only_after_the_row_is_written() -> None:
 
     cache.incident_changed = spy  # type: ignore[method-assign]
     handler.handle(message("e1", "payment-service", ("error_share_5xx",)))
-    assert len(seen) == 1
-    row = seen[0]
-    assert row is not None and row.severity == "SEV1"  # the finished row, not the bare one assign() made
+    # Told after assign() (a bare row), then after each step of the graph: the input, then triage (the severity)
+    assert len(seen) == 3 and all(row is not None for row in seen)
+    assert [row.severity for row in seen if row is not None] == [None, None, "SEV1"]
 
 
 def test_the_consumer_goes_on_when_the_cache_is_down() -> None:
@@ -427,7 +486,8 @@ def test_the_consumer_goes_on_when_the_cache_is_down() -> None:
     redis.down = True
     assert handler.handle(message("e1", "payment-service", ("error_share_5xx",))) == "new_incident"
     assert handler.store.get_summary("det-e1") is not None  # the incident is saved, the alert is not retried
-    assert counted(cache)[1] == {("incident", "invalidate"): 1}
+    errors = counted(cache)[1]
+    assert set(errors) == {("incident", "invalidate")} and errors[("incident", "invalidate")] >= 2  # told at every step
 
 
 def test_a_handler_without_a_cache_works_as_before() -> None:
