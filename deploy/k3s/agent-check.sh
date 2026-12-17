@@ -118,8 +118,9 @@ late=$(uuid)   # a new incident: its alert is 25 min older than every other, so 
 gql "$list" | in_list "$late" && fail "incident $late is in the list before it exists"
 news0=$(get /status | jq '.alerts.new_incident')
 send "$(alert "$(uuid)" "$late" payment-service error_share_5xx "$(at -1500)")"
-# Not "REST answers": its checkpoint exists from the first step of the investigation, but the list's row is written when
-# the investigation ends (consumer.py: record, then publish the steps, then count). Counted = the row is there.
+# Not "REST answers": its checkpoint exists from the first step of the investigation, but the list's row facts are
+# written, and the cache told, only when the investigation ends (consumer.py: record, then publish the steps, then
+# count; known gap 8, fixed in 12.6a). Counted = the row is final and the cache has been told.
 until_true /status ".alerts.new_incident > $news0" || fail "the new incident $late was not recorded within 90 s"
 seen=no
 for tries in $(seq 1 10); do   # the page before was cached (60 s): only the consumer's invalidation can show the new one sooner
