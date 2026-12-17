@@ -62,7 +62,7 @@ in front of them: **its own**, so that chaos C09 (the data-plane Redis down) can
   its `INCR`), never older than the last invalidation. If Redis was away during an invalidation: bypass, up to 300 s.
 - The first query after a write pays the full price again (a stampede on a cold key is not prevented: with a handful of
   visitors it isn't a problem, and a lock would be one more thing to fail).
-- Proven here: the logic against a fake Redis (25 tests; 23 deliberate bugs, each caught by a test), the real client
+- Proven here: the logic against a fake Redis (26 tests; 23 deliberate bugs, each caught by a test), the real client
   against a closed port (3 tests: fail-open, quick). Written but run only in CI (`ci-python` gets a Redis service
   container, and fails if one is skipped): 2 tests on a real server. **Not yet proven:**
   the cluster half: the Helm release `redis-control`, its Secret, the NetworkPolicy rules, the Grafana panel, and the
