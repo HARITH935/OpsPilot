@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PAGES, pageFromHash } from './router'
+import { PAGES, incidentIdFromHash, pageFromHash } from './router'
 
 describe('pageFromHash', () => {
   it.each(PAGES.map((p) => [`#/${p.id}`, p.id] as const))('%s opens %s', (hash, id) => {
@@ -18,5 +18,27 @@ describe('pageFromHash', () => {
 
   it('accepts a hash without the slash', () => {
     expect(pageFromHash('#evals')).toBe('evals')
+  })
+})
+
+describe('incidentIdFromHash', () => {
+  it('reads the id of #/incidents/<id>', () => {
+    expect(incidentIdFromHash('#/incidents/abc-123')).toBe('abc-123')
+    expect(incidentIdFromHash('#incidents/abc-123')).toBe('abc-123')
+  })
+
+  it('decodes an escaped id', () => {
+    expect(incidentIdFromHash('#/incidents/a%2Fb')).toBe('a/b')
+  })
+
+  it('is null on the list, on other pages and on an empty id', () => {
+    expect(incidentIdFromHash('#/incidents')).toBeNull()
+    expect(incidentIdFromHash('#/incidents/')).toBeNull()
+    expect(incidentIdFromHash('#/evals/abc')).toBeNull()
+    expect(incidentIdFromHash('')).toBeNull()
+  })
+
+  it('does not crash on a broken % escape', () => {
+    expect(incidentIdFromHash('#/incidents/%E0%A4%A')).toBeNull()
   })
 })
