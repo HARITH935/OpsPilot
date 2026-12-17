@@ -80,8 +80,6 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
 ## Known gaps
-0. **`/graphql` is not reachable from outside yet.** The gateway route, rate limit and timeout are step 12.2b; the REST
-   `GET /api/incidents/{id}` still returns each evidence item's raw tool output (`detail`), which GraphQL leaves out.
 1. **Out-of-order catch-up can split an incident.** The detector keys its events by its own incident id, so they spread
    over 3 partitions. Live, they arrive in time order. Read back from a backlog (after a long restart), partitions
    interleave, and an alert can arrive before the one that would have bridged it to an incident: then two incidents
@@ -109,7 +107,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 252 tests; the 15 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 253 tests; the 15 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
