@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+import type { Viewer } from './types/auth'
 import { AccessPanel } from './components/AccessPanel'
 import { Banners } from './components/Banners'
 import { Header } from './components/Header'
@@ -5,9 +7,10 @@ import { useCurrentIncidentId, useCurrentPage } from './lib/router'
 import { useViewer } from './lib/useViewer'
 import { REPLAY_MODE } from './config'
 import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
+import { graphqlIncident, incidentWithFallback, recordedIncident } from './lib/incidentDetail'
 import { graphqlIncidents, incidentsWithFallback, recordedIncidents } from './lib/incidents'
 import { Architecture } from './pages/Architecture'
-import { IncidentPlaceholder } from './pages/IncidentPlaceholder'
+import { IncidentDetail } from './pages/IncidentDetail'
 import { Incidents } from './pages/Incidents'
 import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
@@ -19,6 +22,17 @@ const health = REPLAY_MODE ? recording : withFallback(graphqlSource('/graphql'),
 
 const recordedList = recordedIncidents(`${import.meta.env.BASE_URL}recorded/incidents.json`)
 const incidents = REPLAY_MODE ? recordedList : incidentsWithFallback(graphqlIncidents('/graphql'), recordedList)
+
+const recordedFile = `${import.meta.env.BASE_URL}recorded/incidents.json`
+
+// One source per incident id (a new one when the URL's id changes, so the loop starts over)
+function IncidentRoute({ id, viewer }: { id: string; viewer: Viewer }) {
+  const source = useMemo(() => {
+    const recorded = recordedIncident(recordedFile, id)
+    return REPLAY_MODE ? recorded : incidentWithFallback(graphqlIncident('/graphql', id), recorded)
+  }, [id])
+  return <IncidentDetail source={source} viewer={viewer} />
+}
 
 export function App() {
   const page = useCurrentPage()
@@ -33,7 +47,7 @@ export function App() {
         {page === 'overview' ? (
           <Overview source={health} />
         ) : page === 'incidents' ? (
-          incidentId ? <IncidentPlaceholder id={incidentId} /> : <Incidents source={incidents} />
+          incidentId ? <IncidentRoute id={incidentId} viewer={viewer} /> : <Incidents source={incidents} />
         ) : page === 'architecture' ? (
           <Architecture />
         ) : (

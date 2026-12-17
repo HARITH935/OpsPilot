@@ -82,3 +82,9 @@ export interface IncidentList {
   incidents: IncidentSummary[]
   hasMore: boolean // the agent has older incidents than the page shows
 }
+
+// One incident for the detail page, and where it came from
+export interface IncidentView {
+  provenance: Provenance
+  incident: IncidentDetail
+}

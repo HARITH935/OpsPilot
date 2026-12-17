@@ -9,7 +9,7 @@ their phase, one arrow per conversation, click a part for what it does and a lin
 list below). The data is in `src/lib/architecture.ts`, and a test checks that every Built part's code link points at a
 path that exists. **Step 12.6b:** the **Incidents** list (severity, status, services, start, time to recover, the
 agent's root cause; a recording shows the injected scenario and the grader's verdict beside the agent's answer). Its
-rows link to `#/incidents/<id>`, which stays a placeholder until 12.6c. The other pages are placeholders that name the
+rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). The other pages are placeholders that name the
 step that fills them (Chaos Lab 12.7, Evals 12.8).
 
 ```bash
@@ -37,6 +37,7 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | `src/lib/health.ts` | the SLO rules (`statusOf`), the cards (`sloCards`), the map layout by distance from the gateway (`layout`), one edge per pair of services (`mergeLinks`) |
 | `src/lib/healthSource.ts` | `HealthSource`, `parseSnapshot` (checks the shape), `recordedSource`, `graphqlSource` (live, 12.2c), `withFallback` |
 | `src/lib/useSource.ts` | `watchSource` (first load, then a refresh every `refreshMs`; a failed refresh keeps the last data) and the hook around it; `useHealth.ts` is its Overview-named wrapper |
+| `src/lib/incidentDetail.ts` | `parseDetail` (hypotheses, evidence, timeline, plan), `graphqlIncident` / `recordedIncident` / `incidentWithFallback`, `resolveCitations`, `groupBySource`, `alternatives` |
 | `src/lib/incidents.ts` | `parseSummary` (checks each row; GraphQL's `INVESTIGATING` and the recording's `investigating` both work), `graphqlIncidents` (live), `recordedIncidents`, `incidentsWithFallback`, `formatDuration` |
 | `src/components/` | `Header`, `AccountMenu`, `Banners`, `AccessPanel`; `ServiceMap`, `SloCards`, `TrafficChart`, `Provenance` (the Overview) |
 
