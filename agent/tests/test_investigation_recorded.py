@@ -76,8 +76,13 @@ def test_the_same_alert_reaches_the_same_incident(replayed: tuple[IncidentState,
     assert state.blast_radius == ci["blast_radius"]
     assert state.investigated == ci["investigated"]
 
+    # CI saves the incident from GET /api/incidents/{id}, which leaves the tools' raw answers out since 12.2b: then
+    # the summaries (made from those answers), ids and queries are compared, and the answers come from the same files
+    detailed = all("detail" in e for e in ci["evidence"])
+
     def pieces(evidence: list[dict[str, Any]]) -> set[tuple[str, str, str, str, str]]:
-        return {(e["source"], e["query"], e["summary"], e["data_ref"], e["detail"]) for e in evidence}
+        answer = (lambda e: e["detail"]) if detailed else (lambda e: "")
+        return {(e["source"], e["query"], e["summary"], e["data_ref"], answer(e)) for e in evidence}
 
     assert pieces([e.model_dump(mode="json") for e in state.evidence]) == pieces(ci["evidence"])
     assert not [e.query for e in state.evidence if e.summary.startswith("no answer")]

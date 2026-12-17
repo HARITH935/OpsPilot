@@ -53,15 +53,20 @@ def replay(folder: Path, model: Model | None, record: Path | None = None) -> tup
     return current(graph, incident_id), http
 
 
-def summary(state: IncidentState | dict[str, Any]) -> dict[str, Any]:
-    """What must come out the same: the conclusion, the hypotheses, every piece of evidence, the steps."""
+def summary(state: IncidentState | dict[str, Any], details: bool = True) -> dict[str, Any]:
+    """What must come out the same: the conclusion, the hypotheses, every piece of evidence, the steps. Without
+    `details` the tools' raw answers are left out: CI's incident.json comes from GET /api/incidents/{id}, which drops
+    them since 12.2b. They are still checked: they are in every prompt, and a prompt that differs is "not recorded"."""
     s = state.model_dump(mode="json") if isinstance(state, IncidentState) else state
     root = s["root_cause"]
     return {
         "status": s["status"],
         "root_cause": root and (root["root_service"], root["category"], root["confidence"], root["supporting"]),
         "hypotheses": [(h["id"], h["root_service"], h["category"], h["confidence"]) for h in s["hypotheses"]],
-        "evidence": sorted((e["data_ref"], e["source"], e["query"], e["summary"], e["detail"]) for e in s["evidence"]),
+        "evidence": sorted(
+            (e["data_ref"], e["source"], e["query"], e["summary"], e["detail"] if details else "")
+            for e in s["evidence"]
+        ),
         "steps": [entry["step"] for entry in s["timeline"]],
         "tokens": s["token_usage"],
         "probes": s["probes"],
@@ -115,7 +120,8 @@ def test_a_cassette_replays_to_the_incident_ci_reached(folder: Path) -> None:
     model = ReplayModel.from_file(folder / "gemini.jsonl")
     state, http = replay(folder, model)
 
-    assert summary(state) == summary(ci)
+    details = all("detail" in e for e in ci["evidence"])  # recorded before 12.2b: with the raw answers
+    assert summary(state, details) == summary(ci, details)
     assert model.unused() == []
     assert {name: [e.path for e in r.unused()] for name, r in http.items()} == dict.fromkeys(MODULES, [])
 
