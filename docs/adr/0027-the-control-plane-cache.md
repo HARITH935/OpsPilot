@@ -64,6 +64,21 @@ in front of them: **its own**, so that chaos C09 (the data-plane Redis down) can
   visitors it isn't a problem, and a lock would be one more thing to fail).
 - Proven here: the logic against a fake Redis (26 tests; 23 deliberate bugs, each caught by a test), the real client
   against a closed port (3 tests: fail-open, quick). Written but run only in CI (`ci-python` gets a Redis service
-  container, and fails if one is skipped): 2 tests on a real server. **Not yet proven:**
-  the cluster half: the Helm release `redis-control`, its Secret, the NetworkPolicy rules, the Grafana panel, and the
-  numbers "with vs without the cache" (12.3b, CI).
+  container, and fails if one is skipped): 2 tests on a real server (green on #124).
+
+## Addendum 1 (12.3b): the cluster half
+- **`redis-control` is the shop's Redis chart a second time** (`deploy/helm/redis`, values `values-control.yaml`): release
+  `redis-control` in `opspilot-agent`, 64 MB, least-recently-used eviction, no disk. **Its own password**
+  (`REDIS_CONTROL_PASSWORD` in `.env`, the Secret `redis-control` in `opspilot-agent` made by `secrets-from-env.sh`): the
+  data plane's `REDIS_PASSWORD` can't open it. Installed by `agent-up.sh` before the agent, with `helm test`.
+- **Network:** only pods labelled `app.kubernetes.io/name=agent` may connect (the chart's `allowedApps`); the agent's own
+  policy gained one egress rule to that pod and port. `opspilot-agent` stays default-deny for everything else.
+  `network-policy-check.sh` refuses intruders in three namespaces and the gateway's and inventory's pods.
+- **The agent chart:** `controlCache.host` (default `redis-control`; empty = no cache) becomes `REDIS_CONTROL_HOST/PORT/
+  PASSWORD`. The tool servers still get only their own variables, so the password never reaches them.
+- **Grafana:** the cache dashboard's panels are split by `job` (`inventory-service` and `agent`), so the two caches are
+  never added together.
+- **Proven in a cluster by `agent-check.sh` step 6** (the `k8s` workflow): two identical list queries and the second is a
+  hit; a new incident is in the list within 1 s of its row being written although the page before it was cached; with
+  `redis-control` scaled to 0 the answers are the same, errors are counted, and Redis is read again once it is back; the
+  mean of 20 answers with and without Redis is printed. The first run's numbers go in `docs/PROGRESS.md` from that log.
