@@ -119,8 +119,10 @@ def test_a_real_redis_list_pages_follow_the_version_and_invalidation_deletes() -
 
     asyncio.run(go())
     assert plain.get(VERSION_KEY) is not None and int(plain.get(VERSION_KEY) or 0) >= 1
-    assert sorted(plain.scan_iter("incidents:list:v*")) != []
-    assert all(0 < plain.ttl(k) <= TTL_LIST for k in plain.scan_iter("incidents:list:v*"))
+    # "v" + a number = the page entries; a bare "v*" would also match the counter "incidents:list:ver" (no TTL)
+    pages = sorted(plain.scan_iter("incidents:list:v[0-9]*"))
+    assert pages != []
+    assert all(0 < plain.ttl(k) <= TTL_LIST for k in pages)
     plain.set("incident:det-e1", "x")
     cache.incident_changed("det-e1")
     assert plain.get("incident:det-e1") is None  # DEL of two names, one of them absent: fine
