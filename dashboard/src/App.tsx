@@ -5,6 +5,7 @@ import { useCurrentPage } from './lib/router'
 import { useViewer } from './lib/useViewer'
 import { REPLAY_MODE } from './config'
 import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
+import { Architecture } from './pages/Architecture'
 import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
 
@@ -22,7 +23,13 @@ export function App() {
       <Banners />
       <Header page={page} viewer={viewer} onLogout={() => void logOut()} />
       <main className="mx-auto max-w-6xl px-6 py-8">
-        {page === 'overview' ? <Overview source={health} /> : <Placeholder id={page} />}
+        {page === 'overview' ? (
+          <Overview source={health} />
+        ) : page === 'architecture' ? (
+          <Architecture />
+        ) : (
+          <Placeholder id={page} />
+        )}
         {page === 'overview' && <AccessPanel viewer={viewer} />}
       </main>
     </div>

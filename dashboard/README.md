@@ -4,8 +4,11 @@ The public mission-control page (Part B §B11, Phase 12). React 19, strict TypeS
 
 **Steps 12.4-12.5 (this far):** the shell (navigation, "Login with GitHub", who-may-do-what) and the **Overview**: SLO
 cards, the service map (React Flow) and requests per second by service (Recharts), from a snapshot of real recorded
-numbers. The other pages are placeholders that name the step that fills them (Incidents 12.6, Chaos Lab 12.7,
-Evals + Architecture 12.8).
+numbers. **Step 12.8a:** the **Architecture** page (a React Flow diagram of Part B1: parts marked Built or Planned with
+their phase, one arrow per conversation, click a part for what it does and a link to its code; the same parts as a
+list below). The data is in `src/lib/architecture.ts`, and a test checks that every Built part's code link points at a
+path that exists. The other pages are placeholders that name the step that fills them (Incidents 12.6, Chaos Lab
+12.7, Evals 12.8).
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
