@@ -66,7 +66,8 @@ def test_invalidating_with_no_redis_neither_raises_nor_blocks_the_consumer() -> 
     started = time.monotonic()
     assert handler.handle(message("e1", "payment-service", ("error_share_5xx",))) == "new_incident"
     assert time.monotonic() - started < 3
-    assert cache.metrics.snapshot()[1] == {("incident", "invalidate"): 1}
+    errors = cache.metrics.snapshot()[1]
+    assert set(errors) == {("incident", "invalidate")} and errors[("incident", "invalidate")] >= 2  # every call counted
 
 
 @pytest.mark.redis

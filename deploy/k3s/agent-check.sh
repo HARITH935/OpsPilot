@@ -100,9 +100,10 @@ echo "   GET /graphql refused ($code)"
 
 echo "6. The control-plane cache (12.3): from Redis, an update visible at once, Redis down changes no answer"
 gql() { curl -s -m 15 -H 'Content-Type: application/json' -d "$1" http://localhost:19000/graphql; }   # straight to the agent: no gateway rate limit
-list='{"query":"{ incidents(first: 20) { edges { node { id } } } }"}'
+list='{"query":"{ incidents(first: 20) { edges { node { id severity } } } }"}'
 health='{"query":"{ serviceHealth { name errorShare } }"}'
 in_list() { jq -e --arg i "$1" '[.data.incidents.edges[].node.id] | index($i) != null' > /dev/null; }
+triaged() { jq -e --arg i "$1" '[.data.incidents.edges[].node | select(.id == $i) | .severity] == ["SEV1"]' > /dev/null; }
 requests() { get /metrics | awk -v c="cache=\"$1\",result=\"$2\"" 'index($0, "cache_requests_total{" c "}") == 1 {print $2}' | head -n 1; }
 errors() { get /metrics | awk '/^cache_errors_total/ {s += $2} END {print s + 0}'; }
 timed() { curl -s -m 15 -o /dev/null -w '%{time_total}' -H 'Content-Type: application/json' -d "$1" http://localhost:19000/graphql | awk '{printf "%d", $1 * 1000000}'; }
@@ -118,17 +119,21 @@ late=$(uuid)   # a new incident: its alert is 25 min older than every other, so 
 gql "$list" | in_list "$late" && fail "incident $late is in the list before it exists"
 news0=$(get /status | jq '.alerts.new_incident')
 send "$(alert "$(uuid)" "$late" payment-service error_share_5xx "$(at -1500)")"
-# Not "REST answers": its checkpoint exists from the first step of the investigation, but the list's row facts are
-# written, and the cache told, only when the investigation ends (consumer.py: record, then publish the steps, then
-# count; known gap 8, fixed in 12.6a). Counted = the row is final and the cache has been told.
-until_true /status ".alerts.new_incident > $news0" || fail "the new incident $late was not recorded within 90 s"
+# The incident's checkpoint exists after its first step (triage); from then on the list must show it, with its severity,
+# although the investigation goes on for seconds and the page before was cached for 60 s (12.6a: the row and the cache
+# follow every graph step, and assign() tells the cache).
+until_true "/api/incidents/$late" '.severity != null' || fail "the new incident $late was not opened within 90 s"
 seen=no
-for tries in $(seq 1 10); do   # the page before was cached (60 s): only the consumer's invalidation can show the new one sooner
-  if gql "$list" | in_list "$late"; then seen=yes; break; fi
+for tries in $(seq 1 10); do   # 1 s, 0.1 s apart
+  if gql "$list" | triaged "$late"; then seen=yes; break; fi
   sleep 0.1
 done
-[[ $seen == yes ]] || fail "incident $late was not in GraphQL's list a second after the agent counted it: the cached page stayed"
-echo "   the new incident was in the list at try $tries of 10 (0.1 s apart) after the agent counted it, though the page before was cached"
+[[ $seen == yes ]] || fail "incident $late, opened and triaged, was not in GraphQL's list with SEV1 a second later: the cached page stayed, or the row waits for the end of the investigation"
+echo "   the new incident was in the list, SEV1, at try $tries of 10 (0.1 s apart) after it opened, though the page before was cached"
+if get /status | jq -e ".alerts.new_incident == $news0" > /dev/null; then echo "   (its investigation was still running: it showed up before the end)"; fi
+# Redis goes down next: let the investigation finish first, or its row writes would fail to tell the cache (and make it
+# skip Redis for 300 s, which is right but not what the check below is about)
+until_true /status ".alerts.new_incident > $news0" || fail "the investigation of $late did not finish within 90 s"
 
 health_answers() { gql "$health" | jq -e '.data.serviceHealth != null and (.errors | not)' > /dev/null && echo yes || echo no; }
 health_before=$(health_answers)   # Prometheus may have nothing to say yet: then it must say the same without Redis

@@ -75,6 +75,9 @@ class Handler:
 
     def _handle(self, alert: Alert) -> Outcome:
         incident_id, created = self.store.assign(alert)
+        # assign() has just made the incident's row, or moved its last alert: every cached list is already stale (a list
+        # page read before this would otherwise hide the new incident for its whole TTL, the whole investigation long)
+        self._changed(incident_id)
         if has_alert(self.graph, incident_id, alert.event_id):
             log.info("alert %s already in incident %s", alert.event_id, incident_id, extra={"incident_id": incident_id})
             # A redelivery: the checkpoint has the alert, but the pod may have died before the list's row was written.
@@ -82,13 +85,18 @@ class Handler:
             self._record(current(self.graph, incident_id), incident_id)
             return "duplicate"
         before = 0 if created else len(current(self.graph, incident_id).timeline)
+
+        # The incident list's row (12.2) follows every step (12.6): severity at triage, the services, the root cause,
+        # each after its checkpoint, so a list read during an investigation shows where it stands. The last call is the
+        # finished state; the steps go out to the timeline after it.
+        def progress(state: IncidentState) -> None:
+            self._record(state, incident_id)
+
         if self.tools is None:
-            state = run_alert(self.graph, incident_id, alert, tracer=self.tracer)
+            state = run_alert(self.graph, incident_id, alert, tracer=self.tracer, on_progress=progress)
         else:
             with self.tools() as tools:  # servers start only if the graph investigates; all stop here
-                state = run_alert(self.graph, incident_id, alert, tools, self.llm, self.tracer)
-        # the incident list's row (12.2): after the checkpoint, before the steps go out
-        self._record(state, incident_id)
+                state = run_alert(self.graph, incident_id, alert, tools, self.llm, self.tracer, progress)
         self.counters.investigations += sum(1 for e in state.timeline[before:] if e.step == "gather")
         for entry in state.timeline[before:]:
             log.info("%s: %s", entry.step, entry.summary, extra={"incident_id": incident_id})
@@ -103,6 +111,9 @@ class Handler:
 
     def _record(self, state: IncidentState, incident_id: str) -> None:
         self.store.record(state, datetime.now(UTC))
+        self._changed(incident_id)
+
+    def _changed(self, incident_id: str) -> None:
         if self.cache is not None:
             # After the write, so the next read sees it. Never raises: a Redis outage must not retry the alert
             self.cache.incident_changed(incident_id)

@@ -16,6 +16,7 @@ app/tracing.py) every alert's run is traced: a span per node, the tool calls and
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -95,11 +96,14 @@ def run_alert(
     tools: Tools | None = None,
     llm: Guarded | None = None,
     tracer: Tracer | None = None,
+    on_progress: Callable[[IncidentState], None] | None = None,
 ) -> IncidentState:
     """One alert through the graph, on its incident's thread. For a new incident this starts the state; for one that
     joins, the reducer adds it to the alerts already there and triage looks at all of them again. With `tools` the
     graph may investigate (on the first alert, or when a new service alarms); with `llm` it then reasons. With a
-    `tracer` the run is the root of an observation tree in the incident's Langfuse trace (the graph built with it)."""
+    `tracer` the run is the root of an observation tree in the incident's Langfuse trace (the graph built with it).
+    With `on_progress` it is called with the incident's state after every step of the graph (12.6: the incident's row
+    and the cache follow the investigation instead of waiting for its end); the last call has the final state."""
     tracer = tracer or Tracer()
     if tools is not None and tracer.enabled:
         tools = TracedTools(tools, tracer)
@@ -107,7 +111,15 @@ def run_alert(
         incident_id, alert.event_id, alert.payload.service, alert.model_dump(mode="json", by_alias=True)
     ) as root:
         context = Context(tools=tools, llm=llm)
-        graph.invoke({"incident_id": incident_id, "alerts": [alert]}, config(incident_id), context=context)
+        start = {"incident_id": incident_id, "alerts": [alert]}
+        if on_progress is None:
+            graph.invoke(start, config(incident_id), context=context)
+        else:
+            # stream_mode="values": the whole state after each step (the specialists, which run side by side, are one
+            # step). Not read back from the checkpoint: LangGraph writes checkpoints in the background while the next
+            # step already runs, so a read right after a step can still show the one before (found by a test)
+            for values in graph.stream(start, config(incident_id), context=context, stream_mode="values"):
+                on_progress(IncidentState.model_validate(values))
         state = current(graph, incident_id)
         root.update(output=outcome(state))
     return state
