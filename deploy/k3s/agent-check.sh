@@ -116,16 +116,21 @@ echo "   the incident list was answered from Redis (hits $hits0 -> $hits1)"
 
 late=$(uuid)   # a new incident: its alert is 25 min older than every other, so it joins none of them
 gql "$list" | in_list "$late" && fail "incident $late is in the list before it exists"
+news0=$(get /status | jq '.alerts.new_incident')
 send "$(alert "$(uuid)" "$late" payment-service error_share_5xx "$(at -1500)")"
-until_true "/api/incidents/$late" '.severity != null' || fail "the new incident $late was not recorded within 90 s"
+# Not "REST answers": its checkpoint exists from the first step of the investigation, but the list's row is written when
+# the investigation ends (consumer.py: record, then publish the steps, then count). Counted = the row is there.
+until_true /status ".alerts.new_incident > $news0" || fail "the new incident $late was not recorded within 90 s"
 seen=no
 for tries in $(seq 1 10); do   # the page before was cached (60 s): only the consumer's invalidation can show the new one sooner
   if gql "$list" | in_list "$late"; then seen=yes; break; fi
   sleep 0.1
 done
-[[ $seen == yes ]] || fail "incident $late was not in GraphQL's list a second after its row was written: the cached page stayed"
-echo "   the new incident was in the list at try $tries of 10 (0.1 s apart) after its row was written"
+[[ $seen == yes ]] || fail "incident $late was not in GraphQL's list a second after the agent counted it: the cached page stayed"
+echo "   the new incident was in the list at try $tries of 10 (0.1 s apart) after the agent counted it, though the page before was cached"
 
+health_answers() { gql "$health" | jq -e '.data.serviceHealth != null and (.errors | not)' > /dev/null && echo yes || echo no; }
+health_before=$(health_answers)   # Prometheus may have nothing to say yet: then it must say the same without Redis
 cached_list=$(average_ms "$list"); cached_health=$(average_ms "$health")
 hits2=$(requests incident_list hit)
 echo "   Redis down: scaling redis-control to 0"
@@ -133,8 +138,7 @@ errors0=$(errors)
 kubectl scale statefulset/redis-control --namespace opspilot-agent --replicas=0
 kubectl wait --namespace opspilot-agent --for=delete pod/redis-control-0 --timeout 60s
 gql "$list" | in_list "$late" || fail "with redis-control down, GraphQL no longer lists $late"
-gql "$health" | jq -e '.data.serviceHealth != null and (.errors | not)' > /dev/null \
-  || fail "with redis-control down, serviceHealth no longer answers"
+[[ $(health_answers) == "$health_before" ]] || fail "with redis-control down, serviceHealth answers differently (before: $health_before)"
 (( $(errors) > errors0 )) || fail "redis-control is down and no cache error was counted"
 echo "   the same answers without Redis; $(( $(errors) - errors0 )) cache errors counted"
 plain_list=$(average_ms "$list"); plain_health=$(average_ms "$health")
