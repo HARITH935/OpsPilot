@@ -76,3 +76,23 @@ causes that are not about any one scenario:
 - A second look can also make a right answer wrong (the newest look decides). That is the honest cost of looking again.
 - Each look adds ~6 tool calls (Loki and Jaeger twice per target): seconds, no quota.
 - The k8s workflow's one real investigation now also runs a real probe, so every CI run proves that path on Gemini.
+
+## Addendum 1 (2026-12-17): the second graded run, 3 of 12
+`chaos` [50031850023](https://github.com/HARITH935/OpsPilot/actions/runs/50031850023) on `2e8cad7` (Harith: "ok").
+Results: [agent/results/chaos-2026-12-17/](../../agent/results/chaos-2026-12-17/README.md), beside run 1.
+- **3 of 12 correct (C01, C09, C10); target ≥ 8 missed.** Run 1: 2 of 12.
+- The right service: 10 of 12 (7). The detector: 12 of 12.
+- The run: 117 model calls, 1.66 M tokens, 32 probes; no call failed.
+- Read after grading, the grades left as graded:
+  - **The per-incident token budget (200 000, ADR 0024 addendum 3) took two right answers.** C05 and C06 had
+    reached the right service and category at 0.90 and 0.80. A later look's last review would have crossed the
+    budget, so it was refused, and the incident escalated at 0.69 with the right best guess (C02 too, with a wrong
+    one). This decision raised the calls per incident without raising that budget.
+  - The reviewer doubted 3 times in 62 reviews (run 1: 0 in 22); every look probed. C01 now reads `config_error`
+    (right); C12 reads `config_error` (the confound predicted above).
+  - Alarms before the fault opened 5 of the graded incidents, and their incidents kept explaining warm-up noise:
+    still the largest loss, and not addressed here.
+  - #120's commit title ("… the chaos scenarios …") reached the agent through `recent_commits` in 4 incidents,
+    because it merged as the run began. It names no fault.
+- Phase 9's acceptance (≥ 8 of 12) is missed twice and reported. Whether to close Phase 9 or change more is Harith's
+  decision.

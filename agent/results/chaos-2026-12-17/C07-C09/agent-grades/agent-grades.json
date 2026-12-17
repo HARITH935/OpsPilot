@@ -1,0 +1,157 @@
+{
+  "grades": [
+    {
+      "id": "C07",
+      "root_service": "inventory-service",
+      "category": "slow_consumer",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "inventory-service",
+      "alert_seconds": 67.1,
+      "incident": "00df3548-9acd-479c-b745-3f64fe54c323",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 102.8,
+      "tokens": 196681,
+      "probes": 4
+    },
+    {
+      "id": "C08",
+      "root_service": "inventory-service",
+      "category": "resource_saturation",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "inventory-service",
+      "alert_seconds": 72.2,
+      "incident": "0fb2fdc3-547a-40db-b83c-5f56ce839bd6",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": null,
+      "tokens": 45703,
+      "probes": 1
+    },
+    {
+      "id": "C09",
+      "root_service": "redis",
+      "category": "dependency_down",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "correct",
+      "alert_service": "api-gateway",
+      "alert_seconds": 60.1,
+      "incident": "dfd95faf-f270-4023-a23c-ae7501906767",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "redis",
+        "category": "dependency_down",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 68.4,
+      "tokens": 107864,
+      "probes": 2
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "00df3548-9acd-479c-b745-3f64fe54c323",
+      "first_alert": "2026-12-17T10:48:02.130193Z",
+      "services": [
+        "payment-service",
+        "inventory-service",
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C07",
+      "tokens": 196681,
+      "probes": 4
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "0fb2fdc3-547a-40db-b83c-5f56ce839bd6",
+      "first_alert": "2026-12-17T11:15:47.140307Z",
+      "services": [
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C08",
+      "tokens": 45703,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "dfd95faf-f270-4023-a23c-ae7501906767",
+      "first_alert": "2026-12-17T11:36:32.139914Z",
+      "services": [
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "redis",
+        "category": "dependency_down",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C09",
+      "tokens": 107864,
+      "probes": 2
+    }
+  ],
+  "summary": {
+    "graded": 3,
+    "correct": 1,
+    "target": 8,
+    "alerted": 3,
+    "investigated": 3,
+    "diagnosed": 3,
+    "escalated": 0,
+    "right_service": 3,
+    "escalated_guess_right": 0,
+    "opened_before": 3,
+    "median_seconds_to_conclusion": 68.4,
+    "incidents": 3,
+    "false_alarm_incidents": 0,
+    "tokens": 350248,
+    "model_calls": 24,
+    "citations": 11,
+    "citations_found": 11
+  }
+}

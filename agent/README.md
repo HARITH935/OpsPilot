@@ -14,7 +14,8 @@ end to end from the detector's own alerts, with the lab's fault switches hidden 
 [ADR 0027](../docs/adr/0027-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
 ([results](results/chaos-2026-12-16/README.md); why in known gap 7). General fixes since (9.7,
 [ADR 0028](../docs/adr/0028-a-second-look.md)): up to 3 looks per incident, logs and traces before vs now, a reviewer
-that names the strongest alternative and a probe in every look, categories that don't overlap.
+that names the strongest alternative and a probe in every look, categories that don't overlap. **The second graded
+run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gaps 7 and 8).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -113,8 +114,14 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    right service 7 of 12, every citation real, the answer key hidden, but: categories that overlap (`config_error` vs
    `faulty_release`); one look at the first alert, when a building fault looks healed; false alarms before a fault
    opening the incident its alerts then join; a reviewer that agreed 22 times out of 22 (so 0 probes); 5 of 48 calls
-   lost to a busy Gemini; 25 steps per incident, not per round. Each has a general fix in 9.7; whether they help is
-   the second graded run's question, and it uses the same 12 scenarios the fixes were designed after.
+   lost to a busy Gemini; 25 steps per incident, not per round. Each got a general fix in 9.7. The second graded run
+   (2026-12-17, [results](results/chaos-2026-12-17/README.md)), on the same 12 scenarios: **3 of 12**, the right
+   service 10 of 12, no call lost, 32 probes. The false alarms before a fault are still the largest loss (5 graded
+   incidents), and C12's provider now reads as `config_error`.
+8. **The per-incident token budget is too small for 9.7's looks.** 200 000 tokens refused the last review of C05 and
+   C06 in the second graded run, after both had the right answer (0.90 / 0.80), so they escalated at 0.69. A look now
+   asks at least 4 questions (~10–30k tokens each) and an incident may have 3. Raising the budget is a decision of its
+   own: it is the guardrail on the free tier's daily tokens.
 
 ## Commands
 ```bash
