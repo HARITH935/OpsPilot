@@ -7,3 +7,6 @@ export const REPLAY_MODE = import.meta.env.VITE_REPLAY === 'true'
 // In `npm run dev` the page is on :5173 and the gateway on :8080, so the login link needs the full address.
 export const GATEWAY_URL: string =
   import.meta.env.VITE_GATEWAY_URL ?? (import.meta.env.DEV ? 'http://localhost:8080' : '')
+
+// The repository the Architecture page links to
+export const REPO_URL = 'https://github.com/HARITH935/OpsPilot'
