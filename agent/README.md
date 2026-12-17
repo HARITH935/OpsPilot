@@ -45,9 +45,10 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |
 | `app/tracing.py` | Langfuse Cloud through its SDK (OpenTelemetry underneath): the incident's trace (its id derived from the incident id), the alert's root, node spans, tool observations; nothing without the keys; `python -m app.tracing <incident>` reads a trace back (CI) |
 | `app/reasoning.py` | the reasoning nodes: hypotheses, verifier (with the strongest alternative), probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes: a probe in every look, then ≤ 3, 25 steps per look; what a later look is told |
-| `app/consumer.py` | one message → one step; the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
+| `app/consumer.py` | one message → one step (the incident's list row and the cache follow every graph step, 12.6a); the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
 | `app/timeline.py` | `AgentStepCompleted` on `opspilot.timeline`, best effort (the checkpoint is the record) |
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
+| `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
 | `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0027): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
@@ -125,7 +126,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 260 tests; the 15 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 293 tests; the 17 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
@@ -141,3 +142,8 @@ reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBL
 reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette). `chaos` installs it
 in every lab cluster beside the detector (kill switch on, except in the graded run), saves its incidents with
 `agent-report.sh` and grades them with `grade.py` (9.6).
+8. **The list lags the investigation, with the cache.** The incident's row exists from `assign()`, but its facts
+   (severity, services, root cause) are written, and the cache told, only when `run_alert` returns (consumer.py): a list
+   page cached before an alert hides the new incident for the whole investigation (seconds, minutes with the model), and
+   without the cache it shows the incident with no severity until the end. Found by 12.3b's first cluster run
+   (`agent-check.sh` step 6 failed). Fixed in 12.6a (the row and the cache follow every graph step).

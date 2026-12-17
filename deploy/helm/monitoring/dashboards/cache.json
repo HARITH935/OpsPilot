@@ -1,7 +1,7 @@
 {
   "uid": "opspilot-cache",
   "title": "OpsPilot · Cache",
-  "description": "inventory-service's product cache in Redis (step 2.10): cache-aside, TTL 60 s, fail-open.",
+  "description": "The two Redis caches, told apart by job: inventory-service's product cache in the data-plane Redis (step 2.10, TTL 60 s) and the agent's control-plane cache behind GraphQL in redis-control (12.3, TTL 15-300 s). Both cache-aside and fail-open.",
   "tags": [
     "opspilot"
   ],
@@ -63,7 +63,7 @@
     {
       "type": "stat",
       "title": "Hit ratio (last 15 min)",
-      "description": "Share of product lookups answered from Redis.",
+      "description": "Share of lookups answered from Redis, per job (inventory-service: products; agent: GraphQL reads).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -75,8 +75,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(cache_requests_total{result=\"hit\"}[15m])) / sum(increase(cache_requests_total[15m]))",
-          "legendFormat": ""
+          "expr": "sum by (job) (increase(cache_requests_total{result=\"hit\"}[15m])) / sum by (job) (increase(cache_requests_total[15m]))",
+          "legendFormat": "{{job}}"
         }
       ],
       "fieldConfig": {
@@ -134,8 +134,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (result) (rate(cache_requests_total[5m]))",
-          "legendFormat": "{{result}}"
+          "expr": "sum by (job, result) (rate(cache_requests_total[5m]))",
+          "legendFormat": "{{job}} {{result}}"
         }
       ],
       "fieldConfig": {
@@ -180,8 +180,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(cache_requests_total{result=\"hit\"}[5m])) / sum(rate(cache_requests_total[5m]))",
-          "legendFormat": "hit ratio"
+          "expr": "sum by (job) (rate(cache_requests_total{result=\"hit\"}[5m])) / sum by (job) (rate(cache_requests_total[5m]))",
+          "legendFormat": "{{job}}"
         }
       ],
       "fieldConfig": {
@@ -214,7 +214,7 @@
     {
       "type": "timeseries",
       "title": "Cache errors, by operation",
-      "description": "May be empty: nothing failed. Each error = Redis was skipped and Postgres answered (fail-open, chaos C09).",
+      "description": "May be empty: nothing failed. Each error = Redis was skipped and the source answered (fail-open): Postgres for inventory-service (chaos C09), Postgres / Prometheus for the agent (redis-control down).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -226,8 +226,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (operation) (rate(cache_errors_total[5m]))",
-          "legendFormat": "{{operation}}"
+          "expr": "sum by (job, operation) (rate(cache_errors_total[5m]))",
+          "legendFormat": "{{job}} {{operation}}"
         }
       ],
       "fieldConfig": {

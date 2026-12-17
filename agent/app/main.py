@@ -15,6 +15,8 @@ LLM_KILL_SWITCH          true: no model call at all (incidents are escalated, th
 LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS   the token budgets (defaults 200 000 per incident, 3 000 000 a day, UTC)
 LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY   tracing to Langfuse Cloud (9.5); without them nothing is traced
 LANGFUSE_BASE_URL        default https://cloud.langfuse.com (EU); LANGFUSE_TRACING_ENVIRONMENT, LANGFUSE_RELEASE
+REDIS_CONTROL_HOST, REDIS_CONTROL_PORT (6379), REDIS_CONTROL_PASSWORD   the control-plane Redis behind GraphQL (12.3,
+                         ADR 0027); without a host every GraphQL read goes to its source
 MCP_RECORD_DIR           CI only: the tools' HTTP answers and the model's answers saved there (the replay tests)
 
 PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
@@ -42,6 +44,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
+from app.cache import Cache, CacheMetrics, cache_from_env
 from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
 from app.graphql_api import graphql_router
@@ -74,6 +77,9 @@ class Parts:
     loop: ConsumerLoop
     health: HealthReader | None = None  # live service health for GraphQL (12.2); None: serviceHealth says "not here"
     tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
+    cache: Cache | None = (
+        None  # GraphQL's answers in the control-plane Redis (12.3); None: every read goes to its source
+    )
 
 
 def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
@@ -111,6 +117,7 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     ledger.setup()
     tracer = tracer_from_env(os.environ)  # Langfuse, or nothing without its keys
     graph = build_graph(checkpointer, tracer)
+    cache = cache_from_env(os.environ)  # REDIS_CONTROL_HOST; the investigation never reads it, only GraphQL does
     handler = Handler(
         store=store,
         graph=graph,
@@ -119,10 +126,11 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         tools=tools_factory(os.environ),
         llm=llm_from_env(os.environ, ledger, tracer),
         tracer=tracer,
+        cache=cache,
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     loop = ConsumerLoop(consumer, handler)
-    return Parts(store, graph, handler, loop, health_from_env(os.environ), tracer), pool
+    return Parts(store, graph, handler, loop, health_from_env(os.environ), tracer, cache), pool
 
 
 def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
@@ -164,7 +172,10 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
     @app.get("/metrics")
     def metrics() -> Response:
         handler = app.state.parts.handler
-        text = metrics_text(handler.counters, handler.llm.counters if handler.llm else None)
+        cache = app.state.parts.cache
+        text = metrics_text(
+            handler.counters, handler.llm.counters if handler.llm else None, cache.metrics if cache else None
+        )
         return PlainTextResponse(text, media_type="text/plain; version=0.0.4")
 
     @app.get("/status")
@@ -189,6 +200,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
                 "refused": m.refused,
                 "failed": m.failed,
             }
+        answer["controlCache"] = app.state.parts.cache is not None  # GraphQL's Redis (12.3)
         tracer: Tracer = app.state.parts.tracer
         answer["tracing"] = {"to": tracer.base_url} if tracer.enabled else None
         return answer
@@ -209,7 +221,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
     return app
 
 
-def metrics_text(c: Counters, llm: LlmCounters | None = None) -> str:
+def metrics_text(c: Counters, llm: LlmCounters | None = None, cache: CacheMetrics | None = None) -> str:
     lines = [
         "# HELP agent_alerts_total AnomalyDetected messages read, by what became of them",
         "# TYPE agent_alerts_total counter",
@@ -244,6 +256,16 @@ def metrics_text(c: Counters, llm: LlmCounters | None = None) -> str:
             "# HELP agent_llm_failures_total questions the model was asked but gave no usable answer to",
             "# TYPE agent_llm_failures_total counter",
             f"agent_llm_failures_total {llm.failed}",
+        ]
+    if cache is not None:
+        requests, errors = cache.snapshot()
+        lines += [
+            "# HELP cache_requests_total GraphQL lookups in the control-plane cache, by what became of them (12.3)",
+            "# TYPE cache_requests_total counter",
+            *(f'cache_requests_total{{cache="{c}",result="{r}"}} {n}' for (c, r), n in sorted(requests.items())),
+            "# HELP cache_errors_total Redis calls that failed or entries that couldn't be read (the source was read)",
+            "# TYPE cache_errors_total counter",
+            *(f'cache_errors_total{{cache="{c}",operation="{o}"}} {n}' for (c, o), n in sorted(errors.items())),
         ]
     return "\n".join(lines) + "\n"
 

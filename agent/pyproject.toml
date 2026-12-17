@@ -14,6 +14,7 @@ dependencies = [
     "networkx>=3.6,<3.7",
     "psycopg[binary,pool]>=3.3.10,<3.4",
     "pydantic>=2.14,<3",
+    "redis>=8.2,<8.3",
     "strawberry-graphql>=0.345.4",
     "uvicorn>=0.56,<0.57",
 ]
@@ -37,4 +38,7 @@ select = ["E", "F", "W", "I", "UP", "B"]   # pycodestyle, pyflakes, import order
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]   # so the tests can import app from this folder
-markers = ["postgres: needs a real Postgres (AGENT_TEST_POSTGRES=1 + PG*); CI runs them, the laptop skips them"]
+markers = [
+    "postgres: needs a real Postgres (AGENT_TEST_POSTGRES=1 + PG*); CI runs them, the laptop skips them",
+    "redis: needs a real Redis (AGENT_TEST_REDIS_HOST); CI runs them, the laptop skips them",
+]
