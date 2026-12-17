@@ -30,16 +30,23 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | `src/lib/router.ts` | hash routing (`#/incidents`), the page list |
 | `src/lib/useViewer.ts` | the hook that asks the gateway who is looking |
 | `src/lib/health.ts` | the SLO rules (`statusOf`), the cards (`sloCards`), the map layout by distance from the gateway (`layout`), one edge per pair of services (`mergeLinks`) |
-| `src/lib/healthSource.ts` | `HealthSource`, `parseSnapshot` (checks the shape), `recordedSource` |
+| `src/lib/healthSource.ts` | `HealthSource`, `parseSnapshot` (checks the shape), `recordedSource`, `graphqlSource` (live, 12.2c), `withFallback` |
+| `src/lib/useHealth.ts` | `watchHealth` (first load, then a refresh every `refreshMs`; a failed refresh keeps the last numbers) and the hook around it |
 | `src/components/` | `Header`, `AccountMenu`, `Banners`, `AccessPanel`; `ServiceMap`, `SloCards`, `TrafficChart`, `Provenance` (the Overview) |
 
 ## The Overview's data
 The page draws a `HealthSnapshot` (`src/types/health.ts`, shaped like B5.6's `serviceHealth` plus the service links) from a
-`HealthSource` (`src/lib/healthSource.ts`). Today the only source is a **recording**, `public/recorded/health.json`:
-real Prometheus and Jaeger answers from the CI run that recorded the agent's investigation (9.3), reshaped by
-`scripts/health_from_recording.py` (nothing invented; `NaN` = no traffic becomes `null` = "no data"). Every recording
-must name its CI run: `parseSnapshot` refuses one that doesn't (ADR 0016), and the page says "Recording" with the link.
-Step 12.2 adds a GraphQL source behind the same type; the page doesn't change. A failing service (beyond p95 300 ms or
+`HealthSource` (`src/lib/healthSource.ts`). Two sources, same type:
+- **Live** (12.2c): `POST /graphql` with `serviceHealth` + `serviceLinks` (the page's own origin: the Vite proxy in dev,
+  the gateway in production), asked again every 15 s (Prometheus' scrape interval). The page says "Live".
+- **A recording**, `public/recorded/health.json`: real Prometheus and Jaeger answers from the CI run that recorded the
+  agent's investigation (9.3), reshaped by `scripts/health_from_recording.py` (nothing invented; `NaN` = no traffic
+  becomes `null` = "no data"). Every recording must name its CI run: `parseSnapshot` refuses one that doesn't
+  (ADR 0016), and the page says "Recording" with the link.
+
+The GitHub Pages build (`VITE_REPLAY=true`) has no gateway and uses only the recording. Every other build tries live
+first; if that fails (no agent behind the gateway, Prometheus down, rate-limited) it shows the recording with the
+reason in its note: a recording is never passed off as live. A failing service (beyond p95 300 ms or
 5xx 1 %, the agent's rule) turns its box, its card and its bar red, with the words "beyond SLO": colour is never the only signal.
 
 ```bash

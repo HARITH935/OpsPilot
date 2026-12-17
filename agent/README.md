@@ -90,8 +90,6 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
 ## Known gaps
-0. **`/graphql` is not reachable from outside yet.** The gateway route, rate limit and timeout are step 12.2b; the REST
-   `GET /api/incidents/{id}` still returns each evidence item's raw tool output (`detail`), which GraphQL leaves out.
 1. **Out-of-order catch-up can split an incident.** The detector keys its events by its own incident id, so they spread
    over 3 partitions. Live, they arrive in time order. Read back from a backlog (after a long restart), partitions
    interleave, and an alert can arrive before the one that would have bridged it to an incident: then two incidents

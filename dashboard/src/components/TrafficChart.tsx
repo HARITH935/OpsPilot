@@ -3,8 +3,8 @@ import { statusOf } from '../lib/health'
 import type { HealthSnapshot } from '../types/health'
 import { STATUS_COLOURS } from './status'
 
-// Requests per second by service at the snapshot's moment. (A line over time needs a time series: the live source
-// of step 12.2 brings one; a snapshot is one moment.)
+// Requests per second by service at the snapshot's moment. (A line over time needs a time series; neither source has
+// one: `serviceHealth` answers the current moment, and the live page redraws these bars every 15 s.)
 export function TrafficChart({ snapshot }: { snapshot: HealthSnapshot }) {
   const data = snapshot.services.map((s) => ({ name: s.name.replace('-service', ''), rps: s.requestsPerSecond ?? 0, fill: STATUS_COLOURS[statusOf(s)].border }))  // a `fill` in the data colours its bar
   return (

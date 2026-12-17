@@ -42,4 +42,4 @@ namespace (`opspilot-agent`), both namespaces are closed by default (NetworkPoli
   `main` (the tag in `values.yaml`), so a PR's gateway code is not in that cluster. The check through Traefik (POST
   /graphql lists an incident, the REST answer has no `detail`, GET /graphql is refused) comes in the PR that bumps the
   image tag after this one is merged: first attempt in this PR failed for exactly that reason (the old gateway
-  answered 404).
+  answered 404). That PR (tag `sha-8486d9c`, the merge of #119) restores the check as `agent-check.sh` step 5.

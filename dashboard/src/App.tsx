@@ -3,12 +3,15 @@ import { Banners } from './components/Banners'
 import { Header } from './components/Header'
 import { useCurrentPage } from './lib/router'
 import { useViewer } from './lib/useViewer'
-import { recordedSource } from './lib/healthSource'
+import { REPLAY_MODE } from './config'
+import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
 import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
 
-// The recorded snapshot until step 12.2 brings the GraphQL API (BASE_URL keeps it working under /OpsPilot/ on Pages)
-const health = recordedSource(`${import.meta.env.BASE_URL}recorded/health.json`)
+// BASE_URL keeps the recording working under /OpsPilot/ on Pages. The Pages build has no gateway behind it (ADR 0016):
+// only the recording. Every other build asks the gateway's /graphql (12.2c) and falls back to the recording, labelled.
+const recording = recordedSource(`${import.meta.env.BASE_URL}recorded/health.json`)
+const health = REPLAY_MODE ? recording : withFallback(graphqlSource('/graphql'), recording)
 
 export function App() {
   const page = useCurrentPage()
