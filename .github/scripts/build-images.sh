@@ -34,6 +34,9 @@ BUILDKIT="moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128d
 TRIVY_VERSION=0.76.1
 # From the release's checksum file, compared by hand with GitHub's own digest of the file (both the same)
 TRIVY_SHA256=c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+# Findings let pass: one CVE each, for exact package versions, with a reason and an expiry (.trivyignore.yaml);
+# --show-suppressed lists them in the log, so nothing is let pass silently
+TRIVY_IGNORE=(--ignorefile "$ROOT/.trivyignore.yaml" --show-suppressed)
 
 echo "::group::Set up QEMU, a BuildKit builder and Trivy"
 # QEMU lets this amd64 runner run arm64 programs. Needed only for the small last stage of the Dockerfile:
@@ -64,7 +67,7 @@ for service in "${SERVICES[@]}"; do
   echo "::group::$service: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
   # The amd64 image from the cache into Docker, where Trivy reads it (arm64 has the same package versions)
   "${build[@]}" --platform linux/amd64 --load -t "scan/$service:$TAG" .
-  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "scan/$service:$TAG"; then
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "${TRIVY_IGNORE[@]}" "scan/$service:$TAG"; then
     failed+=("$service")
   fi
   echo "::endgroup::"
@@ -98,7 +101,7 @@ if $DETECTOR_TOO; then
 
   echo "::group::anomaly-detector: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
   "${build[@]}" --platform linux/amd64 --load -t "scan/$DETECTOR:$TAG" .
-  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "scan/$DETECTOR:$TAG"; then
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "${TRIVY_IGNORE[@]}" "scan/$DETECTOR:$TAG"; then
     failed+=(anomaly-detector)
   fi
   echo "::endgroup::"
@@ -127,7 +130,7 @@ if $AGENT_TOO; then
 
   echo "::group::agent: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
   "${build[@]}" --platform linux/amd64 --load -t "scan/$AGENT:$TAG" .
-  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "scan/$AGENT:$TAG"; then
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "${TRIVY_IGNORE[@]}" "scan/$AGENT:$TAG"; then
     failed+=(agent)
   fi
   echo "::endgroup::"
