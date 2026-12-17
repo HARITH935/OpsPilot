@@ -33,3 +33,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0026](0026-the-gateway-routes-to-the-agent.md) | The gateway routes the incident history to the agent | 2026-12-16 |
 | [0027](0027-grading-the-agent.md) | Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category (numbered 0026 until 12.2b's ADR took 0026 first) | 2026-12-16 |
 | [0028](0028-a-second-look.md) | After the first graded run: a second look, a reviewer that must check, errors before and now | 2026-12-16 |
+| [0029](0029-the-incident-page-polls-graphql.md) | The incident page polls GraphQL instead of a WebSocket (the gateway can't proxy one) | 2026-12-17 |

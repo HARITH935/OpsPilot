@@ -19,6 +19,17 @@ export function pageFromHash(hash: string): PageId {
   return PAGES.find((page) => page.id === first)?.id ?? 'overview'
 }
 
+// "#/incidents/<id>" -> the id (the incident detail page, 12.6c); anything else -> null
+export function incidentIdFromHash(hash: string): string | null {
+  const [page, id] = hash.replace(/^#\/?/, '').split('/')
+  if (page !== 'incidents' || !id) return null
+  try {
+    return decodeURIComponent(id)
+  } catch {
+    return null // a malformed % escape in the URL: show the list, not a crash
+  }
+}
+
 const subscribe = (onChange: () => void): (() => void) => {
   window.addEventListener('hashchange', onChange)
   return () => {
@@ -29,3 +40,6 @@ const subscribe = (onChange: () => void): (() => void) => {
 // Re-renders when the URL hash changes (React's hook for reading an outside store)
 export const useCurrentPage = (): PageId =>
   pageFromHash(useSyncExternalStore(subscribe, () => window.location.hash))
+
+export const useCurrentIncidentId = (): string | null =>
+  incidentIdFromHash(useSyncExternalStore(subscribe, () => window.location.hash))
