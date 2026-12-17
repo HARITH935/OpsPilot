@@ -1,10 +1,10 @@
 import type { CallLink, HealthSnapshot, Provenance, ServiceHealth } from '../types/health'
 
-// Where the Overview gets its snapshot. Today: a recording (the Pages build, and every build until the GraphQL API
-// of step 12.2 exists). Then a second source asks `serviceHealth` over GraphQL, behind the same type: the page
-// doesn't change.
+// Where the Overview gets its snapshot: a recording (the Pages build, ADR 0016) or the agent's GraphQL API through the
+// gateway (12.2c). Both sit behind this type, so the page doesn't change.
 export interface HealthSource {
   load(): Promise<HealthSnapshot>
+  refreshMs?: number // ask again this often; absent = the numbers never change (a recording)
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -46,6 +46,60 @@ export function parseSnapshot(data: unknown): HealthSnapshot {
     commit: typeof provenance.commit === 'string' ? provenance.commit : undefined,
   }
   return { provenance: parsedProvenance, services: parsedServices, links: parsedLinks }
+}
+
+// Both fields in one request: they cost one Prometheus + Jaeger read on the agent (it caches them for 15 s, 12.3)
+const HEALTH_QUERY = '{ serviceHealth { name requestsPerSecond errorShare p95Seconds } serviceLinks { caller callee calls } }'
+const LIVE_NOTE = 'Read just now from Prometheus and Jaeger by the agent, through the gateway (GraphQL serviceHealth + serviceLinks).'
+export const LIVE_REFRESH_MS = 15_000 // = Prometheus' scrape interval: asking more often only repeats the same numbers
+
+// The live numbers. `url` is the gateway's /graphql (the page's own origin: the Vite proxy in dev, the gateway in
+// production). Anonymous: no cookie is needed to read, so there is no CSRF header to send either.
+export function graphqlSource(url: string, fetchFn: typeof fetch = fetch, now: () => Date = () => new Date()): HealthSource {
+  return {
+    refreshMs: LIVE_REFRESH_MS,
+    async load() {
+      const response = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: HEALTH_QUERY }),
+      })
+      if (response.status === 429) {
+        throw new Error(`${url} is rate-limited; try again in ${response.headers.get('Retry-After') ?? 'a few'} s`)
+      }
+      if (!response.ok) throw new Error(`${url} answered ${String(response.status)}`)
+      const body: unknown = await response.json()
+      if (!isObject(body)) throw new Error('GraphQL answer: not an object')
+      // GraphQL answers 200 even when it failed: the reason is in `errors` (already masked by the agent)
+      if (Array.isArray(body.errors) && body.errors.length > 0) {
+        const first: unknown = body.errors[0]
+        throw new Error(isObject(first) && typeof first.message === 'string' ? first.message : 'GraphQL answered with an error')
+      }
+      if (!isObject(body.data)) throw new Error('GraphQL answer: no data')
+      return parseSnapshot({
+        provenance: { kind: 'live', capturedAt: now().toISOString(), note: LIVE_NOTE },
+        services: body.data.serviceHealth,
+        links: body.data.serviceLinks,
+      })
+    },
+  }
+}
+
+// Live when it can be, the recording when it can't (no agent behind the gateway, Prometheus down, rate-limited).
+// The recording stays labelled as one and says why it is shown: nothing is passed off as live (ADR 0016).
+export function withFallback(primary: HealthSource, fallback: HealthSource): HealthSource {
+  return {
+    refreshMs: primary.refreshMs,
+    async load() {
+      try {
+        return await primary.load()
+      } catch (error) {
+        const snapshot = await fallback.load()
+        const why = error instanceof Error ? error.message : String(error)
+        return { ...snapshot, provenance: { ...snapshot.provenance, note: `Live numbers unavailable (${why}). ${snapshot.provenance.note}` } }
+      }
+    },
+  }
 }
 
 // `url` is relative to the page, so it works at the root of a domain and under /OpsPilot/ on GitHub Pages
