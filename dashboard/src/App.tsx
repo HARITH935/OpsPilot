@@ -1,11 +1,14 @@
 import { AccessPanel } from './components/AccessPanel'
 import { Banners } from './components/Banners'
 import { Header } from './components/Header'
-import { useCurrentPage } from './lib/router'
+import { useCurrentIncidentId, useCurrentPage } from './lib/router'
 import { useViewer } from './lib/useViewer'
 import { REPLAY_MODE } from './config'
 import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
+import { graphqlIncidents, incidentsWithFallback, recordedIncidents } from './lib/incidents'
 import { Architecture } from './pages/Architecture'
+import { IncidentPlaceholder } from './pages/IncidentPlaceholder'
+import { Incidents } from './pages/Incidents'
 import { Overview } from './pages/Overview'
 import { Placeholder } from './pages/Placeholder'
 
@@ -14,8 +17,12 @@ import { Placeholder } from './pages/Placeholder'
 const recording = recordedSource(`${import.meta.env.BASE_URL}recorded/health.json`)
 const health = REPLAY_MODE ? recording : withFallback(graphqlSource('/graphql'), recording)
 
+const recordedList = recordedIncidents(`${import.meta.env.BASE_URL}recorded/incidents.json`)
+const incidents = REPLAY_MODE ? recordedList : incidentsWithFallback(graphqlIncidents('/graphql'), recordedList)
+
 export function App() {
   const page = useCurrentPage()
+  const incidentId = useCurrentIncidentId()
   const { viewer, logOut } = useViewer()
 
   return (
@@ -25,6 +32,8 @@ export function App() {
       <main className="mx-auto max-w-6xl px-6 py-8">
         {page === 'overview' ? (
           <Overview source={health} />
+        ) : page === 'incidents' ? (
+          incidentId ? <IncidentPlaceholder id={incidentId} /> : <Incidents source={incidents} />
         ) : page === 'architecture' ? (
           <Architecture />
         ) : (

@@ -7,8 +7,10 @@ cards, the service map (React Flow) and requests per second by service (Recharts
 numbers. **Step 12.8a:** the **Architecture** page (a React Flow diagram of Part B1: parts marked Built or Planned with
 their phase, one arrow per conversation, click a part for what it does and a link to its code; the same parts as a
 list below). The data is in `src/lib/architecture.ts`, and a test checks that every Built part's code link points at a
-path that exists. The other pages are placeholders that name the step that fills them (Incidents 12.6, Chaos Lab
-12.7, Evals 12.8).
+path that exists. **Step 12.6b:** the **Incidents** list (severity, status, services, start, time to recover, the
+agent's root cause; a recording shows the injected scenario and the grader's verdict beside the agent's answer). Its
+rows link to `#/incidents/<id>`, which stays a placeholder until 12.6c. The other pages are placeholders that name the
+step that fills them (Chaos Lab 12.7, Evals 12.8).
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
@@ -34,7 +36,8 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | `src/lib/useViewer.ts` | the hook that asks the gateway who is looking |
 | `src/lib/health.ts` | the SLO rules (`statusOf`), the cards (`sloCards`), the map layout by distance from the gateway (`layout`), one edge per pair of services (`mergeLinks`) |
 | `src/lib/healthSource.ts` | `HealthSource`, `parseSnapshot` (checks the shape), `recordedSource`, `graphqlSource` (live, 12.2c), `withFallback` |
-| `src/lib/useHealth.ts` | `watchHealth` (first load, then a refresh every `refreshMs`; a failed refresh keeps the last numbers) and the hook around it |
+| `src/lib/useSource.ts` | `watchSource` (first load, then a refresh every `refreshMs`; a failed refresh keeps the last data) and the hook around it; `useHealth.ts` is its Overview-named wrapper |
+| `src/lib/incidents.ts` | `parseSummary` (checks each row; GraphQL's `INVESTIGATING` and the recording's `investigating` both work), `graphqlIncidents` (live), `recordedIncidents`, `incidentsWithFallback`, `formatDuration` |
 | `src/components/` | `Header`, `AccountMenu`, `Banners`, `AccessPanel`; `ServiceMap`, `SloCards`, `TrafficChart`, `Provenance` (the Overview) |
 
 ## The Overview's data
@@ -54,6 +57,19 @@ reason in its note: a recording is never passed off as live. A failing service (
 
 ```bash
 python3 scripts/health_from_recording.py ../agent/tests/data/investigation-recorded public/recorded/health.json
+```
+
+## The Incidents list's data
+Same pattern as the Overview: `POST /graphql` with a lean `incidents(first: 50)` query (no evidence or timeline: the
+detail page asks for those), refreshed every 10 s; or `public/recorded/incidents.json`, the 18 incidents of the graded
+chaos run (agent step 9.6) as the agent concluded them, **wrong answers included** (it got 2 of 12 scenarios right; the
+page's label says so). `scripts/incidents_from_results.py` reshapes `agent/results/chaos-2026-12-16/` into it (nothing
+invented; the tools' raw output is left out, as GraphQL leaves it out) and adds, per incident, the scenario that was
+injected, its ground truth, what the agent named and the grader's verdict. An incident with no scenario is a false alarm
+and says so. A live incident has none of these labels: only a recording knows the truth.
+
+```bash
+python3 scripts/incidents_from_results.py ../agent/results/chaos-2026-12-16 ../chaos/scenarios public/recorded/incidents.json
 ```
 
 ## Decisions worth knowing
