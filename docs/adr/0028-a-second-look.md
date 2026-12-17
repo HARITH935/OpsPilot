@@ -47,8 +47,19 @@ causes that are not about any one scenario:
 6. **Gemini's retries:** 5 attempts, waiting about 5, 10, 20 and 40 s (the SDK doubles the wait, plus up to 1 s
    jitter).
 7. The recordings that tests replay (9.3's tool answers, 9.5's cassette) were made before these questions and can't
-   answer them. This PR's k8s run records new ones; they replace the old in its second push. Until then the three
-   replay tests are marked as expected failures (strict, so a stale one that passed would fail).
+   answer them. Until a new recording replaces them, the three replay tests are marked as expected failures (strict,
+   so a stale one that passed would fail). CI records only with the model on since 9.5, so **the path without the
+   model is now tested on the cassette**: replayed without its model, the fixed queries must gather CI's evidence,
+   and the model's probes are made by hand so every recorded answer is still accounted for. 9.3's recording stays
+   (the round-trip tests, the dashboard's recorded health), no longer as the test of that path (ADR 0024 addendum 4
+   said it would be).
+   **Found by the first re-recording (run 49971249568):** the whole new investigation replayed to CI's incident
+   except one second. The recorder stamped each exchange when its answer came back, while a replayed tool's clock is
+   that stamp and the tool reads its clock *before* asking: GitHub answered across a second boundary, so
+   `recent_commits`' printed "since" moved by 1 s and the first prompt was "not recorded". With the stamp moved back
+   to the request in a scratch copy, everything matched (4 model answers, every tool answer). Fix: the recorder
+   stamps when the request is sent. That recording is not committed with an edited time; the next k8s run records
+   again with the fixed recorder.
 
 ## Consequences
 - **The second graded run is weaker proof than the first.** These fixes were designed after seeing run 1's answers,

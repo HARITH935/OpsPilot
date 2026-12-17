@@ -323,10 +323,13 @@ class Recorder:
         self._server = server
 
     def get(self, path: str, params: Mapping[str, str] | None = None, *, timeout: float = TOOL_DEADLINE_S) -> Fetched:
+        # when the request is sent, not when its answer is back: a replayed tool's clock (Replay.now) is this moment,
+        # and the tool read its own clock just before asking (9.7: GitHub answering 1 s later moved its "since")
+        sent = iso(utc_now())
         fetched = self._inner.get(path, params, timeout=timeout)
         exchange = Exchange(
             server=self._server,
-            at=iso(utc_now()),
+            at=sent,
             path=path,
             params=dict(params or {}),
             status=fetched.status,

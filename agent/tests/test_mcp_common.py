@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -210,6 +210,22 @@ def test_recorded_answers_replay_without_their_headers(local: str, tmp_path: Pat
     with pytest.raises(ToolError, match="not recorded: GET /api {'query': 'down'"):
         replay.get("/api", {"query": "down", "time": "1.0"})
     assert replay.asked[0] == ("/api", {"query": "up", "time": "999.0"})
+
+
+def test_an_exchange_is_stamped_when_its_request_was_sent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a tool reads its clock, then asks; a replay gives it the stamp as its clock: an answer that took a second must
+    # not move the window the tool printed (CI run 49971249568: GitHub's "since" 1 s off, the prompt not recorded)
+    times = iter(["2026-12-17T04:16:37.900000+00:00", "2026-12-17T04:16:38.400000+00:00"])
+    monkeypatch.setattr(common, "utc_now", lambda: datetime.fromisoformat(next(times)))
+
+    class Slow:
+        def get(self, path: str, params: Mapping[str, str] | None = None, *, timeout: float = 0) -> Fetched:
+            next(times)  # the answer arrives in the next second
+            return Fetched(200, "{}")
+
+    file = tmp_path / "github.jsonl"
+    Recorder(Slow(), file, "github").get("/commits", {"since": "2026-12-16T04:16:37Z"})
+    assert Exchange.model_validate_json(file.read_text()).at == "2026-12-17T04:16:37Z"
 
 
 def test_a_request_made_again_gets_what_ci_got_the_second_time_and_the_clock_follows() -> None:
