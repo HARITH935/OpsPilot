@@ -50,6 +50,19 @@ spring:
                 - Path=/api/payments/**
               filters:
                 - Resilience=payments
+            # The agent (Phase 9, its own namespace): the incident history (12.2). Same path on the agent.
+            - id: incidents
+              uri: ${AGENT_SERVICE_URL:http://localhost:9000}
+              predicates:
+                - Path=/api/incidents/**
+              filters:
+                - Resilience=incidents
+            - id: graphql
+              uri: ${AGENT_SERVICE_URL:http://localhost:9000}
+              predicates:
+                - Path=/graphql
+              filters:
+                - Resilience=graphql
 
 server:
   port: ${SERVER_PORT:8080}   # env var SERVER_PORT, default 8080
@@ -95,6 +108,8 @@ gateway:
       orders: ${GATEWAY_ORDERS_TIMEOUT:2s}
       products: ${GATEWAY_PRODUCTS_TIMEOUT:2s}
       payments: ${GATEWAY_PAYMENTS_TIMEOUT:2s}
+      incidents: ${GATEWAY_INCIDENTS_TIMEOUT:3s}
+      graphql: ${GATEWAY_GRAPHQL_TIMEOUT:5s}   # a query may read several checkpoints and ask Prometheus + Jaeger
     circuit-breaker:                           # opens when 50% of the last 20 calls failed
       failure-rate-threshold: 50
       sliding-window-size: 20

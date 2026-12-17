@@ -30,4 +30,5 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0023](0023-grading-the-detector.md) | Grading the detector on the chaos scenarios: a 12-min warm-up, faults held 7 min, four clusters in parallel | 2026-12-14 |
 | [0024](0024-phase9-foundations.md) | Phase 9 foundations: evidence by code, the LLM to reason, MCP tools in the agent's pod, Gemini's free tier, Langfuse Cloud | 2026-12-14 |
 | [0025](0025-incident-history-graphql.md) | The incident history API: a read model in the agent, GraphQL on top | 2026-12-15 |
-| [0026](0026-grading-the-agent.md) | Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category | 2026-12-16 |
+| [0026](0026-the-gateway-routes-to-the-agent.md) | The gateway routes the incident history to the agent | 2026-12-16 |
+| [0027](0027-grading-the-agent.md) | Grading the agent on the chaos scenarios: the detector's own alerts, the lab's switches hidden, service and category (numbered 0026 until 12.2b's ADR took 0026 first) | 2026-12-16 |

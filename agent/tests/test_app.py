@@ -13,9 +13,12 @@ from dataclasses import dataclass
 
 import pytest
 import uvicorn
+from conftest import make_alert
 from test_consumer import FakeConsumer, FakeMessage, make_handler, message, rewind_fake
+from test_investigation import FakeTools
 
 from app.consumer import ConsumerLoop
+from app.graph import run_alert
 from app.main import Parts, Settings, create_app, metrics_text
 from app.store import MemoryStore
 
@@ -125,6 +128,17 @@ def test_graphql_is_not_a_playground_and_not_a_get_api(running: Running) -> None
     with pytest.raises(urllib.error.HTTPError) as refused:
         urllib.request.urlopen(request, timeout=5)  # a browser asking for a page gets no GraphiQL
     assert refused.value.code in (400, 404, 405)
+
+
+def test_the_rest_answer_leaves_out_the_tools_raw_output(running: Running) -> None:
+    # Public through the gateway (12.2b): as in GraphQL, evidence has its summary and query, not what a tool printed
+    alert = make_alert("e9", "order-service", ("error_share_5xx",))
+    state = run_alert(running.parts.graph, "det-e9", alert, FakeTools())
+    assert all(e.detail for e in state.evidence)  # the investigation did keep the raw answers
+    code, body = get(f"{running.base}/api/incidents/det-e9")
+    incident = json.loads(body)
+    assert code == 200 and incident["evidence"]
+    assert '"detail"' not in body
 
 
 def test_metrics_and_status(running: Running) -> None:

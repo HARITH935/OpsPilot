@@ -11,7 +11,7 @@ hypotheses from that evidence, a second call reviews them, up to 3 targeted prob
 review supports it, every citation checked by code; each incident traced to Langfuse Cloud, and whole investigations
 recorded in CI as cassettes that tests replay without a cluster or a model (9.5); graded on the chaos scenarios,
 end to end from the detector's own alerts, with the lab's fault switches hidden from the tools (9.6,
-[ADR 0026](../docs/adr/0026-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
+[ADR 0027](../docs/adr/0027-grading-the-agent.md)). **The first graded run: 2 of 12 correct, target ≥ 8 missed**
 ([results](results/chaos-2026-12-16/README.md); why in known gap 7).
 
 ```
@@ -44,7 +44,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
-| `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0026): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
+| `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0027): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
 | [`mcp_servers/`](mcp_servers/README.md) | the five MCP tool servers (prometheus, loki, jaeger, kubernetes, github), read-only, each answer ≤ 4 KB; started by the agent as child processes (9.2) |
 

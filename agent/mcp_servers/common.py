@@ -66,7 +66,7 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-# ── The lab's own switches, hidden from the agent (step 9.6, ADR 0026) ───────────────────────────────────────────────
+# ── The lab's own switches, hidden from the agent (step 9.6, ADR 0027) ───────────────────────────────────────────────
 # The chaos lab turns its faults on with names that say so: CHAOS_* environment variables, the "CHAOS: …" warning a
 # service logs when one is on, Flyway's "chaos missing index" migration, order-service's InjectedFaultException
 # ("Injected fault (CHAOS_ORDER_ERROR_RATE=0.3)"). They are the scenario's answer key, not a symptom: a real incident

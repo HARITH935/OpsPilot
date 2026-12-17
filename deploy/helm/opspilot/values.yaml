@@ -89,6 +89,7 @@ api-gateway:
     ORDER_SERVICE_URL: http://order-service:8081        # the Services of the other three, in this namespace
     INVENTORY_SERVICE_URL: http://inventory-service:8083
     PAYMENT_SERVICE_URL: http://payment-service:8082
+    AGENT_SERVICE_URL: http://agent.opspilot-agent.svc:9000   # the incident history (12.2): the agent, in its own namespace
     REDIS_HOST: redis                                   # rate-limit counters
     DEMO_USERS_ENABLED: "true"                          # viewer / engineer / admin: local cluster and evals only
     # Requests come in through Traefik (the front door below), which adds the client's address to X-Forwarded-For.
@@ -125,6 +126,7 @@ frontDoor:
     - /api
     - /auth
     - /.well-known
+    - /graphql                # the Command Center's incident queries (12.2), also through api-gateway
 
 # Network rules (templates/network-policies.yaml, step 4.6b, ADR 0014): who may connect to each service, and to
 # what each service may connect. Together with deploy/k8s/network-policies.yaml (everything else closed).
@@ -139,6 +141,10 @@ networkPolicy:
   redis:                      # the redis release in this namespace (deploy/helm/redis)
     podLabels: {app.kubernetes.io/name: redis, app.kubernetes.io/instance: redis}
     port: 6379
+  agent:                      # the agent (Phase 9): the gateway forwards /graphql and /api/incidents to it (12.2)
+    namespace: opspilot-agent
+    podLabels: {app.kubernetes.io/name: agent}
+    port: 9000
   postgres:                   # CloudNativePG's PostgreSQL pods
     namespace: opspilot-data
     podLabels: {cnpg.io/cluster: postgres}

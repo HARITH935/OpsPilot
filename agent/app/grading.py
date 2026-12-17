@@ -1,4 +1,4 @@
-"""Step 9.6 (ADR 0026): the agent graded on the chaos scenarios.
+"""Step 9.6 (ADR 0027): the agent graded on the chaos scenarios.
 
 One graded run = up to four clusters, each a folder as the `chaos` workflow saves it (chaos-results/):
 - `C01.json`, … : the chaos runner's result per scenario (when the fault went in and was reverted, its ground truth);
@@ -6,7 +6,7 @@ One graded run = up to four clusters, each a folder as the `chaos` workflow save
 - `agent/incidents.jsonl`: every incident the agent holds, in its final state, one per line (agent-report.sh);
 - `agent/status.json` (optional): the agent's /status, for the model calls it made.
 
-What counts was fixed before the first graded run (ADR 0026, Harith's choices of 2026-12-16):
+What counts was fixed before the first graded run (ADR 0027, Harith's choices of 2026-12-16):
 - the alert: the first AnomalyDetected between the fault going in and GRACE seconds after its revert (ADR 0023's
   window: the detector's own detection);
 - the incident: the agent's incident that holds that alert, as it ended;
@@ -217,7 +217,7 @@ def concluded_at(state: IncidentState) -> datetime | None:
 
 
 def grade_fault(fault: Fault, alarms: list[Alarm], incidents: list[IncidentState]) -> Grade:
-    """ADR 0026's rules for one fault, one cluster's alarms and the agent's incidents there."""
+    """ADR 0027's rules for one fault, one cluster's alarms and the agent's incidents there."""
     base = Grade(
         id=fault.id,
         root_service=fault.root_service,
@@ -427,7 +427,7 @@ def table(report: Report) -> str:
             "",
             "Correct = diagnosed (the review supports it at ≥ 0.7) with the scenario's root service and category, "
             "every cited id in the evidence. Graded: the incident holding the first alert from the fault going in to "
-            f"{GRACE} s after its revert (ADR 0026).",
+            f"{GRACE} s after its revert (ADR 0027).",
             "",
             *incidents,
         ]

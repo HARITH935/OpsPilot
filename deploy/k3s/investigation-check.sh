@@ -66,8 +66,10 @@ else bad "no answer from: $missing"; fi
 
 # ── 2. the real graph ─────────────────────────────────────────────────────────────────────────────────────────────
 graph=$(echo "$incident_json" | jq -c '[.evidence[] | select(.query | startswith("jaeger.service_dependencies"))][0]')
-links=$(echo "$graph" | jq '.detail | fromjson | .edges | length')
-services=$(echo "$graph" | jq '.detail | fromjson | [.edges[] | .caller, .callee] | unique | length')
+# The counts come from the summary ("N services, M links; ..."): REST no longer returns Evidence.detail, the tool's
+# raw answer (12.2b: it is public through the gateway)
+counts=$(echo "$graph" | jq -r '.summary | capture("(?<s>[0-9]+) services, (?<l>[0-9]+) links") | "\(.s) \(.l)"')
+read -r services links <<< "$counts"
 if (( services >= 4 && links >= 4 )); then ok "Jaeger's graph: $services services, $links links"
 else bad "Jaeger's graph has $services services and $links links (want ≥ 4 each)"; fi
 if echo "$graph" | jq -e '.summary | contains("in a circle")' > /dev/null; then ok "the saga's circle found: $(echo "$graph" | jq -r .summary)"
