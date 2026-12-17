@@ -9,8 +9,11 @@ their phase, one arrow per conversation, click a part for what it does and a lin
 list below). The data is in `src/lib/architecture.ts`, and a test checks that every Built part's code link points at a
 path that exists. **Step 12.6b:** the **Incidents** list (severity, status, services, start, time to recover, the
 agent's root cause; a recording shows the injected scenario and the grader's verdict beside the agent's answer). Its
-rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). The other pages are placeholders that name the
-step that fills them (Chaos Lab 12.7, Evals 12.8).
+rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). **Step 12.7 (replay half):** the **Chaos Lab**: a card for each of the 8 scenarios marked `public: true`, with what is
+injected and what really breaks; **Replay it** steps through the recorded incident's timeline (one step every 0.6 s, each with
+its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** is shown but off, with
+the reason (the Pages build has no cluster; live injection needs a Chaos API that is not built). The other pages are
+placeholders that name the step that fills them (Evals 12.8).
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
@@ -70,7 +73,8 @@ injected, its ground truth, what the agent named and the grader's verdict. An in
 and says so. A live incident has none of these labels: only a recording knows the truth.
 
 ```bash
-python3 scripts/incidents_from_results.py ../agent/results/chaos-2026-12-16 ../chaos/scenarios public/recorded/incidents.json
+python3 scripts/incidents_from_results.py ../agent/results/chaos-2026-12-16 ../chaos/scenarios \
+  public/recorded/incidents.json public/recorded/scenarios.json   # the second file = the Chaos Lab's cards
 ```
 
 ## Decisions worth knowing

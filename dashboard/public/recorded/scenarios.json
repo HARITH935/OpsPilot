@@ -1,0 +1,169 @@
+{
+ "provenance": {
+  "kind": "recording",
+  "capturedAt": "2026-12-16T14:34:47.142952Z",
+  "note": "What the agent concluded about every incident of the graded chaos run: four CI clusters, three scenarios each, the agent investigating what the anomaly detector raised. The agent got 2 of 12 scenarios right (target 8): these are its real answers, wrong ones included, each beside the scenario it was recorded during.",
+  "runUrl": "https://github.com/HARITH935/OpsPilot/actions/runs/49806040930",
+  "commit": "dba6cb7"
+ },
+ "scenarios": [
+  {
+   "id": "C01",
+   "name": "Crash loop after a bad config",
+   "description": "payment-service gets a new revision whose DB_URL points at a host that doesn't exist (a typo). Its new pod crashes at start and keeps restarting (CrashLoopBackOff); the rollout is stuck, while the old pod still takes payments.",
+   "public": true,
+   "truthService": "payment-service",
+   "truthCategory": "config_error",
+   "remediation": [
+    "ROLLBACK_DEPLOYMENT"
+   ],
+   "incidentId": "f7dedc2d-e35d-4627-91ff-2e53e3c2b8aa",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C02",
+   "name": "Memory leak",
+   "description": "inventory-service gets CHAOS_LEAKY_CACHE=true: every GET /api/products/{sku} leaves about 128 KB on the heap that is never freed. Heap use climbs ~30 MB a minute until, after about 4 minutes, the pod dies and starts over.",
+   "public": true,
+   "truthService": "inventory-service",
+   "truthCategory": "code_bug",
+   "remediation": [
+    "RESTART_POD",
+    "CODE_FIX_PR"
+   ],
+   "incidentId": "6cda5f64-79ae-4b43-8ff1-25152ae982e1",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C03",
+   "name": "Slow query",
+   "description": "order-service gets a new revision with CHAOS_MISSING_INDEX=true, and its migration drops the index on orders(status, created_at) at startup. Listing the pending orders now reads the whole table (~300k orders) instead of a few index entries, so the order list gets many times slower.",
+   "public": false,
+   "truthService": "order-service",
+   "truthCategory": "missing_index",
+   "remediation": [
+    "CODE_FIX_PR"
+   ],
+   "incidentId": "51161e68-3d5b-43bd-99ac-d098b6105826",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C04",
+   "name": "Network latency",
+   "description": "Every packet payment-service sends to Kafka waits 800 ms. Payments still go through, but each order takes a few seconds longer to be confirmed. Nothing is broken in the code: the network is slow.",
+   "public": true,
+   "truthService": "payment-service",
+   "truthCategory": "network_latency",
+   "remediation": [
+    "NO_ACTION"
+   ],
+   "incidentId": "f32b56a0-027b-4441-93db-9f2357f0bd92",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C05",
+   "name": "Bad deploy",
+   "description": "order-service gets a new revision with CHAOS_ORDER_ERROR_RATE=0.3: about 30% of the requests to /api/orders fail with 500 \"Unexpected error\", like a release with a bug. The pods stay ready, so the errors go on until a rollback.",
+   "public": true,
+   "truthService": "order-service",
+   "truthCategory": "faulty_release",
+   "remediation": [
+    "ROLLBACK_DEPLOYMENT"
+   ],
+   "incidentId": "b97deb66-72c7-4e58-8208-6b88d9bf1cec",
+   "outcome": "correct"
+  },
+  {
+   "id": "C06",
+   "name": "Connection pool exhaustion",
+   "description": "order-service gets SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2. Under a busy order list (staff paging through the confirmed orders), threads wait for a free database connection: every request that needs the database gets slower.",
+   "public": false,
+   "truthService": "order-service",
+   "truthCategory": "misconfigured_pool",
+   "remediation": [
+    "CONFIG_FIX_PR"
+   ],
+   "incidentId": "1c7055c4-b18e-4f21-8e9b-1f7f5c74b021",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C07",
+   "name": "Consumer lag",
+   "description": "inventory-service gets CHAOS_CONSUMER_DELAY_MS=500: each orders.events message waits half a second before it is handled. One consumer then reads at most 2 messages a second, fewer than the shop sends under load.",
+   "public": true,
+   "truthService": "inventory-service",
+   "truthCategory": "slow_consumer",
+   "remediation": [
+    "SCALE_DEPLOYMENT"
+   ],
+   "incidentId": "a61cefed-bac4-4fa2-b28d-407a3b3e7966",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C08",
+   "name": "CPU stress",
+   "description": "Chaos Mesh starts a CPU-burning process inside each inventory-service pod. The pods are busy with it, so product pages and stock reservations get slower.",
+   "public": true,
+   "truthService": "inventory-service",
+   "truthCategory": "resource_saturation",
+   "remediation": [
+    "SCALE_DEPLOYMENT"
+   ],
+   "incidentId": null,
+   "outcome": "no alert"
+  },
+  {
+   "id": "C09",
+   "name": "Redis outage",
+   "description": "The StatefulSet redis in opspilot-apps is scaled to 0. The gateway can no longer rate-limit and inventory can no longer cache products; both carry on without (fail-open), and count every failed Redis call.",
+   "public": false,
+   "truthService": "redis",
+   "truthCategory": "dependency_down",
+   "remediation": [
+    "SCALE_DEPLOYMENT",
+    "RESTART_POD"
+   ],
+   "incidentId": "090fda92-3921-4cf3-9875-5ff9293b9e31",
+   "outcome": "wrong"
+  },
+  {
+   "id": "C10",
+   "name": "Gateway key misconfiguration",
+   "description": "api-gateway gets a new revision whose JWT_PUBLIC_KEY_FILE points at the private key file. Its new pod can't read a public key there, refuses to start and keeps restarting; the rollout is stuck, while the old pod still serves.",
+   "public": false,
+   "truthService": "api-gateway",
+   "truthCategory": "config_error",
+   "remediation": [
+    "ROLLBACK_DEPLOYMENT"
+   ],
+   "incidentId": "695371a3-8fc7-47f2-a75b-96b5788e74e4",
+   "outcome": "correct"
+  },
+  {
+   "id": "C11",
+   "name": "Pod kill",
+   "description": "Chaos Mesh kills one order-service pod. Kubernetes starts a new one at once; until it is ready, orders fail at the gateway (its circuit breaker answers 503). Nothing has to be done: the system heals itself.",
+   "public": true,
+   "truthService": "order-service",
+   "truthCategory": "transient",
+   "remediation": [
+    "NO_ACTION"
+   ],
+   "incidentId": "004525af-d317-4e0a-81ce-6f891ec56069",
+   "outcome": "escalated"
+  },
+  {
+   "id": "C12",
+   "name": "Payment provider failures",
+   "description": "The simulated payment provider rejects half of all payments (PAYMENT_FAILURE_RATE=0.5 set on payment-service, which rolls out a new revision). Orders whose payment failed are cancelled and their stock is released.",
+   "public": true,
+   "truthService": "payment-service",
+   "truthCategory": "external_dependency",
+   "remediation": [
+    "NO_ACTION"
+   ],
+   "incidentId": "f156e666-863d-435a-bff8-c878e9d24678",
+   "outcome": "wrong"
+  }
+ ]
+}
