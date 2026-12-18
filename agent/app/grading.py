@@ -216,6 +216,12 @@ def concluded_at(state: IncidentState) -> datetime | None:
     return max(times) if times else None
 
 
+def probes_of(state: IncidentState) -> int:
+    """Every probe the incident ran. `state.probes` counts only its newest look's since 9.7 (ADR 0028); the report
+    keeps counting per incident, as for the first graded run."""
+    return sum(1 for entry in state.timeline if entry.step == "probe")
+
+
 def grade_fault(fault: Fault, alarms: list[Alarm], incidents: list[IncidentState]) -> Grade:
     """ADR 0027's rules for one fault, one cluster's alarms and the agent's incidents there."""
     base = Grade(
@@ -267,7 +273,7 @@ def grade_fault(fault: Fault, alarms: list[Alarm], incidents: list[IncidentState
             "right_service": answer is not None and answer.service == fault.root_service,
             "seconds_to_conclusion": round((done - start).total_seconds(), 1) if done and done >= start else None,
             "tokens": state.token_usage,
-            "probes": state.probes,
+            "probes": probes_of(state),
         }
     )
 
@@ -290,7 +296,7 @@ def incident_lines(cluster: str, faults: list[Fault], incidents: list[IncidentSt
                 answer=answer_of(state),
                 scenario=scenario,
                 tokens=state.token_usage,
-                probes=state.probes,
+                probes=probes_of(state),
             )
         )
     return sorted(lines, key=lambda line: (line.cluster, line.first_alert))

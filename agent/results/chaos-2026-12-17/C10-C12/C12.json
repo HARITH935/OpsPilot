@@ -1,0 +1,36 @@
+{
+  "id": "C12",
+  "root_service": "payment-service",
+  "category": "external_dependency",
+  "passed": true,
+  "started_at": "2026-12-17T11:19:54+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-17T11:31:54+00:00",
+  "signal_before": null,
+  "pods_before": {
+    "payment-service": 1
+  },
+  "signal_value": 1.3609333333333333,
+  "seconds_to_signal": 55.1,
+  "signal_during": [
+    2.6666666666666665,
+    3.999999999999999,
+    1.3333333333333333,
+    2.6666666666666665,
+    3.999999999999999,
+    3.999999999999999,
+    1.3333333333333333,
+    5.333333333333333,
+    6.666666666666666,
+    2.6666666666666665,
+    1.3333333333333333,
+    1.3333333333333335,
+    1.3333333333333333,
+    3.999999999999999
+  ],
+  "reverted_at": "2026-12-17T11:39:50+00:00",
+  "seconds_to_recover": 21.1,
+  "order_after": "CONFIRMED",
+  "errors": []
+}

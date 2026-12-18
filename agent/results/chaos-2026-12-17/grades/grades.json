@@ -1,0 +1,266 @@
+{
+  "grades": [
+    {
+      "id": "C01",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 65.3,
+        "by": "payment-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 69.3,
+        "by": "inventory-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C03",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 76.3,
+        "by": "inventory-service",
+        "right_service": false,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C04",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 63.2,
+        "by": "order-service",
+        "right_service": false,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C05",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 76.2,
+        "by": "order-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": true,
+        "seconds": 356.0,
+        "by": "ErrorRateAboveSLO (order-service)",
+        "right_service": true,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C06",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 84.5,
+        "by": "payment-service",
+        "right_service": false,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": true,
+        "seconds": 349.0,
+        "by": "LatencyP95AboveSLO (order-service)",
+        "right_service": true,
+        "noisy_before": true
+      }
+    },
+    {
+      "id": "C07",
+      "root_service": "inventory-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 67.1,
+        "by": "inventory-service",
+        "right_service": true,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C08",
+      "root_service": "inventory-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 72.2,
+        "by": "inventory-service",
+        "right_service": true,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C09",
+      "root_service": "redis",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 60.1,
+        "by": "api-gateway",
+        "right_service": null,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C10",
+      "root_service": "api-gateway",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 76.1,
+        "by": "api-gateway",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C11",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 65.1,
+        "by": "api-gateway",
+        "right_service": false,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C12",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 68.1,
+        "by": "payment-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    }
+  ],
+  "model": {
+    "graded": 12,
+    "detected": 12,
+    "median_seconds": 68.69999999999999,
+    "right_service": 7,
+    "root_is_a_service": 11,
+    "noisy_before": 5
+  },
+  "rules": {
+    "graded": 12,
+    "detected": 2,
+    "median_seconds": 352.5,
+    "right_service": 2,
+    "root_is_a_service": 11,
+    "noisy_before": 1
+  },
+  "services": [
+    "api-gateway",
+    "order-service",
+    "inventory-service",
+    "payment-service"
+  ]
+}

@@ -345,3 +345,11 @@ def test_an_alert_soon_after_the_revert_still_counts_and_the_last_conclusion_tim
     (g,) = grade_runs([run]).grades
     assert g.outcome == "correct" and g.alert_seconds == (late - IN).total_seconds()
     assert g.seconds_to_conclusion == (OUT + timedelta(seconds=300) - IN).total_seconds()
+
+
+def test_probes_are_counted_per_incident_across_its_looks() -> None:
+    from app.grading import probes_of
+
+    timeline = [TimelineEntry(at=T0, step=step, summary="…") for step in ("probe", "conclude", "probe", "probe")]
+    state = IncidentState(incident_id="i", timeline=timeline, probes=2)  # 2: the newest look's own (9.7)
+    assert probes_of(state) == 3

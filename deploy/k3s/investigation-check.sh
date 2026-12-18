@@ -79,11 +79,17 @@ else bad "no circle in the graph: $(echo "$graph" | jq -r .summary)"; fi
 root=$(echo "$incident_json" | jq -r '.root_candidates[0]')
 if [[ $root == order-service ]]; then ok "root candidate: order-service (behind the alarming api-gateway)"
 else bad "root candidate: $root, want order-service"; fi
-for query in 'loki.top_errors(' 'jaeger.find_error_traces(' 'kubernetes.rollout_history('; do
-  if echo "$incident_json" | jq -e --arg q "$query" \
-       '[.evidence[] | select((.query | startswith($q)) and (.query | contains("order-service")))] | length == 1' > /dev/null
-  then ok "$query… about order-service"; else bad "no $query… about order-service"; fi
+# Logs and traces twice (9.7): the last 5 minutes and the 15 before them; the rollout history once
+for pair in 'loki.top_errors(:2' 'jaeger.find_error_traces(:2' 'kubernetes.rollout_history(:1'; do
+  query=${pair%:*} want=${pair##*:}
+  if echo "$incident_json" | jq -e --arg q "$query" --argjson n "$want" \
+       '[.evidence[] | select((.query | startswith($q)) and (.query | contains("order-service")))] | length == $n' > /dev/null
+  then ok "${query}… about order-service (×$want)"; else bad "not $want × ${query}… about order-service"; fi
 done
+if echo "$incident_json" | jq -e '[.evidence[] | select(.source == "logs" or .source == "traces") | .summary]
+     | any(contains("in the last 5 min")) and any(contains("the 15 min before"))' > /dev/null
+then ok "logs and traces before and now: $(echo "$incident_json" | jq -r '[.evidence[] | select(.source == "logs")][0].summary[:200]')"
+else bad "no before / now windows in the logs and traces"; fi
 if echo "$incident_json" | jq -e '[.evidence[] | select(.query == "kubernetes.get_pods({})")] | length == 1' > /dev/null
 then ok "every pod of opspilot-apps: $(echo "$incident_json" | jq -r '.evidence[] | select(.query == "kubernetes.get_pods({})") | .summary[:200]')"
 else bad "no kubernetes.get_pods({}) evidence"; fi
@@ -100,8 +106,10 @@ if [[ $llm == true ]]; then
   if [[ $made == "no hypotheses: "* && $made =~ (Gemini\ answered\ (429|500|503)|no\ answer\ from\ Gemini) ]]; then
     echo "::warning::Gemini was busy, the model's part is not checked this run: $made"
   else
-    if echo "$incident_json" | jq -e '(.hypotheses | length) >= 1 and .token_usage > 0' > /dev/null
-    then ok "the model formed hypotheses ($(echo "$incident_json" | jq .token_usage) tokens so far): $made"
+    # Formed, as the hypotheses step says ("1 hypotheses: h1 …"): since 9.7 the reviewer may refute them all by the
+    # end, and an incident with none left escalates. That is an answer; only none formed at all is a failure
+    if [[ $made =~ ^[1-9][0-9]*\ hypothes ]] && echo "$incident_json" | jq -e '.token_usage > 0' > /dev/null
+    then ok "the model formed hypotheses ($(echo "$incident_json" | jq .token_usage) tokens so far, $(echo "$incident_json" | jq '.hypotheses | length') left at the end): $made"
     else bad "no hypotheses: $made"; fi
     # Every id a hypothesis or the root cause cites is a real piece of evidence (code checks it; this proves it)
     if echo "$incident_json" | jq -e '[.evidence[].data_ref] as $ids
@@ -110,6 +118,10 @@ if [[ $llm == true ]]; then
     if echo "$incident_json" | jq -e '[.timeline[].step] | index("verifier")' > /dev/null
     then ok "reviewed: $(echo "$incident_json" | jq -r '[.timeline[] | select(.step == "verifier")][-1].summary[:400]')"
     else bad "no verifier step"; fi
+    # 9.7: every look checks once before it concludes, a real tool call the model picked
+    if echo "$incident_json" | jq -e '[.timeline[].step] | index("probe")' > /dev/null
+    then ok "probed: $(echo "$incident_json" | jq -r '[.timeline[] | select(.step == "probe")][0].summary[:300]')"
+    else bad "no probe step"; fi
     if echo "$incident_json" | jq -e '.status == "diagnosed" or .status == "escalated"' > /dev/null
     then ok "concluded ($(echo "$incident_json" | jq -r .status)): $(echo "$incident_json" | jq -r '.timeline[-1].summary[:400]')"
     else bad "not concluded: status $(echo "$incident_json" | jq -r .status)"; fi

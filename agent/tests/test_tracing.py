@@ -22,7 +22,7 @@ from langgraph.errors import GraphInterrupt
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from test_investigation import FakeTools
-from test_reasoning import CRASHES, ROLLOUT, Scripted, hypothesis, review
+from test_reasoning import CRASHES, PROBE, ROLLOUT, Scripted, hypothesis, review
 
 from app.graph import build_graph, run_alert, serializer
 from app.investigation import SPECIALISTS
@@ -83,6 +83,8 @@ def diagnosis() -> Scripted:
     return Scripted(
         lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.8, ROLLOUT, CRASHES)]},
         lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES)]},
+        PROBE,  # every look checks once (9.7)
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES)]},
     )
 
 
@@ -104,25 +106,28 @@ def test_an_incident_is_one_trace_a_span_per_node_and_the_calls_inside_them(
     assert root["a"]["langfuse.observation.output"]["status"] == "diagnosed"
     assert root["a"]["langfuse.observation.output"]["rootCause"] == "order-service, faulty_release (0.85)"
 
-    nodes = ["triage", "dependency_analysis", *SPECIALISTS, "gather", "hypotheses", "verifier", "conclude"]
+    nodes = ["triage", "dependency_analysis", *SPECIALISTS, "gather", "hypotheses", "probe", "conclude"]
     for name in nodes:  # every node that ran, a span under the alert, its timeline line as output
         node = one(rows, name)
         assert (node["type"], node["parent"]) == ("span", "alert e1")
+    reviews = [r for r in rows if r["name"] == "verifier"]  # before and after the probe
+    assert len(reviews) == 2 and {(r["type"], r["parent"]) for r in reviews} == {("span", "alert e1")}
     assert one(rows, "conclude")["a"]["langfuse.observation.output"].startswith("root cause: order-service")
     # investigation-check.sh expects in Langfuse: one span per timeline entry, one generation per question
     assert len([r for r in rows if r["type"] == "span"]) == len(state.timeline)
     assert (
-        len([r for r in rows if r["type"] == "generation"]) == 2 and len([r for r in rows if r["type"] == "agent"]) == 1
+        len([r for r in rows if r["type"] == "generation"]) == 4 and len([r for r in rows if r["type"] == "agent"]) == 1
     )
 
     tools = [r for r in rows if r["type"] == "tool"]
-    assert {r["parent"] for r in tools} == {"dependency_analysis", *SPECIALISTS}  # also from parallel threads
+    assert {r["parent"] for r in tools} == {"dependency_analysis", *SPECIALISTS, "probe"}  # also parallel threads
     assert one(rows, "jaeger.service_dependencies")["parent"] == "dependency_analysis"
     get_pods = next(r for r in tools if r["name"] == "kubernetes.get_pods")
     assert get_pods["parent"] == "k8s_agent" and get_pods["a"]["langfuse.observation.output"]
 
-    hyp, ver = one(rows, "llm hypotheses"), one(rows, "llm verify")
-    assert (hyp["type"], hyp["parent"], ver["parent"]) == ("generation", "hypotheses", "verifier")
+    hyp, probe = one(rows, "llm hypotheses"), one(rows, "llm probe")
+    assert (hyp["type"], hyp["parent"], probe["parent"]) == ("generation", "hypotheses", "probe")
+    assert [r["parent"] for r in rows if r["name"] == "llm verify"] == ["verifier", "verifier"]
     assert hyp["a"]["langfuse.observation.model.name"] == "scripted"
     assert hyp["a"]["langfuse.observation.usage_details"] == {"total": 1_000}
     assert hyp["a"]["langfuse.observation.metadata.cached"] is False

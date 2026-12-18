@@ -3,11 +3,12 @@
     START → triage ─┬─ (nothing new to look at, or no tools) ──────────────────────────────────────────────→ END
                     └─ dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather ─┐
       ┌──────────────────────────────────────────── (no LLM: no GEMINI_API_KEY) ─────────────────────────────┤→ END
-      └→ hypotheses → verifier ─┬─ (confident / 3 probes / near 25 steps) → conclude → END                   │
-                                └─ (best < 0.7) → probe → verifier          ←────────────────────────────────┘
+      └→ hypotheses → verifier ─┬─ (checked once and confident / 3 probes / near 25 steps) → conclude → END  │
+                                └─ (the look's first review, or best < 0.7) → probe → verifier ←──────────┘
 
-triage runs for every alert (9.1); the investigation (9.3, app/investigation.py) on the incident's first alert, and
-again only when a later one brings a service not looked at yet; then the LLM's reasoning (9.4, app/reasoning.py).
+triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
+(9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
+or the alarms go on 5 minutes past the last look's moment: at most 3 looks, 25 steps each (9.7, ADR 0028).
 Each incident is one "thread" (thread_id = incident id): its state is saved after every node by the checkpointer,
 so a restarted pod continues where it stopped instead of starting over. The tool session and the LLM reach the
 nodes as LangGraph's runtime context (investigation.Context), which is never saved. With a Langfuse tracer (9.5,

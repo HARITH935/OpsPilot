@@ -21,11 +21,12 @@ root behind the gateway, a service Jaeger never saw), `test_tools.py` (the agent
 on the recordings, threads, a server that can't start, a tool that hangs, a real child process),
 `test_investigation.py` (the whole graph on hand-made answers in C05's shape: every source, the root candidate, a
 second round only for a new service, no second copy of the evidence for the same moment, a failed tool kept as
-evidence) and `test_investigation_recorded.py`: the alert
-`investigation-check.sh` sent on the CI cluster, replayed on what the real systems answered then
-(`data/investigation-recorded/`, artifact `investigation-recorded`); it must reach the incident CI reached. That
-recording is from a run without the LLM and stays the test of that path; recordings with the model are cassettes
-(below).
+evidence) and `test_investigation_recorded.py`: the path without the model (the LLM switched off) on what the real
+systems answered when `investigation-check.sh` sent its alert on the CI cluster. Since 9.7 it replays the cassette
+`data/cassettes/pod-kills-healed/` (below) without its model: the fixed queries must gather exactly CI's evidence,
+then the model's probes are made by hand and every recorded answer must have been asked for. 9.3's recording from
+before the model (`data/investigation-recorded/`) can't answer 9.7's questions; it stays for the round trips below
+and the dashboard's recorded health, and its own scan for credentials and addresses.
 
 The LLM's part (9.4): `test_llm.py` (the real google-genai SDK against a local fake Gemini: the request on the wire,
 the key in a header and never in the URL, a structured answer, a function call, 429 / not JSON / blocked as reasons;
@@ -46,4 +47,6 @@ and `test_cassettes.py`: whole investigations replayed from `data/cassettes/<nam
 CI's incident, `source.json`), no cluster, no model; each must reach CI's incident, use every recorded answer and
 hold no credential or address. The same test records a scripted model on 9.3's recording and replays it (with a
 probe), and shows that a changed system instruction is "not recorded". To add a cassette: download the artifact of a
-green run, put it in a new folder with its `source.json`, run the tests.
+green run, put it in a new folder with its `source.json`, run the tests. The recorder stamps each exchange when its
+request was sent (9.7): a replayed tool's clock is that stamp, and a slow answer stamped on arrival once moved the
+window GitHub's `recent_commits` prints by a second (`test_mcp_common.py`).
