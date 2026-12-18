@@ -12,8 +12,11 @@ agent's root cause; a recording shows the injected scenario and the grader's ver
 rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). **Step 12.7 (replay half):** the **Chaos Lab**: a card for each of the 8 scenarios marked `public: true`, with what is
 injected and what really breaks; **Replay it** steps through the recorded incident's timeline (one step every 0.6 s, each with
 its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** is shown but off, with
-the reason (the Pages build has no cluster; live injection needs a Chaos API that is not built). The other pages are
-placeholders that name the step that fills them (Evals 12.8).
+the reason (the Pages build has no cluster; live injection needs a Chaos API that is not built). **Step 12.8b:** the **Evals** page: the
+anomaly detector's 3 graded runs and the agent's 2, side by side, with the targets said in words ("target ≥ 8: missed") and
+every run linked to the CI run that made it. A table lists every scenario: what really broke, whether the detector alarmed
+in each run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario
+was graded once per run, not five times, so the page says what it does not measure yet.
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
@@ -75,6 +78,21 @@ and says so. A live incident has none of these labels: only a recording knows th
 ```bash
 python3 scripts/incidents_from_results.py ../agent/results/chaos-2026-12-16 ../chaos/scenarios \
   public/recorded/incidents.json public/recorded/scenarios.json   # the second file = the Chaos Lab's cards
+```
+
+## The Evals page's data
+`public/recorded/evals.json`, made by `scripts/evals_from_results.py` from the graded runs committed in the repository
+(`grades/grades.json` for the detector, `grades/agent-grades.json` for the agent, each folder's README for the run's link
+and commit). Nothing is computed: every number is the grader's own, so a test (`src/lib/evals.test.ts`) can set the
+recording beside the committed results and fail if a field was read wrongly. There is no live source until Phase 13's
+harness exists, so the page reads the recording in every build.
+
+```bash
+python3 scripts/evals_from_results.py \
+  --detector ../ml/anomaly-detector/results/model-v1-chaos-2026-12-14 \
+  --detector ../agent/results/chaos-2026-12-16 --detector ../agent/results/chaos-2026-12-17 \
+  --agent ../agent/results/chaos-2026-12-16 --agent ../agent/results/chaos-2026-12-17 \
+  --scenarios ../chaos/scenarios --out public/recorded/evals.json   # a new graded run = one more --detector/--agent
 ```
 
 ## Decisions worth knowing

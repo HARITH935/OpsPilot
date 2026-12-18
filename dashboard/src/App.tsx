@@ -9,13 +9,14 @@ import { REPLAY_MODE } from './config'
 import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
 import { graphqlIncident, incidentWithFallback, recordedIncident } from './lib/incidentDetail'
 import { graphqlIncidents, incidentsWithFallback, recordedIncidents } from './lib/incidents'
+import { recordedEvals } from './lib/evals'
 import { recordedScenarios } from './lib/scenarios'
 import { Architecture } from './pages/Architecture'
 import { ChaosLab } from './pages/ChaosLab'
 import { IncidentDetail } from './pages/IncidentDetail'
+import { Evals } from './pages/Evals'
 import { Incidents } from './pages/Incidents'
 import { Overview } from './pages/Overview'
-import { Placeholder } from './pages/Placeholder'
 
 // BASE_URL keeps the recording working under /OpsPilot/ on Pages. The Pages build has no gateway behind it (ADR 0016):
 // only the recording. Every other build asks the gateway's /graphql (12.2c) and falls back to the recording, labelled.
@@ -27,6 +28,7 @@ const incidents = REPLAY_MODE ? recordedList : incidentsWithFallback(graphqlInci
 
 const recordedFile = `${import.meta.env.BASE_URL}recorded/incidents.json`
 const scenarios = recordedScenarios(`${import.meta.env.BASE_URL}recorded/scenarios.json`)
+const evals = recordedEvals(`${import.meta.env.BASE_URL}recorded/evals.json`)
 
 // One source per incident id (a new one when the URL's id changes, so the loop starts over)
 function IncidentRoute({ id, viewer }: { id: string; viewer: Viewer }) {
@@ -53,10 +55,10 @@ export function App() {
           incidentId ? <IncidentRoute id={incidentId} viewer={viewer} /> : <Incidents source={incidents} />
         ) : page === 'chaos-lab' ? (
           <ChaosLab source={scenarios} viewer={viewer} replayMode={REPLAY_MODE} incidentsFile={recordedFile} />
-        ) : page === 'architecture' ? (
-          <Architecture />
+        ) : page === 'evals' ? (
+          <Evals source={evals} />
         ) : (
-          <Placeholder id={page} />
+          <Architecture />
         )}
         {page === 'overview' && <AccessPanel viewer={viewer} />}
       </main>

@@ -1,0 +1,567 @@
+{
+  "provenance": {
+    "kind": "recording",
+    "capturedAt": "2026-12-17T13:21:17.249171Z",
+    "note": "The graded `chaos` runs committed in the repository: the anomaly detector 3 times and the agent 2 times, each on the same 12 scenarios, each linked below. Wrong answers and missed targets are shown as graded.",
+    "runUrl": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
+    "commit": "2e8cad7"
+  },
+  "targets": {
+    "detected": 10,
+    "correct": 8,
+    "of": 12
+  },
+  "detector": [
+    {
+      "run": {
+        "label": "Sample 1",
+        "date": "2026-12-14",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49250332712",
+        "commit": "8b69ca6"
+      },
+      "graded": 12,
+      "model": {
+        "detected": 11,
+        "medianSeconds": 64.1,
+        "rightService": 7,
+        "noisyBefore": 3
+      },
+      "rules": {
+        "detected": 2,
+        "medianSeconds": 497.5
+      }
+    },
+    {
+      "run": {
+        "label": "Sample 2",
+        "date": "2026-12-16",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49806040930",
+        "commit": "dba6cb7"
+      },
+      "graded": 12,
+      "model": {
+        "detected": 11,
+        "medianSeconds": 73.1,
+        "rightService": 6,
+        "noisyBefore": 5
+      },
+      "rules": {
+        "detected": 3,
+        "medianSeconds": 348.0
+      }
+    },
+    {
+      "run": {
+        "label": "Sample 3",
+        "date": "2026-12-17",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
+        "commit": "2e8cad7"
+      },
+      "graded": 12,
+      "model": {
+        "detected": 12,
+        "medianSeconds": 68.69999999999999,
+        "rightService": 7,
+        "noisyBefore": 5
+      },
+      "rules": {
+        "detected": 2,
+        "medianSeconds": 352.5
+      }
+    }
+  ],
+  "agent": [
+    {
+      "run": {
+        "label": "Run 1",
+        "date": "2026-12-16",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49806040930",
+        "commit": "dba6cb7"
+      },
+      "graded": 12,
+      "correct": 2,
+      "target": 8,
+      "alerted": 11,
+      "diagnosed": 10,
+      "escalated": 1,
+      "escalatedGuessRight": 0,
+      "rightService": 7,
+      "medianSecondsToConclusion": 361.15000000000003,
+      "incidents": 18,
+      "falseAlarmIncidents": 1,
+      "tokens": 660157,
+      "modelCalls": 48,
+      "citations": 115,
+      "citationsFound": 115
+    },
+    {
+      "run": {
+        "label": "Run 2",
+        "date": "2026-12-17",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
+        "commit": "2e8cad7"
+      },
+      "graded": 12,
+      "correct": 3,
+      "target": 8,
+      "alerted": 12,
+      "diagnosed": 8,
+      "escalated": 4,
+      "escalatedGuessRight": 2,
+      "rightService": 10,
+      "medianSecondsToConclusion": 101.9,
+      "incidents": 16,
+      "falseAlarmIncidents": 0,
+      "tokens": 1660638,
+      "modelCalls": 117,
+      "citations": 100,
+      "citationsFound": 100
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "C01",
+      "name": "Crash loop after a bad config",
+      "truthService": "payment-service",
+      "truthCategory": "config_error",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 76.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 84.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 65.3,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 90.2
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 148.6
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "name": "Memory leak",
+      "truthService": "inventory-service",
+      "truthCategory": "code_bug",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 80.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 66.1,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 69.3,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 83.9
+        },
+        {
+          "outcome": "escalated",
+          "service": "inventory-service",
+          "category": "dependency_down",
+          "secondsToConclusion": 483.6
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "name": "Slow query",
+      "truthService": "order-service",
+      "truthCategory": "missing_index",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 63.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 74.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 76.3,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 556.7
+        },
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 146.1
+        }
+      ]
+    },
+    {
+      "id": "C04",
+      "name": "Network latency",
+      "truthService": "payment-service",
+      "truthCategory": "network_latency",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 56.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 107.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 63.2,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "transient",
+          "secondsToConclusion": 270.5
+        },
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "transient",
+          "secondsToConclusion": 81.0
+        }
+      ]
+    },
+    {
+      "id": "C05",
+      "name": "Bad deploy",
+      "truthService": "order-service",
+      "truthCategory": "faulty_release",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 74.1,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 74.3,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 76.2,
+          "rulesDetected": true
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "correct",
+          "service": "order-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 635.6
+        },
+        {
+          "outcome": "escalated",
+          "service": "order-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 614.6
+        }
+      ]
+    },
+    {
+      "id": "C06",
+      "name": "Connection pool exhaustion",
+      "truthService": "order-service",
+      "truthCategory": "misconfigured_pool",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 42.4,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 7.6,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 84.5,
+          "rulesDetected": true
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "code_bug",
+          "secondsToConclusion": 39.8
+        },
+        {
+          "outcome": "escalated",
+          "service": "order-service",
+          "category": "misconfigured_pool",
+          "secondsToConclusion": 554.3
+        }
+      ]
+    },
+    {
+      "id": "C07",
+      "name": "Consumer lag",
+      "truthService": "inventory-service",
+      "truthCategory": "slow_consumer",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 15.3,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 127.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 67.1,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "code_bug",
+          "secondsToConclusion": 130.1
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "code_bug",
+          "secondsToConclusion": 102.8
+        }
+      ]
+    },
+    {
+      "id": "C08",
+      "name": "CPU stress",
+      "truthService": "inventory-service",
+      "truthCategory": "resource_saturation",
+      "detector": [
+        {
+          "detected": false,
+          "seconds": null,
+          "rulesDetected": false
+        },
+        {
+          "detected": false,
+          "seconds": null,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 72.2,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "no alert",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": null
+        }
+      ]
+    },
+    {
+      "id": "C09",
+      "name": "Redis outage",
+      "truthService": "redis",
+      "truthCategory": "dependency_down",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 54.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 64.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 60.1,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "redis",
+          "category": "transient",
+          "secondsToConclusion": 94.7
+        },
+        {
+          "outcome": "correct",
+          "service": "redis",
+          "category": "dependency_down",
+          "secondsToConclusion": 68.4
+        }
+      ]
+    },
+    {
+      "id": "C10",
+      "name": "Gateway key misconfiguration",
+      "truthService": "api-gateway",
+      "truthCategory": "config_error",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 93.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 73.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 76.1,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 86.7
+        },
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 101.9
+        }
+      ]
+    },
+    {
+      "id": "C11",
+      "name": "Pod kill",
+      "truthService": "order-service",
+      "truthCategory": "transient",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 70.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 61.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 65.1,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 74.8
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 76.5
+        }
+      ]
+    },
+    {
+      "id": "C12",
+      "name": "Payment provider failures",
+      "truthService": "payment-service",
+      "truthCategory": "external_dependency",
+      "detector": [
+        {
+          "detected": true,
+          "seconds": 64.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 70.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 68.1,
+          "rulesDetected": false
+        }
+      ],
+      "agent": [
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 117.6
+        },
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 147.2
+        }
+      ]
+    }
+  ]
+}

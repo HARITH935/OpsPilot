@@ -1,13 +1,12 @@
 import { useSyncExternalStore } from 'react'
 
 // The Command Center's pages (Part B section B11). The incident detail page lives under #/incidents/<id> (12.6).
-// `step` = the Phase 12 step that fills the page in.
 export const PAGES = [
-  { id: 'overview', label: 'Overview', step: '12.5', blurb: 'Live service map coloured by health, SLO cards and the traffic graph.' },
-  { id: 'incidents', label: 'Incidents', step: '12.6', blurb: 'Every incident with severity, status and time to recover; open one for the agent’s reasoning, evidence and the Approve / Reject buttons.' },
-  { id: 'chaos-lab', label: 'Chaos Lab', step: '12.7', blurb: 'Pick a public scenario and break the shop yourself, then watch OpsPilot detect and diagnose it. On GitHub Pages this replays a recorded incident.' },
-  { id: 'evals', label: 'Evals', step: '12.8', blurb: 'The benchmark of the 12 chaos scenarios: root-cause accuracy, time to detect, remediation success.' },
-  { id: 'architecture', label: 'Architecture', step: '12.8', blurb: 'The interactive system diagram with links to the repository.' },
+  { id: 'overview', label: 'Overview' },
+  { id: 'incidents', label: 'Incidents' },
+  { id: 'chaos-lab', label: 'Chaos Lab' },
+  { id: 'evals', label: 'Evals' },
+  { id: 'architecture', label: 'Architecture' },
 ] as const
 
 export type PageId = (typeof PAGES)[number]['id']
