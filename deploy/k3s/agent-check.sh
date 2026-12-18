@@ -5,7 +5,8 @@
 #   1. an alert becomes an incident (SEV1 for a 5xx signal), its triage step reaches opspilot.timeline, and it is
 #      investigated (9.3): the dependency analysis and the five specialists, evidence from every source;
 #   2. the same message again is a duplicate: nothing changes;
-#   3. another service's alert 30 s later joins the same incident, and that new service starts a second round;
+#   3. another service's alert 30 s later joins the same incident and waits (9.8: no look within 60 s of the last);
+#      the next alert, 90 s in, starts the second round, which takes that service in and says why;
 #   4. the pod is deleted: the new one still has the incident (Postgres checkpoints), and still knows the first alert;
 #   5. the incident history is reachable through the front door (12.2b): POST /graphql lists the incident, the REST
 #      answer leaves out the tools' raw output, GET /graphql is refused;
@@ -64,10 +65,23 @@ until_true /status '.alerts.duplicate >= 1' || fail "the repeated alert was not 
 get "/api/incidents/$incident" | jq -e --argjson n "$steps1" '(.alerts | length) == 1 and (.timeline | length) == $n' \
   > /dev/null || fail "the duplicate changed the incident"
 
-echo "3. Another service's alert 30 s later joins it"
+echo "3. Another service's alert 30 s later joins it and waits; the next, 90 s in, starts the second round"
 send "$(alert "$(uuid)" "$(uuid)" api-gateway latency_p95_s "$(at 30)")"
-until_true "/api/incidents/$incident" ".affected_services == [\"order-service\", \"api-gateway\"] and ($rounds) == 2" \
-  || fail "the second alert didn't join incident $incident, or its new service wasn't investigated"
+# "joined" is counted when the alert's whole graph run is over: a look it started would be on the timeline by then
+until_true /status '.alerts.joined >= 1' || fail "the second alert was not processed"
+get "/api/incidents/$incident" | jq -e "(.affected_services == [\"order-service\", \"api-gateway\"]) and ($rounds) == 1
+    and (.investigated | index(\"api-gateway\") | not)" > /dev/null \
+  || fail "the alert 30 s after the look didn't join incident $incident, or started a round of its own (9.8: it waits)"
+echo "   joined, and waits: 30 s after the last look's moment"
+send "$(alert "$(uuid)" "$(uuid)" order-service error_share_5xx "$(at 90)")"
+until_true /status '.alerts.joined >= 2' || fail "the third alert was not processed"
+get "/api/incidents/$incident" | jq -e "(.alerts | length) == 3 and ($rounds) == 2
+    and (.investigated | index(\"api-gateway\")) != null" > /dev/null \
+  || fail "the alert 90 s in didn't start the round that takes in api-gateway"
+second=$(get "/api/incidents/$incident" | jq -r '[.timeline[] | select(.step == "dependency_analysis")][1].summary')
+[[ $second == "look 2, because a service no look has seen alarmed (api-gateway): "* ]] \
+  || fail "the second round doesn't say why it began: ${second:0:160}"
+echo "   ${second:0:110}"
 steps3=$(get "/api/incidents/$incident" | jq '.timeline | length')
 
 echo "4. The pod is replaced: the incident is still there"
@@ -76,11 +90,11 @@ kubectl delete pod --namespace opspilot-agent "$old" --wait=true
 kubectl rollout status deploy/agent --namespace opspilot-agent --timeout 3m
 connect
 get "/api/incidents/$incident" | jq -e --argjson n "$steps3" \
-    '(.alerts | length) == 2 and (.timeline | length) == $n and .severity == "SEV1"' \
+    '(.alerts | length) == 3 and (.timeline | length) == $n and .severity == "SEV1"' \
   > /dev/null || fail "after the restart incident $incident is gone or changed"
 send "$first"   # the new process has nothing in memory: only Postgres can tell it this one is known
 until_true /status '.alerts.duplicate >= 1' || fail "after the restart the first alert was not recognised"
-get "/api/incidents/$incident" | jq -e '(.alerts | length) == 2' > /dev/null || fail "the replay changed the incident"
+get "/api/incidents/$incident" | jq -e '(.alerts | length) == 3' > /dev/null || fail "the replay changed the incident"
 
 echo "5. The incident history through the front door (12.2b): Traefik -> api-gateway -> the agent, across namespaces"
 door=${FRONT_DOOR:-http://localhost}
