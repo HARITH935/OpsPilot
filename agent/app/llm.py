@@ -10,8 +10,8 @@
   waiting about 5, 10, 20 and 40 s between them (9.7: in the first graded run 5 of 48 calls still failed with 503
   "high demand" after 3 attempts ~7 s apart in all), 60 s per attempt.
 - `Guarded`: the guardrails, in this order: a question answered before comes from the cache (no quota spent);
-  LLM_KILL_SWITCH=true refuses every call; the incident's token budget and the day's; then the model. Every call's
-  tokens go into the ledger, so the day's budget holds across incidents and pod restarts.
+  LLM_KILL_SWITCH=true refuses every call; the look's token budget (9.8: per look, as the steps) and the day's; then
+  the model. Every call's tokens go into the ledger, so the day's budget holds across incidents and pod restarts.
 - `Ledger`: the cache and the day's tokens. Postgres in the cluster (tables agent_llm_cache, agent_llm_usage), in
   memory for tests and the laptop.
 
@@ -41,8 +41,8 @@ from app.tracing import Tracer
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"  # Harith's choice, 2026-12-15: the most free requests a day (ADR 0024)
-INCIDENT_TOKENS = 200_000  # per incident: ~25-30 pieces of evidence (≤ 4 KB each) read ~4 times a look, ~50k tokens;
-#                            up to 3 looks, an earlier look's evidence then read in one-line summaries (9.7)
+LOOK_TOKENS = 200_000  # per look (9.8, ADR 0030; per incident until then): ~25-30 pieces of evidence (≤ 4 KB each)
+#                        read ~4 times, ~50-80k tokens; at most 3 looks, so ≤ 600k for an incident
 DAILY_TOKENS = 3_000_000  # per day (UTC), all incidents together
 MAX_OUTPUT_TOKENS = 4_096  # an answer is a few hypotheses or one tool call: far below this
 CALL_TIMEOUT_S = 60  # per attempt; a long prompt can take Gemini 10-30 s
@@ -361,7 +361,7 @@ class LlmCounters:
     calls: int = 0  # answered by the model
     tokens: int = 0
     cache_hits: int = 0
-    refused: dict[str, int] = field(default_factory=lambda: dict.fromkeys(("kill_switch", "incident", "daily"), 0))
+    refused: dict[str, int] = field(default_factory=lambda: dict.fromkeys(("kill_switch", "look", "daily"), 0))
     failed: int = 0  # the model was asked but gave no usable answer
 
 
@@ -371,7 +371,7 @@ class Guarded:
         model: Model,
         ledger: Ledger,
         kill_switch: bool = False,
-        incident_tokens: int = INCIDENT_TOKENS,
+        look_tokens: int = LOOK_TOKENS,
         daily_tokens: int = DAILY_TOKENS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         tracer: Tracer | None = None,
@@ -380,7 +380,7 @@ class Guarded:
         self.model = model
         self.ledger = ledger
         self.kill_switch = kill_switch
-        self.incident_tokens = incident_tokens
+        self.look_tokens = look_tokens
         self.daily_tokens = daily_tokens
         self._clock = clock
         self.tracer = tracer or Tracer()  # Langfuse, or nothing (9.5)
@@ -389,7 +389,7 @@ class Guarded:
         self._lock = threading.Lock()
 
     def ask(self, request: LlmRequest, spent: int) -> LlmAnswer:
-        """`spent`: what this incident has used so far (IncidentState.token_usage). One Langfuse generation per
+        """`spent`: what this look has used so far (reasoning.look_tokens). One Langfuse generation per
         question: the prompt in, the answer out, its tokens; a refusal a WARNING, a failure an ERROR, each with why."""
         with self.tracer.observe(
             f"llm {request.purpose}",
@@ -423,9 +423,9 @@ class Guarded:
             self._refuse("kill_switch")
             raise LlmRefused("the LLM is switched off (LLM_KILL_SWITCH=true)")
         need = request.estimate()
-        if spent + need > self.incident_tokens:
-            self._refuse("incident")
-            raise LlmRefused(f"the incident's token budget: {spent} used + ~{need} > {self.incident_tokens}")
+        if spent + need > self.look_tokens:
+            self._refuse("look")
+            raise LlmRefused(f"the look's token budget: {spent} used + ~{need} > {self.look_tokens}")
         day = self._clock().astimezone(UTC).date()
         today = self.ledger.spent(day)
         if today + need > self.daily_tokens:
@@ -456,7 +456,7 @@ class Guarded:
 
 def llm_from_env(env: Mapping[str, str], ledger: Ledger, tracer: Tracer | None = None) -> Guarded | None:
     """The guarded model if the pod has a key (GEMINI_API_KEY), else None: the investigation then stops at the
-    evidence, as in 9.3. GEMINI_MODEL, LLM_KILL_SWITCH, LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS as in the chart.
+    evidence, as in 9.3. GEMINI_MODEL, LLM_KILL_SWITCH, LLM_LOOK_TOKENS, LLM_DAILY_TOKENS as in the chart.
     MCP_RECORD_DIR (CI): the answers are recorded there too, as gemini.jsonl beside the tools' recordings."""
     key = env.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -466,7 +466,7 @@ def llm_from_env(env: Mapping[str, str], ledger: Ledger, tracer: Tracer | None =
         Gemini(key, env.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL),
         ledger,
         kill_switch=env.get("LLM_KILL_SWITCH", "").strip().lower() == "true",
-        incident_tokens=int(env.get("LLM_INCIDENT_TOKENS") or INCIDENT_TOKENS),
+        look_tokens=int(env.get("LLM_LOOK_TOKENS") or LOOK_TOKENS),
         daily_tokens=int(env.get("LLM_DAILY_TOKENS") or DAILY_TOKENS),
         tracer=tracer,
         recorder=LlmRecorder(Path(record) / RECORD_FILE) if record else None,

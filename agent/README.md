@@ -4,7 +4,7 @@ Investigates each `AnomalyDetected` the detector publishes and, by the end of Ph
 evidence (Part B §B5, [ADR 0024](../docs/adr/0024-phase9-foundations.md)). Python 3.11, FastAPI, LangGraph with
 Postgres checkpoints, Kafka in and out.
 
-**Steps 9.1–9.7 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
+**Steps 9.1–9.8 (this far):** the service and its first node, triage (9.1); the five read-only tool servers
 (9.2, [mcp_servers/](mcp_servers/README.md)); the investigation without an LLM (9.3): the dependency graph, the root
 candidates and evidence from five specialists, each piece with its exact query; the LLM's part (9.4): Gemini forms
 hypotheses from that evidence, a second call reviews them, up to 3 targeted probes, and a root cause only when the
@@ -15,7 +15,9 @@ end to end from the detector's own alerts, with the lab's fault switches hidden 
 ([results](results/chaos-2026-12-16/README.md); why in known gap 7). General fixes since (9.7,
 [ADR 0028](../docs/adr/0028-a-second-look.md)): up to 3 looks per incident, logs and traces before vs now, a reviewer
 that names the strongest alternative and a probe in every look, categories that don't overlap. **The second graded
-run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gaps 7 and 8).
+run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gap 7). Then (9.8,
+[ADR 0030](../docs/adr/0030-an-alarm-after-healed.md)): an alarm after a "transient" conclusion starts a look, no look
+within a minute of the last, the token budget per look. The third graded run: pending.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -28,7 +30,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
                          (Gemini)     (Gemini)   └─► probe (one tool call Gemini picks) ─► verifier
                                                      (once in every look, then while < 0.7; ≤ 3 per look)
 
-  a look: the first alert · an alert from a service no look has seen · alarms 5 min past the last look (≤ 3 looks)
+  a look: the first alert · an alert from a service no look has seen · an alarm after a "transient" conclusion ·
+          alarms 5 min past the last look (≤ 3 looks; none within 60 s of the last, the alarms wait for the next)
 
   Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
@@ -40,9 +43,9 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/store.py` | Postgres tables `agent_incidents` + `agent_alerts`: which incident an alert joins, and a redelivered alert lands where it did the first time; since 12.2 also the incident's summary row (the list's read model, keyset pagination); the same rules in memory for tests |
 | `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes; with a tracer, a span around every node |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
-| `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather; when to look again (9.7); logs and traces for the last 5 minutes and the 15 before, each error "new" or "×N before" |
+| `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather; when to look again (9.7, 9.8) and why, on the timeline; logs and traces for the last 5 minutes and the 15 before, each error "new" or "×N before" |
 | `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason; `describe()` lists every tool as its server declares it (for the probe) |
-| `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the incident's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |
+| `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the look's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |
 | `app/tracing.py` | Langfuse Cloud through its SDK (OpenTelemetry underneath): the incident's trace (its id derived from the incident id), the alert's root, node spans, tool observations; nothing without the keys; `python -m app.tracing <incident>` reads a trace back (CI) |
 | `app/reasoning.py` | the reasoning nodes: hypotheses, verifier (with the strongest alternative), probe, conclude; the code checks on every answer (cited ids exist, known service and category, "unsure" never confident) and the routes: a probe in every look, then ≤ 3, 25 steps per look; what a later look is told |
 | `app/consumer.py` | one message → one step (the incident's list row and the cache follow every graph step, 12.6a); the Kafka loop (offset committed after the step is saved; database away → the same message again in 5 s; a bug → the loop stops, liveness fails, the pod restarts) |
@@ -73,8 +76,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   checks again: an id that doesn't exist is removed, a hypothesis left without support is dropped, and only a
   "supported" verdict with confidence ≥ 0.7 makes a root cause; otherwise the incident is escalated with the reason.
 - **A small free quota, guarded** (Gemini's free tier, `gemini-3.5-flash-lite`): an identical question is answered from
-  the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per incident, 3 000 000 a day; at most 3 looks
-  per incident, each with at most 3 probes and 25 graph steps (9.7). In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
+  the cache; `LLM_KILL_SWITCH=true` stops every call; 200 000 tokens per look (9.8; per incident until then), 3 000 000 a
+  day; at most 3 looks per incident, each with at most 3 probes and 25 graph steps (9.7). In CI only one alert per run reaches the model (`agent-check.sh` runs with the switch on).
 - **Every investigation can be replayed.** In CI the tools' HTTP answers and the model's answers are saved beside the
   alert and the incident: a cassette (`tests/data/cassettes/`). Replayed, the tool servers answer from it and a
   `ReplayModel` answers each question by its hash (system instruction, prompt, schema, tools): the same incident, no
@@ -119,14 +122,16 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    (2026-12-17, [results](results/chaos-2026-12-17/README.md)), on the same 12 scenarios: **3 of 12**, the right
    service 10 of 12, no call lost, 32 probes. The false alarms before a fault are still the largest loss (5 graded
    incidents), and C12's provider now reads as `config_error`.
-8. **The per-incident token budget is too small for 9.7's looks.** 200 000 tokens refused the last review of C05 and
-   C06 in the second graded run, after both had the right answer (0.90 / 0.80), so they escalated at 0.69. A look now
-   asks at least 4 questions (~10–30k tokens each) and an incident may have 3. Raising the budget is a decision of its
-   own: it is the guardrail on the free tier's daily tokens.
+8. **A waiting service may get no look** (9.8). An alarm within 60 s of the last look waits for the next alert; the
+   graph runs on alerts and has no timer, so if none comes, that service is never looked at. Replayed on the second
+   graded run's alerts: 2 incidents would end so (C01, C12), both with a follower of the service already concluded,
+   no grade changed. A root service alarming inside that minute could be missed the same way. (Until 9.8 this gap was
+   the per-incident token budget, which refused C05's and C06's last review after both had the right answer; it now
+   counts per look.)
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 293 tests; the 17 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 297 tests; the 17 on Postgres skip here
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded

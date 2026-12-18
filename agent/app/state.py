@@ -126,6 +126,9 @@ def add_steps(have: int, new: int) -> int:
 
 
 Severity = Literal["SEV1", "SEV2", "SEV3"]
+# Why a look began (9.8, ADR 0030): an incident's first alert; a service no look has seen; an alarm after the newest
+# look concluded "transient" (healed by itself: an alarm after that contradicts it); alarms that went on 5 minutes
+LookCause = Literal["first_alert", "new_service", "after_transient", "alarms_went_on"]
 
 
 class IncidentState(BaseModel):
@@ -153,6 +156,8 @@ class IncidentState(BaseModel):
     look_at: datetime | None = None  # the moment the latest look examined: its newest alert's window end
     look_step: int = 0  # step_count when the latest look began: its 25 steps count from here
     look_evidence: int = 0  # how many evidence items came before the latest look (earlier looks', shown in short)
+    look_tokens: int = 0  # token_usage when the latest look began: its token budget counts from here (9.8, ADR 0030)
+    look_cause: LookCause | None = None  # why the latest look began (9.8): one after "transient" is told so
     concluded: list[str] = []  # each finished look's conclusion, oldest first: what a later look is told
     similar_incidents: list[dict[str, object]] = []
     plan: RemediationPlan | None = None

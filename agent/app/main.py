@@ -12,7 +12,7 @@ PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD   the database, read by libpq its
 GEMINI_API_KEY           the LLM (9.4); without it the investigation stops at the evidence
 GEMINI_MODEL             default gemini-3.5-flash-lite
 LLM_KILL_SWITCH          true: no model call at all (incidents are escalated, the reason on their timeline)
-LLM_INCIDENT_TOKENS, LLM_DAILY_TOKENS   the token budgets (defaults 200 000 per incident, 3 000 000 a day, UTC)
+LLM_LOOK_TOKENS, LLM_DAILY_TOKENS       the token budgets (defaults 200 000 per look, 3 000 000 a day, UTC)
 LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY   tracing to Langfuse Cloud (9.5); without them nothing is traced
 LANGFUSE_BASE_URL        default https://cloud.langfuse.com (EU); LANGFUSE_TRACING_ENVIRONMENT, LANGFUSE_RELEASE
 REDIS_CONTROL_HOST, REDIS_CONTROL_PORT (6379), REDIS_CONTROL_PASSWORD   the control-plane Redis behind GraphQL (12.3,

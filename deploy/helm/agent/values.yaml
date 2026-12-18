@@ -45,7 +45,7 @@ llm:
   apiKeySecret: ""                  # e.g. agent-gemini
   model: gemini-3.5-flash-lite      # Harith's choice (2026-12-15): the most free requests a day
   killSwitch: false                 # true: no model call at all; incidents are escalated with the reason
-  incidentTokens: 200000            # per incident: ~25 pieces of evidence (≤ 4 KB each) read 2-8 times
+  lookTokens: 200000                # per look (ADR 0030), ≤ 3 looks an incident: ~25 pieces of evidence read ~4 times
   dailyTokens: 3000000              # per day (UTC), all incidents together
 
 # Tracing to Langfuse Cloud (9.5): every incident one trace. Without the Secret nothing is traced or sent.

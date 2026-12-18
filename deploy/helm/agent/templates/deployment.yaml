@@ -104,8 +104,8 @@ spec:
               value: {{ .Values.llm.model | quote }}
             - name: LLM_KILL_SWITCH     # true: not one model call (CLAUDE.md §9); incidents are escalated instead
               value: {{ .Values.llm.killSwitch | quote }}
-            - name: LLM_INCIDENT_TOKENS
-              value: {{ .Values.llm.incidentTokens | int | quote }}
+            - name: LLM_LOOK_TOKENS     # the token budget of one look (9.8: per look, as the 25 steps)
+              value: {{ .Values.llm.lookTokens | int | quote }}
             - name: LLM_DAILY_TOKENS
               value: {{ .Values.llm.dailyTokens | int | quote }}
             # Langfuse (9.5): both keys from one Secret, or no tracing at all

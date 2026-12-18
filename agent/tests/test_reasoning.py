@@ -312,6 +312,78 @@ def test_a_later_look_is_told_the_earlier_conclusion_and_sees_its_evidence_in_sh
     assert look_steps(state) == 12  # dependency analysis … conclude, the second look's own
 
 
+def look(category: str, verdict: str = "supported") -> list[Step]:
+    """One whole look's answers: a hypothesis, a review, the look's probe, the review after it."""
+    return [
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", category, 0.8, ROLLOUT)]},
+        lambda r: {"reviews": [review(r, "h1", verdict, 0.85, ROLLOUT)]},
+        PROBE,
+        lambda r: {"reviews": [review(r, "h1", verdict, 0.85, ROLLOUT)]},
+    ]
+
+
+def alarms(model: Scripted, *seconds: int, llm: Guarded | None = None) -> IncidentState:
+    """The same service alarming at these offsets (seconds after the first alert), each alert through the graph."""
+    graph, llm = build_graph(InMemorySaver(serde=serializer())), llm or Guarded(model, MemoryLedger())
+    for n, s in enumerate(seconds):
+        alert = make_alert(f"e{n}", service="api-gateway", features=("error_share_5xx",), at=timedelta(seconds=s))
+        state = run_alert(graph, "inc-1", alert, FakeTools(), llm)
+    return state
+
+
+def test_an_alarm_after_a_transient_conclusion_gets_a_look_and_is_told_why() -> None:
+    """9.8 (ADR 0030), C08 in the second graded run: a false alarm's look concluded "transient" (healed by itself);
+    the fault's alarm from the same service 1.5 min later started no look (same service, not 5 minutes on), so
+    "transient" stood. An alarm after "transient" contradicts it: a look, once the alarms are GATHER on, told why."""
+    model = Scripted(*look("transient"), *look("faulty_release"))
+    state = alarms(model, 0, 30, 120)  # 30 s: gathering; 120 s: a look (the 5-minute rule alone would wait)
+
+    assert state.looks == 2 and state.look_cause == "after_transient" and len(model.asked) == 8
+    assert state.root_cause is not None and state.root_cause.category == "faulty_release"
+    why = 'This look began because the detector alarmed again after look 1 concluded "transient"'
+    assert why not in model.asked[0].prompt and why in model.asked[4].prompt
+    assert all(why in q.prompt for q in model.asked[4:])  # every question of the look (the probe's too)
+    analyses = [e.summary for e in state.timeline if e.step == "dependency_analysis"]
+    assert analyses[0].startswith("look 1, because the first alert: ")
+    assert analyses[1].startswith('look 2, because an alarm after look 1 concluded "transient": ')
+
+
+def test_after_any_other_conclusion_the_same_alarm_waits_for_the_five_minutes() -> None:
+    """Only "transient" claims the trouble is over: a diagnosed fault or an escalation is not contradicted by more
+    alarms, so they still get the next look from 9.7's rules (a new service, or 5 minutes on)."""
+    for verdict, status in (("supported", "diagnosed"), ("refuted", "escalated")):
+        alone = Scripted(*look("faulty_release", verdict))
+        assert alarms(alone, 0).status == status
+        model = Scripted(*look("faulty_release", verdict))
+        state = alarms(model, 0, 120)
+        assert state.looks == 1 and len(model.asked) == len(alone.asked), verdict  # no second look, nothing asked
+    model = Scripted(*look("faulty_release"), *look("faulty_release"))
+    assert alarms(model, 0, 120, 300).look_cause == "alarms_went_on"  # 5 minutes on: 9.7's look
+    assert "This look began because" not in model.asked[4].prompt  # told only after "transient"
+
+
+def test_each_look_has_its_own_token_budget() -> None:
+    """9.8 (ADR 0030): C05 and C06 had the right answer in the second graded run when the incident-wide budget
+    refused their last review. The budget now counts per look, as the 25 steps do: a later look starts from 0."""
+    spent: list[int] = []
+
+    class Watched(Guarded):
+        def ask(self, request: LlmRequest, spent_so_far: int) -> Any:  # type: ignore[override]
+            spent.append(spent_so_far)
+            return super().ask(request, spent_so_far)
+
+    model = Scripted(*look("transient"), *look("faulty_release"))
+    state = alarms(model, 0, 120, llm=Watched(model, MemoryLedger()))
+    assert state.token_usage == 8_000 and state.look_tokens == 4_000  # the second look began after 4 answers
+    assert spent == [0, 1_000, 2_000, 3_000, 0, 1_000, 2_000, 3_000]
+
+    one_look = max(q.estimate() for q in model.asked) + 3_000  # the largest question on top of a look's 3 answers
+    model = Scripted(*look("transient"), *look("faulty_release"))
+    state = alarms(model, 0, 120, llm=Guarded(model, MemoryLedger(), look_tokens=one_look))
+    assert len(model.asked) == 8 and state.status == "diagnosed"
+    assert 7_000 + model.asked[7].estimate() > one_look  # counted incident-wide, its last question would be refused
+
+
 def test_answers_in_odd_shapes_are_survived_not_crashed_on() -> None:
     """The schema makes these unlikely, but a crash here would stop the consumer loop, and the cached answer would
     crash it again after every restart."""

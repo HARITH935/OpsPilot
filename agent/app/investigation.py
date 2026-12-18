@@ -20,7 +20,8 @@ and checks hypotheses from it.
 
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
 and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0028): its first alert, an alert
-from a service no look has seen, or alarms that go on past the last look's 5 minutes. Kubernetes and GitHub keep
+from a service no look has seen, or alarms that go on past the last look's 5 minutes; since 9.8 (ADR 0030) also an
+alarm after the newest look concluded "transient", and no look within a minute of the last. Kubernetes and GitHub keep
 their own history (restarts, events, revisions).
 Every answer becomes an `Evidence` item with the exact query and the tool's answer (`detail`); a failed call too
 ("no answer: ..."), so a missing source is visible instead of silent.
@@ -38,7 +39,7 @@ from langgraph.runtime import Runtime
 
 from app.dependencies import Link, analyse
 from app.llm import Guarded
-from app.state import Alert, Evidence, IncidentState, TimelineEntry
+from app.state import Alert, Evidence, IncidentState, LookCause, TimelineEntry
 from app.tools import ToolAnswer, Tools
 from mcp_servers.common import iso
 
@@ -51,6 +52,9 @@ ERROR_GROUPS = 30  # error patterns listed per window (the tool's most): a patte
 MAX_TARGETS = 3  # services the specialists look at in one look
 MAX_LOOKS = 3  # 9.7: looks per incident
 RELOOK = RECENT  # alarms that go on this long after the last look's moment: its "last 5 minutes" are over
+# 9.8 (ADR 0030): no look starts within this of the last look's moment; the alarms gather and the next look takes
+# them all (the second graded run spent two of C07's three looks 30 s apart, before its fault had fully shown)
+GATHER = timedelta(seconds=60)
 SLO_ERROR_SHARE = 0.01  # B3: error rate < 1 %
 SLO_P95_S = 0.3  # B3: p95 latency < 300 ms
 
@@ -100,15 +104,47 @@ class Context:
 
 # ── When ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def should_investigate(state: IncidentState, tools: Tools | None) -> bool:
-    """A look on the incident's first alert; another when an alert brings a service no look has seen, or when the
-    alarms go on: an alert whose window ends RELOOK or more after the moment the last look examined, so its "last 5
-    minutes" no longer overlap (9.7: the first graded run looked once, ~1 minute in, when a building fault looked
-    healed). At most MAX_LOOKS. Event time, not the clock: a replay decides the same."""
+    return look_cause(state, tools) is not None
+
+
+def look_cause(state: IncidentState, tools: Tools | None) -> LookCause | None:
+    """Why the incident gets a look now, or None. A look on its first alert. A later one only once the alarms are
+    GATHER past the last look's moment (9.8), and then when they bring a service no look has seen; when the newest
+    look concluded "transient" (9.8: healed by itself, so an alarm after it contradicts it; in the second graded run
+    C08's fault alarmed 1.5 min after a false alarm's "transient" and got no look); or when they go on: an alert whose
+    window ends RELOOK or more after the last look's moment, so its "last 5 minutes" no longer overlap (9.7). At most
+    MAX_LOOKS. Event time, not the clock: a replay decides the same."""
     if tools is None or state.looks >= MAX_LOOKS:
-        return False
+        return None
+    if state.look_at is None:
+        return "first_alert"
+    at = anchor(state)
+    if at < state.look_at + GATHER:
+        return None
     if not set(state.affected_services) <= set(state.investigated):
-        return True
-    return state.look_at is not None and anchor(state) >= state.look_at + RELOOK
+        return "new_service"
+    if healed(state):
+        return "after_transient"
+    return "alarms_went_on" if at >= state.look_at + RELOOK else None
+
+
+def healed(state: IncidentState) -> bool:
+    """The newest look's conclusion: a disruption that healed by itself and does not continue."""
+    return state.status == "diagnosed" and state.root_cause is not None and state.root_cause.category == "transient"
+
+
+def cause_line(state: IncidentState, cause: LookCause) -> str:
+    """Why this look began, in words, for the timeline."""
+    match cause:
+        case "first_alert":
+            return "the first alert"
+        case "new_service":
+            new = [s for s in state.affected_services if s not in state.investigated]
+            return f"a service no look has seen alarmed ({', '.join(new)})"
+        case "after_transient":
+            return f'an alarm after look {state.looks} concluded "transient"'
+        case "alarms_went_on":
+            return f"the alarms went on {RECENT_MIN} min past look {state.looks}'s moment"
 
 
 def anchor(state: IncidentState) -> datetime:
@@ -123,6 +159,8 @@ def targets_of(state: IncidentState) -> list[str]:
 # ── Nodes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     tools = _tools(runtime)
+    cause = look_cause(state, tools) or "first_alert"  # only reached when there is one (graph._after_triage)
+    why = f"look {state.looks + 1}, because {cause_line(state, cause)}"
     at = anchor(state)
     links_answer = tools.call("jaeger", "service_dependencies", {"minutes": WINDOW_MIN, "end": iso(at)})
     errors = tools.call("prometheus", "query_promql", {"query": SLO_ERRORS, "at": iso(at)})
@@ -146,16 +184,18 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
     ]
     failing_line = ", ".join(f"{s} ({x:.3g}×)" for s, x in sorted(failing.items(), key=lambda i: -i[1])) or "none"
     summary = (
-        f"failing: {failing_line}; root candidates: {', '.join(result.root_candidates)}; "
+        f"{why}: failing: {failing_line}; root candidates: {', '.join(result.root_candidates)}; "
         f"blast radius: {', '.join(result.blast_radius)}; looking at: {', '.join(targets)}"
     )
     return {
         "status": "investigating",
-        # a new look (9.7): its own steps and probes; what came before it is the earlier looks'
+        # a new look (9.7): its own steps, probes and (9.8) tokens; what came before it is the earlier looks'
         "looks": state.looks + 1,
         "look_at": at,
         "look_step": state.step_count,
         "look_evidence": len(state.evidence),
+        "look_tokens": state.token_usage,
+        "look_cause": cause,
         "probes": 0,
         "next_check": "",
         "alternative": "",
