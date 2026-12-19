@@ -240,6 +240,11 @@ class Incident:
         p = state.plan
         return RemediationPlan(action=p.action, target=p.target, params=p.params, risk=p.risk, rationale=p.rationale)
 
+    @strawberry.field(description="The postmortem in markdown, once a carried-out plan's recovery was judged (10.5)")
+    async def postmortem(self, info: Ctx) -> str | None:
+        state = await _state(info, str(self.id))
+        return state.postmortem or None if state else None
+
     @strawberry.field
     async def blast_radius(self, info: Ctx) -> list[str]:
         state = await _state(info, str(self.id))

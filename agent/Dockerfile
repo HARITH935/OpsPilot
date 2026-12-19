@@ -46,6 +46,8 @@ COPY --from=python /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem
 WORKDIR /srv
 COPY app/ ./app/
 COPY mcp_servers/ ./mcp_servers/
+# The executor (10.3, ADR 0032): the same image, started as python -m executor.main in its own pod
+COPY executor/ ./executor/
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

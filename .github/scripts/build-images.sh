@@ -137,10 +137,11 @@ if $AGENT_TOO; then
 
   echo "::group::agent: the app and its tool servers import (as the image's own user, read-only, without the test packages)"
   # The whole app with only its runtime packages, the two compiled parts it can't run without: libpq (psycopg's
-  # binary build) and librdkafka (confluent-kafka), and the five MCP tool servers (9.2) with the MCP SDK. Nothing
+  # binary build) and librdkafka (confluent-kafka), the five MCP tool servers (9.2) with the MCP SDK, and the executor
+  # (10.3: the same image runs it in its own pod). Nothing
   # connects: no database, Kafka or Prometheus is needed here.
   imported=$(docker run --rm --read-only --entrypoint python "scan/$AGENT:$TAG" -c \
-    "import importlib.metadata as m, app.main, psycopg, confluent_kafka, mcp_servers.check; import mcp_servers.prometheus, mcp_servers.loki, mcp_servers.jaeger, mcp_servers.kubernetes, mcp_servers.github; import ssl; print('agent', psycopg.pq.__impl__, 'libpq', psycopg.pq.version() // 10000, 'librdkafka', confluent_kafka.libversion()[0], 'mcp', m.version('mcp'), 'cas', ssl.create_default_context().cert_store_stats()['x509_ca'])" 2>&1 || true)
+    "import importlib.metadata as m, app.main, psycopg, confluent_kafka, mcp_servers.check; import mcp_servers.prometheus, mcp_servers.loki, mcp_servers.jaeger, mcp_servers.kubernetes, mcp_servers.github; import executor.main; import ssl; print('agent', psycopg.pq.__impl__, 'libpq', psycopg.pq.version() // 10000, 'librdkafka', confluent_kafka.libversion()[0], 'mcp', m.version('mcp'), 'cas', ssl.create_default_context().cert_store_stats()['x509_ca'])" 2>&1 || true)
   echo "$imported"
   # cas: the public CAs Python trusts by default (HTTPS to GitHub); without the bundle it would be 0
   if ! grep -qE '^agent binary libpq [0-9]+ librdkafka [0-9.]+ mcp [0-9.]+ cas [0-9]{2,}$' <<<"$imported"; then

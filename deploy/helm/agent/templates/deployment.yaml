@@ -133,6 +133,16 @@ spec:
                   name: {{ $.Values.controlCache.passwordSecret }}
                   key: password
             {{- end }}
+            # The executor (10.3): it carries out approved plans; both pods read the same token (executor.yaml)
+            {{- if .Values.executor.enabled }}
+            - name: EXECUTOR_URL
+              value: "http://{{ .Chart.Name }}-executor.{{ .Release.Namespace }}.svc:{{ .Values.executor.port }}"
+            - name: EXECUTOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Chart.Name }}-executor-token
+                  key: token
+            {{- end }}
             - name: LANGFUSE_BASE_URL
               value: {{ .Values.langfuse.baseUrl | quote }}
             - name: LANGFUSE_RELEASE    # the image, so a trace says which code made it

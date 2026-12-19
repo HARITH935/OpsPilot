@@ -38,6 +38,7 @@ from typing import Any, Literal
 from langgraph.runtime import Runtime
 
 from app.dependencies import Link, analyse
+from app.executor_client import Executor
 from app.llm import Guarded
 from app.state import Alert, Evidence, IncidentState, LookCause, TimelineEntry
 from app.tools import ToolAnswer, Tools
@@ -96,6 +97,9 @@ class Context:
 
     tools: Tools | None = None  # None: no investigation (local runs without the tool servers, 9.1's tests)
     llm: Guarded | None = None  # None: the investigation stops at the evidence (no GEMINI_API_KEY), as in 9.3
+    executor: Executor | None = (
+        None  # 10.3: the pod that may change the cluster; None: approved plans aren't carried out
+    )
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 

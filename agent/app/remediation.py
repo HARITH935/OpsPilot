@@ -1,7 +1,7 @@
 """From a diagnosis to a proposed fix, and the human's yes or no (Phase 10.1 + 10.2, ADR 0031):
 
     conclude → plan ─┬─ (nothing to approve: escalated, or NO_ACTION) ──────────→ END
-                     └─ (an action) → human_approval (LangGraph interrupt) ───────→ END   (10.3: → executor)
+                     └─ (an action) → human_approval (LangGraph interrupt) ─→ (approved) app/execution.py
 
 `plan` is rules, not the LLM: a table from the diagnosed category to one action (B6's catalogue), and a risk score
 anyone can recompute by hand. The same diagnosis always gives the same plan, it costs no tokens, and a test can
@@ -9,7 +9,7 @@ pin every row. The model's work stays in the diagnosis; what to DO about a diagn
 
 `human_approval` pauses the incident's thread with LangGraph's `interrupt()`: the checkpoint keeps the question until
 an admin answers (POST /api/incidents/{id}/approve|reject) or a newer look replaces the plan. Nothing here changes the
-cluster: approving only records the decision (the executor is 10.3).
+cluster here: approving records the decision, and app/execution.py carries it out (10.3).
 """
 
 from __future__ import annotations
@@ -144,7 +144,10 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
             f"plan {plan_id(plan)}: {plan.action} {plan.target}, risk {plan.risk}; waiting for approval. "
             f"{plan.rationale}"
         )
-    return _step(runtime, "plan", summary, plan=plan, approval=approval)
+    if decided:
+        return _step(runtime, "plan", summary, plan=plan, approval=approval)
+    # A new plan starts its own cycle (10.3): an earlier plan's action and its outcome don't stand for this one
+    return _step(runtime, "plan", summary, plan=plan, approval=approval, executed_at=None, recovered=None)
 
 
 def after_plan(state: IncidentState) -> str:

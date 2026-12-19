@@ -62,6 +62,22 @@ controlCache:
   port: 6379
   passwordSecret: redis-control
 
+# The executor (10.3, ADR 0032): a second Deployment from the same image (python -m executor.main), the one pod that may
+# change the shop. Its Role in `namespace` names exactly the objects below (resourceNames), its code has the same list,
+# and only the agent may call it (its NetworkPolicy, and a token from a Secret Helm generates once and keeps).
+executor:
+  enabled: true
+  port: 9100
+  namespace: opspilot-apps
+  deployments: [api-gateway, order-service, inventory-service, payment-service]   # rollback, restart, scale (their HPAs)
+  statefulsets: [redis]                                                             # scale only (C09: back from 0)
+  resources:
+    requests:
+      cpu: 10m          # idle but for a patch now and then and the recovery check's question every 15 s
+      memory: 96Mi      # Python + FastAPI + uvicorn, without LangGraph or the Kafka and Postgres clients
+    limits:
+      memory: 192Mi
+
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
 resources:

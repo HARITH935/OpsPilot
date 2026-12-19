@@ -13,3 +13,17 @@ app.kubernetes.io/part-of: opspilot
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end }}
+
+{{/* The executor's pod (10.3): its own name, so nothing that lets the agent in (Postgres', Kafka's rules) lets it in */}}
+{{- define "agent.executorSelectorLabels" -}}
+app.kubernetes.io/name: {{ .Chart.Name }}-executor
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "agent.executorLabels" -}}
+{{ include "agent.executorSelectorLabels" . }}
+app.kubernetes.io/version: {{ .Values.image.tag | quote }}
+app.kubernetes.io/part-of: opspilot
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+{{- end }}
