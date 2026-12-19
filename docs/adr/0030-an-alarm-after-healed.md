@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Harith, 2026-12-18: "B" = one more round of general fixes and a third graded run; then
   "Per look", "Alarm refutes healed", "Gather 60 s", "Start when green")
+  · decision 3 (looks a minute apart) withdrawn 2026-12-19 (Harith: "ok"; addendum 2)
 - **Date:** 2026-12-18
 - **Builds on:** [ADR 0028](0028-a-second-look.md) and its addendum 1 (the second graded run: 3 of 12)
 - **Changes:** Part B §B5.2 (when the graph looks again; the guardrails' per-incident token budget becomes per look)
@@ -78,3 +79,15 @@ graded:
   a look, the risk named above. 5 incidents ended with an alarmed service unlooked (2 predicted from run 2's alerts).
 - "transient" is now the most common wrong answer (C02, C03, C04, C09). Three runs: 2, 3, 3; the fixes move single
   scenarios about as much as a run's own variation does.
+
+## Addendum 2 (2026-12-19): decision 3 withdrawn; Phase 9 closes
+Harith, 2026-12-19 ("ok" to both): **decision 3 (no look within 60 s of the last) is withdrawn**, and Phase 9 closes
+with its target missed three times (2, 3, 3 of 12), reported.
+- **Why withdraw it:** its known cost happened in the third run, to a root service (C03's order-service alarmed in
+  the same poll as the first look's alert and was never looked at), and more often than predicted (5 incidents, not
+  2). Its gain (C07's looks spread out) didn't show: C07 was wrong in all three runs.
+- **Now:** a service no look has seen gets a look as soon as it alarms, as in 9.7. Decisions 1 (the budget per look)
+  and 2 (an alarm after "transient") stay. A test with C03's timing fails if the wait comes back; `agent-check.sh`
+  step 3 again expects the alert 30 s later to start the second round at once.
+- **Not re-graded:** run 3's grade stays as it is. No fourth run: more rounds on the same 12 scenarios would drift
+  towards tuning to the test, and a change of one scenario is within a run's own variation.

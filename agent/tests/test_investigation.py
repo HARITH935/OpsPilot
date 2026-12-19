@@ -17,7 +17,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.graph import build_graph, run_alert, serializer
 from app.investigation import (
     BEFORE_MIN,
-    GATHER,
     MAX_LOOKS,
     METRICS,
     RECENT_MIN,
@@ -220,25 +219,17 @@ def test_alarms_that_go_on_get_another_look_at_most_three() -> None:
     assert asked == {T0 + timedelta(minutes=10), T0 + timedelta(minutes=5)}  # its last 5 minutes, and the 15 before
 
 
-def test_a_new_service_alarming_within_a_minute_waits_for_the_next_look() -> None:
-    """9.8 (ADR 0030), C07 in the second graded run: a new service alarmed 30 s after a look began and got a look of
-    its own, so two of the three looks were spent 30 s apart. Now alarms within GATHER of the last look's moment wait;
-    the next alert after it (from any service) starts the look that takes them in."""
+def test_a_new_service_alarming_in_the_same_poll_gets_a_look_at_once() -> None:
+    """C03 in the third graded run (ADR 0030 addendum 2): order-service, the root, alarmed in the same detector poll as
+    the first look's alert. 9.8 held it back for 60 s, no alert came after, and it was never looked at. A service no
+    look has seen gets a look as soon as it alarms, and that look says why it began."""
     tools = FakeTools()
     first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
-    soon = make_alert("e2", service="payment-service", features=("restarts",), at=timedelta(seconds=30))
-    state = investigate(tools, first, soon)
-    assert state.looks == 1 and "payment-service" in state.affected_services  # joined, not looked at yet
-    assert "payment-service" not in state.investigated
-
-    later = make_alert("e3", service="api-gateway", features=("error_share_5xx",), at=timedelta(minutes=2))
-    state = investigate(FakeTools(), first, soon, later)
+    same_poll = make_alert("e2", service="payment-service", features=("restarts",))  # the same window end
+    state = investigate(tools, first, same_poll)
     assert state.looks == 2 and state.look_cause == "new_service" and "payment-service" in state.investigated
     second = [e for e in state.timeline if e.step == "dependency_analysis"][1]
     assert second.summary.startswith("look 2, because a service no look has seen alarmed (payment-service): failing:")
-
-    at_the_minute = make_alert("e4", service="payment-service", features=("restarts",), at=GATHER)
-    assert investigate(FakeTools(), first, at_the_minute).looks == 2  # GATHER itself is late enough
 
 
 def test_each_look_has_its_own_steps() -> None:
@@ -282,8 +273,7 @@ def test_before_and_now_mark_what_is_new() -> None:
 
 def test_a_second_round_adds_no_second_copy_of_the_evidence() -> None:
     """Kubernetes and GitHub are asked without a moment (`get_pods({})`, `rollout_history`): a second look asks them
-    the same and gets the same answers, which must not become a second copy (9.8: a second look is at least GATHER
-    later, so this is the case that remains)."""
+    the same and gets the same answers, which must not become a second copy."""
     tools = FakeTools()
     first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
     later = make_alert("e2", service="payment-service", features=("restarts",), at=timedelta(minutes=2))
