@@ -1,0 +1,36 @@
+{
+  "id": "C04",
+  "root_service": "payment-service",
+  "category": "network_latency",
+  "passed": true,
+  "started_at": "2026-12-18T08:58:52+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-18T09:10:52+00:00",
+  "signal_before": 2.2749999999999995,
+  "pods_before": {
+    "payment-service": 1
+  },
+  "signal_value": 2.9999999999999973,
+  "seconds_to_signal": 15.0,
+  "signal_during": [
+    4.65625,
+    4.6875,
+    3.7499999999999982,
+    4.468749999999999,
+    4.574999999999999,
+    3.125000000000003,
+    2.425,
+    4.722222222222221,
+    4.666666666666666,
+    4.0,
+    3.499999999999995,
+    4.696428571428571,
+    4.666666666666666,
+    4.333333333333333
+  ],
+  "reverted_at": "2026-12-18T09:18:07+00:00",
+  "seconds_to_recover": 2.1,
+  "order_after": "CONFIRMED",
+  "errors": []
+}

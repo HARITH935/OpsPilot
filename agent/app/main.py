@@ -250,7 +250,7 @@ def metrics_text(c: Counters, llm: LlmCounters | None = None, cache: CacheMetric
             "# HELP agent_llm_cache_hits_total questions answered from the cache, at no cost",
             "# TYPE agent_llm_cache_hits_total counter",
             f"agent_llm_cache_hits_total {llm.cache_hits}",
-            "# HELP agent_llm_refused_total questions a guardrail refused: kill switch, incident or daily budget",
+            "# HELP agent_llm_refused_total questions a guardrail refused: kill switch, look or daily budget",
             "# TYPE agent_llm_refused_total counter",
             *(f'agent_llm_refused_total{{reason="{k}"}} {v}' for k, v in llm.refused.items()),
             "# HELP agent_llm_failures_total questions the model was asked but gave no usable answer to",

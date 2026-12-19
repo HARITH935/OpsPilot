@@ -66,3 +66,15 @@ the next alarm was declined: it changes the join rule and makes more incidents f
   nothing). The recorded cassettes replay unchanged, because a single look's prompts are the same.
 - **What run 3 can prove:** one more sample of 12 scenarios. A score that moves by 1 or 2 is within what a run's
   luck can do (run 2 had no 503 errors, run 1 had five). Run 1 and run 2 stay as they were graded.
+
+## Addendum 1 (2026-12-18): the third graded run, 3 of 12
+`chaos` [50260201359](https://github.com/HARITH935/OpsPilot/actions/runs/50260201359) on `4412a64`: **3 of 12 correct
+(C01, C05, C10), target ≥ 8 missed** (run 1: 2, run 2: 3). Results in
+[agent/results/chaos-2026-12-18](../../agent/results/chaos-2026-12-18/README.md). Read after grading, grades left as
+graded:
+- Decision 1 worked: no question refused (run 2: 6); C05 correct again at 209 181 tokens.
+- Decision 2 fired once (C04): the next looks moved to the right service but still said "transient".
+- Decision 3 cost C03 its root service: order-service alarmed in the same poll as the first look's alert and never got
+  a look, the risk named above. 5 incidents ended with an alarmed service unlooked (2 predicted from run 2's alerts).
+- "transient" is now the most common wrong answer (C02, C03, C04, C09). Three runs: 2, 3, 3; the fixes move single
+  scenarios about as much as a run's own variation does.

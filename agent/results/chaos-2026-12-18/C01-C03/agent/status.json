@@ -1,0 +1,1 @@
+{"alerts":{"new_incident":6,"joined":9,"duplicate":0,"invalid":0},"stepsPublished":127,"publishFailures":0,"retries":0,"investigations":9,"llm":{"model":"gemini-3.5-flash-lite","killSwitch":false,"calls":40,"tokens":537105,"cacheHits":0,"refused":{"kill_switch":0,"look":0,"daily":0},"failed":0},"controlCache":true,"tracing":{"to":"https://us.cloud.langfuse.com"}}

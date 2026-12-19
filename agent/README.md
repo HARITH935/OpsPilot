@@ -17,7 +17,8 @@ end to end from the detector's own alerts, with the lab's fault switches hidden 
 that names the strongest alternative and a probe in every look, categories that don't overlap. **The second graded
 run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gap 7). Then (9.8,
 [ADR 0030](../docs/adr/0030-an-alarm-after-healed.md)): an alarm after a "transient" conclusion starts a look, no look
-within a minute of the last, the token budget per look. The third graded run: pending.
+within a minute of the last, the token budget per look. **The third graded run: 3 of 12, missed a third time**
+([results](results/chaos-2026-12-18/README.md)).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -125,7 +126,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 8. **A waiting service may get no look** (9.8). An alarm within 60 s of the last look waits for the next alert; the
    graph runs on alerts and has no timer, so if none comes, that service is never looked at. Replayed on the second
    graded run's alerts: 2 incidents would end so (C01, C12), both with a follower of the service already concluded,
-   no grade changed. A root service alarming inside that minute could be missed the same way. (Until 9.8 this gap was
+   no grade changed. In the third graded run it happened to a root service: C03's order-service alarmed in the same
+   poll as the first look's alert and was never looked at (5 incidents ended with an alarmed service unlooked). (Until 9.8 this gap was
    the per-incident token budget, which refused C05's and C06's last review after both had the right answer; it now
    counts per look.)
 

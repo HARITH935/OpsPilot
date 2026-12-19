@@ -1,0 +1,36 @@
+{
+  "id": "C08",
+  "root_service": "inventory-service",
+  "category": "resource_saturation",
+  "passed": true,
+  "started_at": "2026-12-18T09:28:49+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-18T09:40:49+00:00",
+  "signal_before": 0.04427655601149967,
+  "pods_before": {
+    "inventory-service": 1
+  },
+  "signal_value": 0.7039061670386467,
+  "seconds_to_signal": 35.1,
+  "signal_during": [
+    1.0360524905800104,
+    1.0292135945815195,
+    0.8733213148213498,
+    1.0040662570961973,
+    0.9574506787554501,
+    0.8303247747922856,
+    1.0303269006747695,
+    1.0088318126690918,
+    1.0056205729816676,
+    1.0083624540131613,
+    1.008350505498047,
+    1.0116078282129344,
+    1.0097146938561539,
+    1.0080884509117705
+  ],
+  "reverted_at": "2026-12-18T09:48:24+00:00",
+  "seconds_to_recover": 1.2,
+  "order_after": "CONFIRMED",
+  "errors": []
+}
