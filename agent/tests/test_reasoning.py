@@ -334,9 +334,10 @@ def alarms(model: Scripted, *seconds: int, llm: Guarded | None = None) -> Incide
 def test_an_alarm_after_a_transient_conclusion_gets_a_look_and_is_told_why() -> None:
     """9.8 (ADR 0030), C08 in the second graded run: a false alarm's look concluded "transient" (healed by itself);
     the fault's alarm from the same service 1.5 min later started no look (same service, not 5 minutes on), so
-    "transient" stood. An alarm after "transient" contradicts it: a look, once the alarms are GATHER on, told why."""
+    "transient" stood. An alarm after "transient" contradicts it: a look, told why."""
     model = Scripted(*look("transient"), *look("faulty_release"))
-    state = alarms(model, 0, 30, 120)  # 30 s: gathering; 120 s: a look (the 5-minute rule alone would wait)
+    # 120 s: a look (the 5-minute rule alone would wait); 180 s: none, look 2 did not say "transient"
+    state = alarms(model, 0, 120, 180)
 
     assert state.looks == 2 and state.look_cause == "after_transient" and len(model.asked) == 8
     assert state.root_cause is not None and state.root_cause.category == "faulty_release"

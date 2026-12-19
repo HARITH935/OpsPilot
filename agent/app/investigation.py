@@ -21,7 +21,7 @@ and checks hypotheses from it.
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
 and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0028): its first alert, an alert
 from a service no look has seen, or alarms that go on past the last look's 5 minutes; since 9.8 (ADR 0030) also an
-alarm after the newest look concluded "transient", and no look within a minute of the last. Kubernetes and GitHub keep
+alarm after the newest look concluded "transient". Kubernetes and GitHub keep
 their own history (restarts, events, revisions).
 Every answer becomes an `Evidence` item with the exact query and the tool's answer (`detail`); a failed call too
 ("no answer: ..."), so a missing source is visible instead of silent.
@@ -52,9 +52,6 @@ ERROR_GROUPS = 30  # error patterns listed per window (the tool's most): a patte
 MAX_TARGETS = 3  # services the specialists look at in one look
 MAX_LOOKS = 3  # 9.7: looks per incident
 RELOOK = RECENT  # alarms that go on this long after the last look's moment: its "last 5 minutes" are over
-# 9.8 (ADR 0030): no look starts within this of the last look's moment; the alarms gather and the next look takes
-# them all (the second graded run spent two of C07's three looks 30 s apart, before its fault had fully shown)
-GATHER = timedelta(seconds=60)
 SLO_ERROR_SHARE = 0.01  # B3: error rate < 1 %
 SLO_P95_S = 0.3  # B3: p95 latency < 300 ms
 
@@ -108,24 +105,22 @@ def should_investigate(state: IncidentState, tools: Tools | None) -> bool:
 
 
 def look_cause(state: IncidentState, tools: Tools | None) -> LookCause | None:
-    """Why the incident gets a look now, or None. A look on its first alert. A later one only once the alarms are
-    GATHER past the last look's moment (9.8), and then when they bring a service no look has seen; when the newest
-    look concluded "transient" (9.8: healed by itself, so an alarm after it contradicts it; in the second graded run
-    C08's fault alarmed 1.5 min after a false alarm's "transient" and got no look); or when they go on: an alert whose
-    window ends RELOOK or more after the last look's moment, so its "last 5 minutes" no longer overlap (9.7). At most
-    MAX_LOOKS. Event time, not the clock: a replay decides the same."""
+    """Why the incident gets a look now, or None. A look on its first alert; a later one when an alert brings a
+    service no look has seen; when the newest look concluded "transient" (9.8: healed by itself, so an alarm after it
+    contradicts it; in the second graded run C08's fault alarmed 1.5 min after a false alarm's "transient" and got no
+    look); or when the alarms go on: an alert whose window ends RELOOK or more after the last look's moment, so its
+    "last 5 minutes" no longer overlap (9.7). At most MAX_LOOKS. Event time, not the clock: a replay decides the same.
+    (9.8 also held every later look back for 60 s; withdrawn after the third graded run, where it cost C03 its root
+    service: ADR 0030 addendum 2.)"""
     if tools is None or state.looks >= MAX_LOOKS:
         return None
     if state.look_at is None:
         return "first_alert"
-    at = anchor(state)
-    if at < state.look_at + GATHER:
-        return None
     if not set(state.affected_services) <= set(state.investigated):
         return "new_service"
     if healed(state):
         return "after_transient"
-    return "alarms_went_on" if at >= state.look_at + RELOOK else None
+    return "alarms_went_on" if anchor(state) >= state.look_at + RELOOK else None
 
 
 def healed(state: IncidentState) -> bool:
