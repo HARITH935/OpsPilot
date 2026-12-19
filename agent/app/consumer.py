@@ -19,8 +19,9 @@ from typing import Any, Literal, Protocol
 from pydantic import ValidationError
 
 from app.cache import Cache
-from app.graph import current, has_alert, run_alert
+from app.graph import config, current, has_alert, resume_approval, run_alert, waiting_for_approval
 from app.llm import Guarded
+from app.remediation import plan_id
 from app.state import Alert, IncidentState
 from app.store import Store
 from app.timeline import Publisher, PublishError, step_event
@@ -30,10 +31,20 @@ from app.tracing import Tracer
 log = logging.getLogger("agent")
 
 Outcome = Literal["new_incident", "joined", "duplicate", "invalid"]
+Refusal = Literal["not_found", "not_waiting", "plan_changed", "busy"]
+DECIDE_WAIT = 2.0  # seconds an admin's answer waits for the incident's current run (the gateway's timeout is 3 s)
 
 
 class Retry(Exception):
     """The message couldn't be handled for a reason that passes (the database is away): read it again later."""
+
+
+class DecisionRefused(Exception):
+    """The admin's answer can't be applied (10.2); `reason` says why, for the HTTP status and the message."""
+
+    def __init__(self, reason: Refusal, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass
@@ -58,6 +69,10 @@ class Handler:
     llm: Guarded | None = None  # the guarded model (9.4); None: the investigation stops at the evidence
     tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
     cache: Cache | None = None  # the GraphQL cache (12.3): told what changed; the investigation itself never reads it
+    # One run at a time per incident (10.2): the consumer's alert and an admin's answer both write the incident's
+    # checkpoint, and two writers at once could lose one of the writes. Different incidents never wait for each other.
+    _locks: dict[str, threading.Lock] = field(default_factory=dict, repr=False)
+    _locks_guard: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def handle(self, value: bytes | None) -> Outcome:
         try:
@@ -73,8 +88,16 @@ class Handler:
             raise Retry(str(e)) from e
         return self._count(outcome)
 
+    def _lock(self, incident_id: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(incident_id, threading.Lock())
+
     def _handle(self, alert: Alert) -> Outcome:
         incident_id, created = self.store.assign(alert)
+        with self._lock(incident_id):
+            return self._handle_locked(alert, incident_id, created)
+
+    def _handle_locked(self, alert: Alert, incident_id: str, created: bool) -> Outcome:
         # assign() has just made the incident's row, or moved its last alert: every cached list is already stale (a list
         # page read before this would otherwise hide the new incident for its whole TTL, the whole investigation long)
         self._changed(incident_id)
@@ -98,6 +121,34 @@ class Handler:
             with self.tools() as tools:  # servers start only if the graph investigates; all stop here
                 state = run_alert(self.graph, incident_id, alert, tools, self.llm, self.tracer, progress)
         self.counters.investigations += sum(1 for e in state.timeline[before:] if e.step == "gather")
+        self._publish(state, incident_id, before)
+        return "new_incident" if created else "joined"
+
+    def decide(self, incident_id: str, decision: str, expected_plan: str, by: str) -> IncidentState:
+        """An admin's yes or no to the plan an incident waits on (10.2). `expected_plan` is the id of the plan the
+        admin was looking at: if a newer look has replaced it meanwhile, the answer is refused, never applied blind."""
+        if not self.graph.get_state(config(incident_id)).values:
+            raise DecisionRefused("not_found", f"no incident {incident_id}")
+        lock = self._lock(incident_id)
+        if not lock.acquire(timeout=DECIDE_WAIT):
+            raise DecisionRefused("busy", "the incident is being investigated; try again in a moment")
+        try:
+            state = current(self.graph, incident_id)
+            if state.plan is None or not waiting_for_approval(self.graph, incident_id):
+                raise DecisionRefused("not_waiting", "no plan of this incident is waiting for an answer")
+            if plan_id(state.plan) != expected_plan:
+                raise DecisionRefused("plan_changed", f"the plan is now {plan_id(state.plan)}: look at it again")
+            before = len(state.timeline)
+            done = resume_approval(
+                self.graph, incident_id, decision, by, self.tracer, lambda s: self._record(s, incident_id)
+            )
+            self._publish(done, incident_id, before)
+            return done
+        finally:
+            lock.release()
+
+    def _publish(self, state: IncidentState, incident_id: str, before: int) -> None:
+        """The steps after the first `before` go to the timeline topic (a failed one stays in the checkpoint)."""
         for entry in state.timeline[before:]:
             log.info("%s: %s", entry.step, entry.summary, extra={"incident_id": incident_id})
             event = step_event(state, entry)
@@ -107,7 +158,6 @@ class Handler:
             except PublishError as e:
                 self.counters.publish_failures += 1
                 log.warning("step not published to the timeline: %s", e, extra={"incident_id": incident_id})
-        return "new_incident" if created else "joined"
 
     def _record(self, state: IncidentState, incident_id: str) -> None:
         self.store.record(state, datetime.now(UTC))

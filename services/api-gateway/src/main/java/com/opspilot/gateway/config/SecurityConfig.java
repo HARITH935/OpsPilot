@@ -51,6 +51,12 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/products/**").permitAll()
                         .requestMatchers("/api/products/**").hasRole("ADMIN")   // POST (and any later PUT / DELETE)
+                        // Reading incidents is open; answering the plan an incident waits on (POST .../approve, .../reject,
+                        // Phase 10) and anything else that writes there is for ADMIN. The agent trusts this check:
+                        // it accepts requests only from the gateway (its NetworkPolicy).
+                        .requestMatchers(HttpMethod.GET, "/api/incidents/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/incidents/**").permitAll()
+                        .requestMatchers("/api/incidents/**").hasRole("ADMIN")
                         .requestMatchers("/auth/me").authenticated()            // "who am I?" needs someone to be
                         .anyRequest().permitAll())   // orders, payments, logins, logout, the public key, health
                 // Read the token (the Authorization header, else the GitHub login's cookie: TokenCookie), check it

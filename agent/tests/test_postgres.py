@@ -94,3 +94,38 @@ def test_an_old_database_gets_the_summary_columns_and_old_incidents_are_listed(c
     [row] = handler.store.list_incidents(IncidentFilter(), 10, None)
     assert (row.incident_id, row.status, row.severity, row.services) == ("det-old", "open", None, [])
     pool.close()
+
+
+def test_a_plan_waiting_for_approval_survives_a_restart_and_can_be_answered(clean: None) -> None:
+    """10.2: the question is in the checkpoint, not in the pod: a restart between the plan and the admin's answer
+    must not lose it (the saved state, an interrupt included, must come back through our serializer's allow-list)."""
+    from app.graph import config, waiting_for_approval
+    from app.investigation import Context
+    from app.remediation import plan_id
+    from app.state import Hypothesis
+
+    pool = open_pool()
+    handler = start(pool)
+    assert handler.handle(message("e1", "payment-service", ("error_share_5xx",))) == "new_incident"
+    root = Hypothesis(
+        id="h1",
+        statement="a bad release",
+        root_service="payment-service",
+        category="faulty_release",
+        confidence=0.9,
+        supporting=["metrics:1"],
+        contradicting=[],
+    )
+    handler.graph.update_state(config("det-e1"), {"status": "diagnosed", "root_cause": root}, as_node="conclude")
+    handler.graph.invoke(None, config("det-e1"), context=Context())
+    assert waiting_for_approval(handler.graph, "det-e1")
+    pool.close()  # the pod is gone
+
+    pool = open_pool()
+    handler = start(pool)
+    state = current(handler.graph, "det-e1")
+    assert state.plan is not None and state.approval == "pending" and waiting_for_approval(handler.graph, "det-e1")
+    done = handler.decide("det-e1", "approved", plan_id(state.plan), "github:alice")
+    assert done.approval == "approved" and not waiting_for_approval(handler.graph, "det-e1")
+    assert done.timeline[-1].summary == "approved by github:alice: ROLLBACK_DEPLOYMENT payment-service"
+    pool.close()

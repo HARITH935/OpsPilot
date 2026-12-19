@@ -205,11 +205,15 @@
 - **Acceptance:** [ ] correct root cause with cited evidence on ≥ 8/12 scenarios (first graded run: **2 of 12, missed**; second, after 9.7: **3 of 12, missed**; third, after 9.8: **3 of 12, missed**)
 
 ## Phase 10 — Autonomous Remediation
-- [ ] 1. Remediation planner with risk scoring
-- [ ] 2. Human approval via LangGraph interrupt + API endpoints
-- [ ] 3. Executor: K8s rollback/restart/scale with scoped RBAC
-- [ ] 4. Code/config fix: sandbox container → patch → tests → PR
-- [ ] 5. Recovery verification + postmortem generation
+> Three PRs ([ADR 0031](adr/0031-plan-and-approval.md), Harith's choices 2026-12-18): **A** the decision (10.1 + 10.2),
+> **B** act and recover (10.3 + 10.5: the executor as its own Deployment + ServiceAccount, the recovery check, the
+> postmortem; settle "scale vs the HPA" first), **C** fix pull requests (10.4; spends Gemini quota — ask first).
+
+- [~] 1. Remediation planner with risk scoring — rules (a table from the diagnosed category, pinned against all 12 scenarios' accepted remediations) and a risk score anyone can redo; no LLM (PR A, `app/remediation.py`; `[~]` until its CI run is green)
+- [~] 2. Human approval via LangGraph interrupt + API endpoints — `plan` → `human_approval`; `POST /api/incidents/{id}/approve|reject` with the plan's id, ADMIN-only at the gateway; a waiting plan survives more alarms and a pod restart (PR A; the gateway test and the Postgres restart test run in CI)
+- [ ] 3. Executor: K8s rollback/restart/scale with scoped RBAC (PR B)
+- [ ] 4. Code/config fix: sandbox container → patch → tests → PR (PR C)
+- [ ] 5. Recovery verification + postmortem generation (PR B)
 - **Acceptance:** [ ] C01, C05, C07 return to healthy after approval · [ ] C02/C03 passing fix PR opened
 
 ## Phase 11 — Incident Memory & RAG

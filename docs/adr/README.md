@@ -35,3 +35,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0028](0028-a-second-look.md) | After the first graded run: a second look, a reviewer that must check, errors before and now | 2026-12-16 |
 | [0029](0029-the-incident-page-polls-graphql.md) | The incident page polls GraphQL instead of a WebSocket (the gateway can't proxy one) | 2026-12-17 |
 | [0030](0030-an-alarm-after-healed.md) | After the second graded run: an alarm after "healed", looks a minute apart, a token budget per look | 2026-12-18 |
+| [0031](0031-plan-and-approval.md) | Phase 10: a rule-based plan, an approval the checkpoint holds, an executor of its own | 2026-12-18 |

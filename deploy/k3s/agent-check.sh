@@ -32,8 +32,8 @@ first=$(alert "$first_event" "$incident" order-service error_share_5xx "$(at 0)"
 
 echo "1. An alert becomes an incident"
 send "$first"
-# finished rounds: with an LLM a round ends at conclude, else at gather
-if [[ $llm == true ]]; then last=conclude status=escalated; else last=gather status=investigating; fi
+# finished rounds: with an LLM a round ends at plan (10.1: after conclude), else at gather
+if [[ $llm == true ]]; then last=plan status=escalated; else last=gather status=investigating; fi
 rounds="[.timeline[] | select(.step == \"$last\")] | length"
 until_true "/api/incidents/$incident" ".severity == \"SEV1\" and ($rounds) == 1" \
   || fail "no investigated incident $incident with severity SEV1 within 90 s"
@@ -49,7 +49,7 @@ if [[ $llm == true ]]; then
   get "/api/incidents/$incident" | jq -e '([.timeline[] | select(.step == "hypotheses")][0].summary
       | contains("LLM_KILL_SWITCH")) and .root_cause == null' > /dev/null \
     || fail "with the kill switch on, the round should end escalated and say why"
-  echo "   escalated, as the kill switch demands: $(get "/api/incidents/$incident" | jq -r '.timeline[-1].summary')"
+  echo "   escalated, as the kill switch demands: $(get "/api/incidents/$incident" | jq -r '[.timeline[] | select(.step == "conclude")][-1].summary')"
 fi
 echo "   investigated: $(get "/api/incidents/$incident" | jq -r '"\(.evidence | length) pieces of evidence, \([.evidence[] | select(.summary | startswith("no answer"))] | length) without an answer"')"
 steps1=$(get "/api/incidents/$incident" | jq '.timeline | length')

@@ -106,7 +106,7 @@ def test_an_incident_is_one_trace_a_span_per_node_and_the_calls_inside_them(
     assert root["a"]["langfuse.observation.output"]["status"] == "diagnosed"
     assert root["a"]["langfuse.observation.output"]["rootCause"] == "order-service, faulty_release (0.85)"
 
-    nodes = ["triage", "dependency_analysis", *SPECIALISTS, "gather", "hypotheses", "probe", "conclude"]
+    nodes = ["triage", "dependency_analysis", *SPECIALISTS, "gather", "hypotheses", "probe", "conclude", "plan"]
     for name in nodes:  # every node that ran, a span under the alert, its timeline line as output
         node = one(rows, name)
         assert (node["type"], node["parent"]) == ("span", "alert e1")
@@ -114,7 +114,9 @@ def test_an_incident_is_one_trace_a_span_per_node_and_the_calls_inside_them(
     assert len(reviews) == 2 and {(r["type"], r["parent"]) for r in reviews} == {("span", "alert e1")}
     assert one(rows, "conclude")["a"]["langfuse.observation.output"].startswith("root cause: order-service")
     # investigation-check.sh expects in Langfuse: one span per timeline entry, one generation per question
-    assert len([r for r in rows if r["type"] == "span"]) == len(state.timeline)
+    # (+1: human_approval has begun and waits for an admin: a span, but no step on the timeline until it is answered)
+    assert state.approval == "pending"
+    assert len([r for r in rows if r["type"] == "span"]) == len(state.timeline) + 1
     assert (
         len([r for r in rows if r["type"] == "generation"]) == 4 and len([r for r in rows if r["type"] == "agent"]) == 1
     )

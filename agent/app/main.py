@@ -23,14 +23,19 @@ PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live se
 
 Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
 GET /api/incidents/{id} (an incident's whole state, read-only),
+POST /api/incidents/{id}/approve and /reject (10.2, ADR 0031: an admin's answer to the plan an incident waits on; the
+gateway lets only ADMIN through, this service is reachable only through it),
 POST /graphql (12.2, ADR 0025: the incident history and the service health, read-only; app/graphql_api.py).
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
@@ -40,16 +45,17 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from app.cache import Cache, CacheMetrics, cache_from_env
-from app.consumer import ConsumerLoop, Counters, Handler, kafka_consumer
+from app.consumer import ConsumerLoop, Counters, DecisionRefused, Handler, kafka_consumer
 from app.graph import build_graph, config, serializer
 from app.graphql_api import graphql_router
 from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
+from app.state import IncidentState
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
 from app.tracing import Tracer, tracer_from_env
@@ -210,15 +216,61 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
         values = app.state.parts.graph.get_state(config(incident_id)).values
         if not values:
             raise HTTPException(status_code=404, detail=f"no incident {incident_id}")
-        from app.state import IncidentState
+        return public(IncidentState.model_validate(values))
 
-        body = IncidentState.model_validate(values).model_dump(mode="json")
-        # Public through the gateway (12.2b): the tools' raw answers (logs, pod output) stay inside, as in GraphQL
-        for item in body["evidence"]:  # type: ignore[attr-defined]
-            item.pop("detail", None)
-        return body
+    @app.post("/api/incidents/{incident_id}/approve")
+    def approve(incident_id: str, body: Decision, request: Request) -> dict[str, object]:
+        return decide(incident_id, "approved", body, request)
+
+    @app.post("/api/incidents/{incident_id}/reject")
+    def reject(incident_id: str, body: Decision, request: Request) -> dict[str, object]:
+        return decide(incident_id, "rejected", body, request)
+
+    def decide(incident_id: str, decision: str, body: Decision, request: Request) -> dict[str, object]:
+        by = approver(request.headers.get("authorization"), request.cookies.get(TOKEN_COOKIE))
+        try:
+            state = app.state.parts.handler.decide(incident_id, decision, body.plan_id, by)
+        except DecisionRefused as e:
+            raise HTTPException(status_code=404 if e.reason == "not_found" else 409, detail=str(e)) from e
+        log.info("%s by %s", decision, by, extra={"incident_id": incident_id})
+        return public(state)
 
     return app
+
+
+class Decision(BaseModel):
+    """What an admin sends with a yes or a no: the plan they looked at, so a newer plan is never approved blind."""
+
+    plan_id: str
+
+
+def public(state: IncidentState) -> dict[str, object]:
+    """An incident as the API shows it. Public through the gateway (12.2b): the tools' raw answers (logs, pod output)
+    stay inside, as in GraphQL."""
+    body = state.model_dump(mode="json")
+    for item in body["evidence"]:
+        item.pop("detail", None)
+    return body
+
+
+TOKEN_COOKIE = "opspilot_token"  # the gateway's GitHub login cookie (ADR 0022)
+WHO = re.compile(r"[\w:.@-]{1,80}")
+
+
+def approver(authorization: str | None, cookie: str | None) -> str:
+    """Who answered, for the timeline: the `sub` of the token the gateway let through (a demo user, `github:<login>`).
+
+    The signature is NOT checked here, on purpose (ADR 0031): the gateway already did, it checked the role too, and
+    this service accepts requests only from the gateway (its NetworkPolicy). The name is a record for people to read,
+    never what decides whether the answer counts. Anything unreadable is recorded as "admin"."""
+    token = authorization[7:] if authorization and authorization.lower().startswith("bearer ") else cookie
+    try:
+        payload = (token or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        sub = claims.get("sub")
+    except (IndexError, ValueError, binascii.Error):  # not a JWT, or not JSON in it
+        return "admin"
+    return sub if isinstance(sub, str) and WHO.fullmatch(sub) else "admin"
 
 
 def metrics_text(c: Counters, llm: LlmCounters | None = None, cache: CacheMetrics | None = None) -> str:
