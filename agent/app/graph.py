@@ -7,6 +7,9 @@
                                 └─ (the look's first review, or best < 0.7) → probe → verifier ←──────────┘ │
       END ←─ (no action, or escalated) ─────────────────────────────────────────────────────────────────────┤
       END ←─ human_approval (an interrupt: waits for an admin's yes or no, 10.2) ←─ (an action) ←────────────┘
+                   └─ (approved) → ‖ execute ─┬─ verify_recovery (an interrupt: the Remediator's verdict) ─┬→ postmortem
+                                               └─ (not carried out) ────────────────────────────────────────┘   → END
+      (10.3 + 10.5, app/execution.py: ‖ = the graph stops before execute; the Remediator thread continues it)
 
 triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
 (9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
@@ -29,8 +32,11 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app import state as state_module
+from app.execution import after_approval, after_execute, execute, remediating, verify_recovery
+from app.executor_client import Executor
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.llm import Guarded
+from app.postmortem import postmortem
 from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
 from app.remediation import after_plan, human_approval, make_plan
 from app.state import Alert, IncidentState
@@ -71,7 +77,9 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     for name, node in (("hypotheses", hypotheses), ("verifier", verifier), ("probe", probe), ("conclude", conclude)):
         graph.add_node(name, traced(name, node))
     graph.add_edge(START, "triage")
-    graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", "human_approval", END])
+    graph.add_conditional_edges(
+        "triage", _after_triage, ["dependency_analysis", "human_approval", "execute", "verify_recovery", END]
+    )
     for name in SPECIALISTS:
         graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
     graph.add_edge(list(SPECIALISTS), "gather")  # a list: gather waits for all five
@@ -85,11 +93,23 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     graph.add_node("human_approval", traced("human_approval", human_approval))
     graph.add_edge("conclude", "plan")
     graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": END})
-    graph.add_edge("human_approval", END)
-    return graph.compile(checkpointer=checkpointer)
+    graph.add_node("execute", traced("execute", execute))
+    graph.add_node("verify_recovery", traced("verify_recovery", verify_recovery))
+    graph.add_node("postmortem", traced("postmortem", postmortem))
+    graph.add_conditional_edges("human_approval", after_approval, {"execute": "execute", "end": END})
+    graph.add_conditional_edges("execute", after_execute, ["verify_recovery", "postmortem"])
+    graph.add_edge("verify_recovery", "postmortem")
+    graph.add_edge("postmortem", END)
+    # A stop before execute, every time: the run that brings the admin's yes ends here (the gateway gives it 3 s), and
+    # the Remediator continues it by running the graph on with no new input (ADR 0032 decision 7)
+    return graph.compile(checkpointer=checkpointer, interrupt_before=["execute"])
 
 
 def _after_triage(state: IncidentState, runtime: Runtime[Context]) -> str:
+    # An approved plan being carried out: the alerts the trouble still raises join the incident and go back to the step
+    # it waits at; they start no look, which would plan again while the fix is still taking (10.3, ADR 0032)
+    if (waiting := remediating(state)) is not None:
+        return waiting
     if should_investigate(state, runtime.context.tools):
         return "dependency_analysis"
     # A plan waiting for an admin stays waiting when one more alert of the same trouble arrives: a run that
@@ -157,6 +177,45 @@ def resume_approval(
     tracer = tracer or Tracer()
     answer = Command(resume={"decision": decision, "by": by})
     with tracer.alert(incident_id, "decision", "agent", {"decision": decision, "by": by}):
+        for values in graph.stream(answer, config(incident_id), context=Context(), stream_mode="values"):
+            if on_progress is not None:
+                on_progress(IncidentState.model_validate(values))
+    return current(graph, incident_id)
+
+
+def waiting_at(graph: Any, incident_id: str) -> tuple[str, ...]:
+    """The steps the incident's thread is paused before (empty: its last run finished)."""
+    return tuple(graph.get_state(config(incident_id)).next)
+
+
+def continue_execution(
+    graph: Any,
+    incident_id: str,
+    executor: Executor | None,
+    tracer: Tracer | None = None,
+    on_progress: Callable[[IncidentState], None] | None = None,
+) -> IncidentState:
+    """Runs on from the stop before `execute` (no new input: None), with the executor in the context: the plan is
+    carried out and the run pauses again at `verify_recovery` (or, if it couldn't be, ends after the postmortem)."""
+    tracer = tracer or Tracer()
+    with tracer.alert(incident_id, "execute", "agent", {"incident_id": incident_id}):
+        for values in graph.stream(None, config(incident_id), context=Context(executor=executor), stream_mode="values"):
+            if on_progress is not None:
+                on_progress(IncidentState.model_validate(values))
+    return current(graph, incident_id)
+
+
+def resume_recovery(
+    graph: Any,
+    incident_id: str,
+    verdict: dict[str, object],
+    tracer: Tracer | None = None,
+    on_progress: Callable[[IncidentState], None] | None = None,
+) -> IncidentState:
+    """The recovery check's verdict: the paused `verify_recovery` returns it from `interrupt()`, then the postmortem."""
+    tracer = tracer or Tracer()
+    with tracer.alert(incident_id, "recovery", "agent", verdict):
+        answer = Command(resume=verdict)
         for values in graph.stream(answer, config(incident_id), context=Context(), stream_mode="values"):
             if on_progress is not None:
                 on_progress(IncidentState.model_validate(values))

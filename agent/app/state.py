@@ -163,6 +163,9 @@ class IncidentState(BaseModel):
     plan: RemediationPlan | None = None
     approval: Literal["pending", "approved", "rejected"] | None = None
     recovered: bool | None = None
+    executed_at: datetime | None = None  # 10.3: when the executor carried out the approved plan; the recovery check
+    #                                     (10.5) gives the shop 10 minutes from here (ADR 0032)
+    postmortem: str = ""  # 10.5: markdown written after the recovery check (app/postmortem.py), "" until then
     step_count: Annotated[int, add_steps] = 0
     token_usage: int = 0
     timeline: Annotated[list[TimelineEntry], add_entries] = []

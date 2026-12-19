@@ -9,7 +9,8 @@
 # of the cluster's real data (investigation-check.sh; step 9.3, recorded for the replay test), in which the LLM reasons
 # over the evidence with Harith's free Gemini key (step 9.4: the one alert of this workflow that may spend quota, ~2-8
 # calls; agent-check.sh runs with the kill switch on), traced to Harith's free Langfuse Cloud account and recorded as a
-# cassette the replay tests run without a cluster (step 9.5). Runs on every pull
+# cassette the replay tests run without a cluster (step 9.5), and the executor's real rollback, scale and restart with
+# its RBAC (executor-check.sh; step 10.3). Runs on every pull
 # request to main and every push to main that can change what it installs (deploy/helm, deploy/k3s, deploy/k8s,
 # loadgen, agent, this file, the tools script). A PR can only be merged when this passes (required check "k8s").
 # The images are the ones named in deploy/helm/opspilot/values.yaml, exactly what would be deployed; changes to the
@@ -125,6 +126,11 @@ jobs:
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}   # the account's region; empty: the EU one
       - name: An alert becomes an incident, is investigated, counts once, joins, and survives a restart
         run: deploy/k3s/agent-check.sh
+      # Step 10.3 (ADR 0032): the executor, the one pod that may change the shop. Its RBAC (and the agent's, still
+      # read-only), the token and the whitelist, then a real rollback of a crash-looping revision (C01's typo), a scale
+      # through inventory's HPA floor and a rolling restart of order-service, all asked from the agent's own pod
+      - name: The executor rolls back, scales and restarts, and nothing else
+        run: deploy/k3s/executor-check.sh
       # From outside the cluster, like a customer: the runner's localhost:80 → kind → Traefik → Gateway API → the shop
       - name: Orders through the front door
         run: deploy/k3s/front-door-check.sh http://localhost

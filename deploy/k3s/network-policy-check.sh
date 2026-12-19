@@ -50,6 +50,11 @@ if kubectl get service redis-control -n opspilot-agent > /dev/null 2>&1; then
   control_redis=yes
   TARGETS+=("redis-control.$CONTROL 6379")
 fi
+# The executor (10.3, ADR 0032), the one pod that may change the shop: only the agent may call it, so every intruder is
+# refused. That the agent does get through is proven by executor-check.sh (it asks from the agent's pod).
+if kubectl get service agent-executor -n opspilot-agent > /dev/null 2>&1; then
+  TARGETS+=("agent-executor.$CONTROL 9100")
+fi
 
 # 1. Controls: the intruders themselves work (otherwise every "blocked" below would prove nothing)
 if kubectl exec -n opspilot-apps intruder -- nslookup "api-gateway.$APPS" > /dev/null 2>&1; then

@@ -18,13 +18,16 @@ LANGFUSE_BASE_URL        default https://cloud.langfuse.com (EU); LANGFUSE_TRACI
 REDIS_CONTROL_HOST, REDIS_CONTROL_PORT (6379), REDIS_CONTROL_PASSWORD   the control-plane Redis behind GraphQL (12.3,
                          ADR 0027); without a host every GraphQL read goes to its source
 MCP_RECORD_DIR           CI only: the tools' HTTP answers and the model's answers saved there (the replay tests)
+EXECUTOR_URL, EXECUTOR_TOKEN   the executor pod that carries out approved plans (10.3, ADR 0032); unset: nothing is
+                         carried out (approved plans wait)
 
 PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
 
 Endpoints: /healthz/live, /healthz/ready, /metrics (Prometheus), /status (the same counters as JSON),
 GET /api/incidents/{id} (an incident's whole state, read-only),
 POST /api/incidents/{id}/approve and /reject (10.2, ADR 0031: an admin's answer to the plan an incident waits on; the
-gateway lets only ADMIN through, this service is reachable only through it),
+gateway lets only ADMIN through, this service is reachable only through it); an approved plan is then carried out by
+the Remediator thread (10.3 + 10.5, app/recovery.py), which also checks that the shop recovered,
 POST /graphql (12.2, ADR 0025: the incident history and the service health, read-only; app/graphql_api.py).
 """
 
@@ -51,10 +54,12 @@ from pydantic import BaseModel
 
 from app.cache import Cache, CacheMetrics, cache_from_env
 from app.consumer import ConsumerLoop, Counters, DecisionRefused, Handler, kafka_consumer
+from app.executor_client import executor_from_env
 from app.graph import build_graph, config, serializer
 from app.graphql_api import graphql_router
 from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
+from app.recovery import RecoveryCheck, Remediator, lag_from_env
 from app.state import IncidentState
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
@@ -86,6 +91,7 @@ class Parts:
     cache: Cache | None = (
         None  # GraphQL's answers in the control-plane Redis (12.3); None: every read goes to its source
     )
+    remediator: Remediator | None = None  # carries out approved plans and checks recovery (10.3, 10.5)
 
 
 def tools_factory(env: Mapping[str, str]) -> Callable[[], AbstractContextManager[Tools]] | None:
@@ -124,6 +130,8 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     tracer = tracer_from_env(os.environ)  # Langfuse, or nothing without its keys
     graph = build_graph(checkpointer, tracer)
     cache = cache_from_env(os.environ)  # REDIS_CONTROL_HOST; the investigation never reads it, only GraphQL does
+    executor = executor_from_env(os.environ)  # the executor pod (10.3), or None
+    health = health_from_env(os.environ)
     handler = Handler(
         store=store,
         graph=graph,
@@ -133,10 +141,13 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         llm=llm_from_env(os.environ, ledger, tracer),
         tracer=tracer,
         cache=cache,
+        executor=executor,
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     loop = ConsumerLoop(consumer, handler)
-    return Parts(store, graph, handler, loop, health_from_env(os.environ), tracer, cache), pool
+    remediator = Remediator(handler, RecoveryCheck(executor, health, lag_from_env(os.environ)))
+    handler.on_approved = remediator.watch
+    return Parts(store, graph, handler, loop, health, tracer, cache, remediator), pool
 
 
 def create_app(settings: Settings | None = None, parts: Parts | None = None) -> FastAPI:
@@ -152,7 +163,11 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
         app.state.parts = p
         log.info("reading %s as group %s; steps to %s", s.incidents_topic, s.consumer_group, s.timeline_topic)
         p.loop.start()
+        if p.remediator is not None:
+            p.remediator.start()
         yield
+        if p.remediator is not None:
+            p.remediator.stop()
         p.loop.stop()
         p.tracer.shutdown()  # what is still queued goes to Langfuse before the pod stops
         if pool is not None:
@@ -163,9 +178,12 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
 
     @app.get("/healthz/live")
     def live() -> Response:
-        if app.state.parts.loop.alive:
-            return JSONResponse({"status": "alive"})
-        return JSONResponse({"status": "consumer stopped"}, status_code=503)
+        parts = app.state.parts
+        if not parts.loop.alive:
+            return JSONResponse({"status": "consumer stopped"}, status_code=503)
+        if parts.remediator is not None and not parts.remediator.alive:
+            return JSONResponse({"status": "remediation loop stopped"}, status_code=503)
+        return JSONResponse({"status": "alive"})
 
     @app.get("/healthz/ready")
     def ready() -> Response:
@@ -194,6 +212,8 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             "publishFailures": c.publish_failures,
             "retries": c.retries,
             "investigations": c.investigations,
+            "remediations": dict(c.remediations),
+            "executor": handler.executor is not None,
         }
         if handler.llm is not None:
             m = handler.llm.counters
@@ -290,6 +310,9 @@ def metrics_text(c: Counters, llm: LlmCounters | None = None, cache: CacheMetric
         "# HELP agent_investigations_total rounds of evidence gathering: dependency analysis and the five specialists",
         "# TYPE agent_investigations_total counter",
         f"agent_investigations_total {c.investigations}",
+        "# HELP agent_remediations_total approved plans carried out (or not) and recovery verdicts (10.3, 10.5)",
+        "# TYPE agent_remediations_total counter",
+        *(f'agent_remediations_total{{result="{k}"}} {v}' for k, v in c.remediations.items()),
     ]
     if llm is not None:
         lines += [

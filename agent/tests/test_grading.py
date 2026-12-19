@@ -15,7 +15,7 @@ from conftest import T0, make_alert, raw_alert
 
 import grade
 from app.grading import GradingError, grade_runs, table
-from app.state import Evidence, Hypothesis, IncidentState, TimelineEntry
+from app.state import Evidence, Hypothesis, IncidentState, RemediationPlan, TimelineEntry
 
 IN = T0 + timedelta(minutes=12)  # the fault goes in after the warm-up
 OUT = IN + timedelta(minutes=7)  # held 7 minutes (ADR 0023)
@@ -178,6 +178,33 @@ def test_an_escalated_incident_is_not_correct_even_when_its_guess_is(tmp_path: P
     assert guessed.right_service and nothing.answer is None and not nothing.right_service
     assert report.summary.escalated == 2 and report.summary.escalated_guess_right == 1
     assert report.summary.correct == 0 and report.summary.median_seconds_to_conclusion is None
+
+
+@pytest.mark.parametrize("status", ["resolved", "escalated"])
+def test_a_diagnosis_whose_plan_was_carried_out_is_graded_as_a_diagnosis(tmp_path: Path, status: str) -> None:
+    """10.3, ADR 0032 decision 10: after an approved plan the incident ends resolved, or escalated if the fix didn't
+    take. Either way the agent had concluded a diagnosis before the action: it is graded as one."""
+    said = claim("payment-service", "config_error")
+    state = incident("i1", [("e1", "payment-service", at(30))], said=said, concluded=at(120))
+    plan = RemediationPlan(
+        action="ROLLBACK_DEPLOYMENT", target="payment-service", params={}, risk="medium", rationale="r"
+    )
+    state = state.model_copy(update={"status": status, "root_cause": said, "plan": plan, "approval": "approved"})
+    run = cluster(
+        tmp_path / "c", [fault("C01", "payment-service", "config_error")], [("e1", "payment-service", at(30))], [state]
+    )
+    report = grade_runs([run])
+    (g,) = report.grades
+    assert g.outcome == "correct" and g.status == status
+    assert (report.summary.diagnosed, report.summary.escalated) == (1, 0)
+    unapproved = state.model_copy(update={"status": "escalated", "approval": "pending"})  # an escalation is still one
+    run2 = cluster(
+        tmp_path / "d",
+        [fault("C01", "payment-service", "config_error")],
+        [("e1", "payment-service", at(30))],
+        [unapproved],
+    )
+    assert grade_runs([run2]).grades[0].outcome == "escalated"
 
 
 def test_the_first_alert_of_the_window_decides_which_incident_is_graded(tmp_path: Path) -> None:

@@ -15,7 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from test_investigation import FakeTools
 
 from app import state as model
-from app.graph import build_graph, current, run_alert, serializer
+from app.graph import build_graph, config, current, run_alert, serializer
 from app.graphql_api import MAX_ALIASES, MAX_DEPTH, MAX_TOKENS, Context, load_state, schema
 from app.health import Health, HealthUnavailable, LinkRow, ServiceRow
 from app.store import MemoryStore
@@ -136,6 +136,7 @@ DETAILS = """
     timeline { step summary }
     hypotheses { id }
     plan { action }
+    postmortem
 } }"""
 
 
@@ -149,6 +150,13 @@ def test_the_details_come_from_the_checkpoint(world: World) -> None:
     assert {e["source"] for e in node["logs"]} == {"LOGS"}  # the source argument filters
     assert node["timeline"][0]["step"] == "triage"
     assert node["hypotheses"] == [] and node["plan"] is None  # nothing from the LLM in this run
+    assert node["postmortem"] is None  # nothing carried out: no postmortem (10.5)
+
+
+def test_a_postmortem_is_there_once_written(world: World) -> None:
+    world.graph.update_state(config("det-e2"), {"postmortem": "# Postmortem: incident det-e2\n"}, as_node="postmortem")
+    node = world.run('{ incident(id: "det-e2") { postmortem } }')
+    assert node == {"data": {"incident": {"postmortem": "# Postmortem: incident det-e2\n"}}, "errors": []}
 
 
 def test_one_incident_asked_in_many_fields_is_read_once(world: World) -> None:

@@ -55,6 +55,15 @@ spec:
         - protocol: TCP
           port: {{ $.Values.controlCache.port }}
     {{- end }}
+    {{- if .Values.executor.enabled }}
+    - to:                  # the executor (10.3), in this namespace: approved plans and the pods' state
+        - podSelector:
+            matchLabels:
+              {{- include "agent.executorSelectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.executor.port }}
+    {{- end }}
     - ports:               # no "to": any address, but only these ports
         {{- range $np.httpsPorts }}
         - protocol: TCP

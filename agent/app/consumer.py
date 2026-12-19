@@ -14,25 +14,41 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import ValidationError
 
 from app.cache import Cache
-from app.graph import config, current, has_alert, resume_approval, run_alert, waiting_for_approval
+from app.executor_client import Executor
+from app.graph import (
+    config,
+    continue_execution,
+    current,
+    has_alert,
+    resume_approval,
+    resume_recovery,
+    run_alert,
+    waiting_at,
+    waiting_for_approval,
+)
 from app.llm import Guarded
 from app.remediation import plan_id
 from app.state import Alert, IncidentState
-from app.store import Store
+from app.store import IncidentFilter, Store
 from app.timeline import Publisher, PublishError, step_event
 from app.tools import Tools
 from app.tracing import Tracer
+
+if TYPE_CHECKING:
+    from app.recovery import RecoveryCheck
 
 log = logging.getLogger("agent")
 
 Outcome = Literal["new_incident", "joined", "duplicate", "invalid"]
 Refusal = Literal["not_found", "not_waiting", "plan_changed", "busy"]
 DECIDE_WAIT = 2.0  # seconds an admin's answer waits for the incident's current run (the gateway's timeout is 3 s)
+REMEDIATE_WAIT = 0.5  # seconds the Remediator waits for an incident's lock; busy → the next tick, 15 s later
+REMEDIATION_RESULTS = ("executed", "not_carried_out", "recovered", "not_recovered")
 
 
 class Retry(Exception):
@@ -56,6 +72,7 @@ class Counters:
     publish_failures: int = 0
     retries: int = 0
     investigations: int = 0  # rounds of evidence gathering (9.3)
+    remediations: dict[str, int] = field(default_factory=lambda: dict.fromkeys(REMEDIATION_RESULTS, 0))  # 10.3, 10.5
 
 
 @dataclass
@@ -69,6 +86,8 @@ class Handler:
     llm: Guarded | None = None  # the guarded model (9.4); None: the investigation stops at the evidence
     tracer: Tracer = field(default_factory=Tracer)  # Langfuse (9.5); the default traces nothing
     cache: Cache | None = None  # the GraphQL cache (12.3): told what changed; the investigation itself never reads it
+    executor: Executor | None = None  # 10.3: carries out approved plans (another pod); None: nothing carries them out
+    on_approved: Callable[[str], None] | None = None  # 10.3: told an approved plan now waits (the Remediator's watch)
     # One run at a time per incident (10.2): the consumer's alert and an admin's answer both write the incident's
     # checkpoint, and two writers at once could lose one of the writes. Different incidents never wait for each other.
     _locks: dict[str, threading.Lock] = field(default_factory=dict, repr=False)
@@ -143,9 +162,52 @@ class Handler:
                 self.graph, incident_id, decision, by, self.tracer, lambda s: self._record(s, incident_id)
             )
             self._publish(done, incident_id, before)
-            return done
         finally:
             lock.release()
+        if self.on_approved is not None and "execute" in waiting_at(self.graph, incident_id):
+            self.on_approved(incident_id)  # the Remediator carries it out within its next tick (ADR 0032)
+        return done
+
+    def remediate(self, incident_id: str, check: RecoveryCheck, now: datetime) -> bool:
+        """One step of an approved plan (the Remediator calls this every 15 s): carry it out if it waits before
+        `execute`; else give `verify_recovery` its verdict once the check has one. True when there is nothing left to
+        do for this incident."""
+        lock = self._lock(incident_id)
+        if not lock.acquire(timeout=REMEDIATE_WAIT):
+            return False  # an alert or an answer is being handled: next tick
+        try:
+            waiting = waiting_at(self.graph, incident_id)
+            if "execute" not in waiting and "verify_recovery" not in waiting:
+                return True
+            state = current(self.graph, incident_id)
+            before = len(state.timeline)
+
+            def progress(s: IncidentState) -> None:
+                self._record(s, incident_id)
+
+            if "execute" in waiting:
+                done = continue_execution(self.graph, incident_id, self.executor, self.tracer, progress)
+                self.counters.remediations["executed" if done.executed_at else "not_carried_out"] += 1
+            else:
+                verdict = check.judge(state, now)
+                if verdict is None:
+                    return False
+                done = resume_recovery(self.graph, incident_id, verdict, self.tracer, progress)
+                self.counters.remediations["recovered" if done.recovered else "not_recovered"] += 1
+            self._publish(done, incident_id, before)
+            return "verify_recovery" not in waiting_at(self.graph, incident_id)
+        except self.transient as e:  # the database is away: the same step next tick
+            log.warning("remediation step postponed: %s", e, extra={"incident_id": incident_id})
+            return False
+        finally:
+            lock.release()
+
+    def waiting_remediations(self) -> list[str]:
+        """Approved incidents waiting at a step (after a restart): diagnosed ones whose thread is paused there."""
+        rows = self.store.list_incidents(IncidentFilter(status="diagnosed"), first=50, after=None)
+        return [
+            r.incident_id for r in rows if {"execute", "verify_recovery"} & set(waiting_at(self.graph, r.incident_id))
+        ]
 
     def _publish(self, state: IncidentState, incident_id: str, before: int) -> None:
         """The steps after the first `before` go to the timeline topic (a failed one stays in the checkpoint)."""

@@ -216,6 +216,12 @@ def concluded_at(state: IncidentState) -> datetime | None:
     return max(times) if times else None
 
 
+def acted_on(state: IncidentState) -> bool:
+    """An admin approved a plan for this diagnosis (10.3). An escalation after that says the fix didn't take, not that
+    the agent had no diagnosis: the diagnosis is graded as one (ADR 0032 decision 10)."""
+    return state.approval == "approved" and state.plan is not None and state.root_cause is not None
+
+
 def probes_of(state: IncidentState) -> int:
     """Every probe the incident ran. `state.probes` counts only its newest look's since 9.7 (ADR 0028); the report
     keeps counting per incident, as for the first graded run."""
@@ -251,7 +257,7 @@ def grade_fault(fault: Fault, alarms: list[Alarm], incidents: list[IncidentState
     outcome: Outcome
     if state.status not in CONCLUDED:
         outcome = "unfinished"
-    elif state.status == "escalated":
+    elif state.status == "escalated" and not acted_on(state):
         outcome = "escalated"
     elif (
         answer is not None
@@ -324,7 +330,7 @@ def summarise(grades: list[Grade], lines: list[IncidentLine], calls: int | None,
         correct=sum(g.outcome == "correct" for g in graded),
         alerted=sum(g.alert_service is not None for g in graded),
         investigated=sum(g.incident is not None for g in graded),
-        diagnosed=sum(g.status == "diagnosed" for g in graded),
+        diagnosed=sum(g.outcome in ("correct", "wrong") for g in graded),  # a diagnosis, whatever became of its fix
         escalated=sum(g.outcome == "escalated" for g in graded),
         right_service=sum(g.right_service for g in graded),
         escalated_guess_right=sum(

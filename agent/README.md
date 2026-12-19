@@ -20,6 +20,12 @@ run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.m
 budget per look. **The third graded run: 3 of 12, missed a third time** ([results](results/chaos-2026-12-18/README.md)).
 **Phase 9 closed (2026-12-19) with its target missed three times, reported** (ADR 0030 addendum 2).
 
+**Phase 10 (acting on a diagnosis):** a plan from rules with a risk score anyone can redo, and an admin's yes or no
+through a LangGraph interrupt (10.1 + 10.2, [ADR 0031](../docs/adr/0031-plan-and-approval.md)); then the approved plan
+carried out by the **executor**, a second pod and the only one allowed to change the shop, the shop's recovery checked
+for 3 minutes, and a postmortem written from the incident's own fields (10.3 + 10.5,
+[ADR 0032](../docs/adr/0032-executor-recovery-postmortem.md)). Fix pull requests (10.4) come next.
+
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
   (AnomalyDetected)     (at least once)   (5-min de-duplication)        │
@@ -33,6 +39,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
   a look: the first alert · an alert from a service no look has seen · an alarm after a "transient" conclusion ·
           alarms 5 min past the last look (≤ 3 looks)
+
+  conclude ─► plan ─► human_approval ─► ‖ execute ─► verify_recovery ─► postmortem      (Phase 10)
+  (diagnosed) (rules)  (interrupt: an     (Remediator   (interrupt: healthy     (template)
+                        admin's answer)    thread → the  3 min, within 10)
+                                           executor pod)
 
   Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
@@ -54,7 +65,13 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
 | `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
-| `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /graphql`; settings from the environment; JSON log lines |
+| `app/remediation.py` | the plan (10.1): a table from the diagnosed category to one action, the risk score, the plan's id; the admin's question as a LangGraph `interrupt()` (10.2) |
+| `app/execution.py` | after an admin's yes (10.3): the graph stops before `execute` (the approve request ends there), `execute` asks the executor, `verify_recovery` waits for the recovery verdict |
+| `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
+| `app/recovery.py` | the `Remediator` thread (every 15 s: carry out waiting plans, sample waiting recoveries) and the `RecoveryCheck`: pods ready, the SLOs, consumer lag ≤ 50; healthy 3 min → resolved, not within 10 → escalated |
+| `app/postmortem.py` | the postmortem as markdown from the incident's fields (timeline, root cause with its evidence, impact, fix, follow-ups): no model, the same every time |
+| [`executor/`](executor/) | the executor's own small app (10.3), the agent's image started as `python -m executor.main` in its own pod: three actions on a named list of objects, a token, the same plan twice acts once; its own Kubernetes client with `patch` |
+| `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /api/incidents/{id}/approve` and `/reject`, `POST /graphql`; starts the consumer and the Remediator; settings from the environment; JSON log lines |
 | `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0027): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
 | [`mcp_servers/`](mcp_servers/README.md) | the five MCP tool servers (prometheus, loki, jaeger, kubernetes, github), read-only, each answer ≤ 4 KB; started by the agent as child processes (9.2) |
@@ -92,6 +109,12 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   since the 15 minutes before; the reviewer must name the strongest other explanation and every look runs one targeted
   check before it concludes. Each fix is a general rule, not a scenario's answer; a second graded run on the same 12
   scenarios is still weaker proof than the first, and both are reported.
+- **Only the executor writes, and only what it is told** (10.3, ADR 0032). The agent's ServiceAccount stays read-only;
+  the executor's Role names its objects one by one, its code checks the same list and each action's exact parameters,
+  and it answers only the agent's pod, with a token. Each action marks the object it changed with the incident and the
+  plan's id, so a retry finds it done. A rollback replaces the whole pod template (a merge would keep a setting only
+  the bad revision added), a restart is a rolling one, and a scale raises the autoscaler's floor so the HPA doesn't
+  take the pod away again five minutes later.
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
@@ -127,20 +150,29 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    "transient" for a fault that builds is now the most common wrong answer (C02, C03, C04, C09). Phase 9 closed with
    the target missed (ADR 0030 addendum 2).
 
+8. **The raised floor stays.** A scale raises the HPA's `minReplicas` and nothing lowers it again: the postmortem says
+   to, and the next Helm upgrade resets it (ADR 0032).
+9. **Not yet proven end to end** (10.3, 10.5). The executor's actions are proven on a real cluster
+   (`deploy/k3s/executor-check.sh`) and the agent's side by tests with fakes. The phase's acceptance, C01, C05 and
+   C07 healthy again after an approval with the detector and the model in the loop, needs a chaos run with Gemini on.
+   A restart of the agent starts a recovery's 3 minutes over (they are kept in memory; the 10 minutes are not).
+
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 297 tests; the 17 on Postgres skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 387 tests; the 18 on Postgres + Redis skip here
+uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
+deploy/k3s/executor-check.sh                          # the executor: RBAC, token, a real rollback, scale and restart (10.3)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
 deploy/k3s/investigation-check.sh out/                # + after the load test: the agent investigates the real data
 ```
 CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Postgres 16 in a service container;
-`images` builds and scans the image (and imports every tool server in it); `k8s` installs it on the three-node
-cluster and runs `agent-check.sh` (kill switch on), `mcp-check.sh` and `investigation-check.sh` (the one alert that
+`images` builds and scans the image (and imports every tool server and the executor in it); `k8s` installs it on the
+three-node cluster and runs `agent-check.sh` (kill switch on), `executor-check.sh`, `mcp-check.sh` and `investigation-check.sh` (the one alert that
 reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` it
 reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette). `chaos` installs it
 in every lab cluster beside the detector (kill switch on, except in the graded run), saves its incidents with
