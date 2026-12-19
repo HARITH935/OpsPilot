@@ -299,3 +299,24 @@ def test_a_bug_stops_the_loop_so_liveness_fails() -> None:
         time.sleep(0.01)
     assert not loop.alive
     assert consumer.committed == []
+
+
+def test_an_answer_waits_for_the_incidents_run_and_gives_up_after_a_moment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """10.2: the consumer's alert and an admin's answer write the same checkpoint, so one run at a time per incident;
+    an answer that can't get its turn says so (409) instead of hanging past the gateway's timeout."""
+    import app.consumer
+    from app.consumer import DecisionRefused
+
+    handler = make_handler()
+    handler.handle(message("e1"))
+    monkeypatch.setattr(app.consumer, "DECIDE_WAIT", 0.05)
+    with handler._lock("det-e1"):  # an alert's run is under way
+        with pytest.raises(DecisionRefused) as busy:
+            handler.decide("det-e1", "approved", "x", "admin")
+    assert busy.value.reason == "busy"
+    with pytest.raises(DecisionRefused) as not_waiting:  # its turn has come, but nothing waits
+        handler.decide("det-e1", "approved", "x", "admin")
+    assert not_waiting.value.reason == "not_waiting"
+    with pytest.raises(DecisionRefused) as unknown:
+        handler.decide("no-such-incident", "approved", "x", "admin")
+    assert unknown.value.reason == "not_found"

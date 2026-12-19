@@ -65,7 +65,8 @@ def summary(state: IncidentState | dict[str, Any], details: bool = True) -> dict
             (e["data_ref"], e["source"], e["query"], e["summary"], e["detail"] if details else "")
             for e in s["evidence"]
         ),
-        "steps": [entry["step"] for entry in s["timeline"]],
+        # The investigation's steps: the plan and the approval (Phase 10) come after what CI recorded in Phase 9
+        "steps": [e["step"] for e in s["timeline"] if e["step"] not in ("plan", "human_approval")],
         "tokens": s["token_usage"],
         "probes": s["probes"],
     }

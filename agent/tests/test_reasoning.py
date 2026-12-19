@@ -125,9 +125,9 @@ def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> N
     assert [r.purpose for r in model.asked] == ["hypotheses", "verify", "probe", "verify"]
     assert state.token_usage == 4_000 and state.probes == 1
     steps = [e.step for e in state.timeline]
-    assert steps[-5:] == ["hypotheses", "verifier", "probe", "verifier", "conclude"] and state.step_count == 13
-    assert "h2 refuted" in state.timeline[-4].summary
-    assert "alternative: api-gateway, config_error" in state.timeline[-4].summary
+    assert steps[-6:] == ["hypotheses", "verifier", "probe", "verifier", "conclude", "plan"] and state.step_count == 14
+    assert "h2 refuted" in state.timeline[-5].summary
+    assert "alternative: api-gateway, config_error" in state.timeline[-5].summary
     probe = model.asked[2]  # the probe is briefed with the reviewer's alternative
     assert "strongest alternative: api-gateway, config_error" in probe.prompt
     assert "tell the leading hypothesis from the alternative" in probe.prompt
@@ -203,10 +203,10 @@ def test_after_three_probes_without_certainty_a_human_decides() -> None:
 
     assert len(model.asked) == 8 and state.probes == 3
     assert state.status == "escalated" and state.root_cause is None
-    assert (
-        "after 3 probes" in state.timeline[-1].summary and "best guess: h1 order-service" in state.timeline[-1].summary
-    )
-    assert state.step_count == 17 <= MAX_STEPS
+    conclusion = next(e.summary for e in state.timeline if e.step == "conclude")
+    assert "after 3 probes" in conclusion and "best guess: h1 order-service" in conclusion
+    assert state.timeline[-1].step == "plan" and state.plan is None and state.approval is None  # nothing to approve
+    assert state.step_count == 18 <= MAX_STEPS
 
 
 def test_the_kill_switch_escalates_without_asking_the_model() -> None:
@@ -228,9 +228,9 @@ def test_a_failed_verification_is_not_trusted() -> None:
     state = diagnose(model)
 
     assert "not verified: Gemini answered 503" in next(e.summary for e in state.timeline if e.step == "verifier")
-    assert [e.step for e in state.timeline][-4:] == ["verifier", "probe", "verifier", "conclude"]
+    assert [e.step for e in state.timeline][-5:] == ["verifier", "probe", "verifier", "conclude", "plan"]
     assert state.status == "escalated" and state.hypotheses[0].confidence < 0.7
-    assert "best guess: h1 order-service faulty_release 0.69" in state.timeline[-1].summary
+    assert "best guess: h1 order-service faulty_release 0.69" in state.timeline[-2].summary  # the conclusion
 
 
 def test_a_failed_review_gets_a_second_chance_through_the_probe() -> None:
@@ -309,7 +309,7 @@ def test_a_later_look_is_told_the_earlier_conclusion_and_sees_its_evidence_in_sh
     assert older.count("\n[") == state.look_evidence and "  answer:" not in older  # earlier: one line each
     shown = 1 + newer.split("\n\nForm ")[0].count("\n[")  # its own, in full: all but its probe's (not asked yet)
     assert shown == len(state.evidence) - state.look_evidence - 1 and "\n  answer: " in newer
-    assert look_steps(state) == 12  # dependency analysis … conclude, the second look's own
+    assert look_steps(state) == 13  # dependency analysis … conclude, plan: the second look's own
 
 
 def look(category: str, verdict: str = "supported") -> list[Step]:

@@ -1,10 +1,12 @@
 """The investigation as a LangGraph graph (Part B §B5.2):
 
-    START → triage ─┬─ (nothing new to look at, or no tools) ──────────────────────────────────────────────→ END
+    START → triage ─┬─ (nothing new to look at, or no tools; a plan waiting for approval → human_approval) → END
                     └─ dependency_analysis → metrics · logs · traces · k8s · changes (in parallel) → gather ─┐
       ┌──────────────────────────────────────────── (no LLM: no GEMINI_API_KEY) ─────────────────────────────┤→ END
-      └→ hypotheses → verifier ─┬─ (checked once and confident / 3 probes / near 25 steps) → conclude → END  │
-                                └─ (the look's first review, or best < 0.7) → probe → verifier ←──────────┘
+      └→ hypotheses → verifier ─┬─ (checked once and confident / 3 probes / near 25 steps) → conclude → plan ┐
+                                └─ (the look's first review, or best < 0.7) → probe → verifier ←──────────┘ │
+      END ←─ (no action, or escalated) ─────────────────────────────────────────────────────────────────────┤
+      END ←─ human_approval (an interrupt: waits for an admin's yes or no, 10.2) ←─ (an action) ←────────────┘
 
 triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
 (9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
@@ -24,11 +26,13 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
+from langgraph.types import Command
 
 from app import state as state_module
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.llm import Guarded
 from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
+from app.remediation import after_plan, human_approval, make_plan
 from app.state import Alert, IncidentState
 from app.tools import Tools
 from app.tracing import TracedTools, Tracer
@@ -67,7 +71,7 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     for name, node in (("hypotheses", hypotheses), ("verifier", verifier), ("probe", probe), ("conclude", conclude)):
         graph.add_node(name, traced(name, node))
     graph.add_edge(START, "triage")
-    graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", END])
+    graph.add_conditional_edges("triage", _after_triage, ["dependency_analysis", "human_approval", END])
     for name in SPECIALISTS:
         graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
     graph.add_edge(list(SPECIALISTS), "gather")  # a list: gather waits for all five
@@ -77,12 +81,21 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     graph.add_conditional_edges("hypotheses", after_hypotheses, ["verifier", "conclude"])
     graph.add_conditional_edges("verifier", after_verifier, ["probe", "conclude"])
     graph.add_edge("probe", "verifier")
-    graph.add_edge("conclude", END)
+    graph.add_node("plan", traced("plan", make_plan))
+    graph.add_node("human_approval", traced("human_approval", human_approval))
+    graph.add_edge("conclude", "plan")
+    graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": END})
+    graph.add_edge("human_approval", END)
     return graph.compile(checkpointer=checkpointer)
 
 
 def _after_triage(state: IncidentState, runtime: Runtime[Context]) -> str:
-    return "dependency_analysis" if should_investigate(state, runtime.context.tools) else END
+    if should_investigate(state, runtime.context.tools):
+        return "dependency_analysis"
+    # A plan waiting for an admin stays waiting when one more alert of the same trouble arrives: a run that
+    # started at START would otherwise end at END and the question would be gone (10.2, ADR 0031). Only a new look
+    # (above) replaces it, with its own newer plan.
+    return "human_approval" if state.approval == "pending" else END
 
 
 def config(incident_id: str) -> dict[str, Any]:
@@ -124,6 +137,30 @@ def run_alert(
         state = current(graph, incident_id)
         root.update(output=outcome(state))
     return state
+
+
+def waiting_for_approval(graph: Any, incident_id: str) -> bool:
+    """Is the incident's thread paused at the admin's question?"""
+    return "human_approval" in graph.get_state(config(incident_id)).next
+
+
+def resume_approval(
+    graph: Any,
+    incident_id: str,
+    decision: str,
+    by: str,
+    tracer: Tracer | None = None,
+    on_progress: Callable[[IncidentState], None] | None = None,
+) -> IncidentState:
+    """The admin's answer: the paused `human_approval` node returns it from `interrupt()` and the run finishes.
+    `by` is who answered (the gateway's authenticated user), kept on the timeline."""
+    tracer = tracer or Tracer()
+    answer = Command(resume={"decision": decision, "by": by})
+    with tracer.alert(incident_id, "decision", "agent", {"decision": decision, "by": by}):
+        for values in graph.stream(answer, config(incident_id), context=Context(), stream_mode="values"):
+            if on_progress is not None:
+                on_progress(IncidentState.model_validate(values))
+    return current(graph, incident_id)
 
 
 def outcome(state: IncidentState) -> dict[str, Any]:

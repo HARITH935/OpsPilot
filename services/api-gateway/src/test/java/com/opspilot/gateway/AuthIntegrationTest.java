@@ -57,11 +57,13 @@ class AuthIntegrationTest {
 
     private static final FakeService orders = FakeService.start();
     private static final FakeService products = FakeService.start();
+    private static final FakeService agent = FakeService.start();   // the incident history and its approvals (Phase 10)
 
     @DynamicPropertySource
     static void serviceUrls(DynamicPropertyRegistry registry) {
         registry.add("ORDER_SERVICE_URL", orders::url);
         registry.add("INVENTORY_SERVICE_URL", products::url);
+        registry.add("AGENT_SERVICE_URL", agent::url);
     }
 
     @Autowired
@@ -80,12 +82,14 @@ class AuthIntegrationTest {
     void reset() {
         orders.reset();
         products.reset();
+        agent.reset();
     }
 
     @AfterAll
     static void stop() {
         orders.close();
         products.close();
+        agent.close();
     }
 
     @Test
@@ -163,6 +167,35 @@ class AuthIntegrationTest {
                     .andExpect(jsonPath("$.title").value("Not allowed"));
         }
         assertThat(products.received()).isEmpty();
+    }
+
+    @Test
+    void anIncidentCanBeReadByAnyoneButOnlyAnAdminMayAnswerItsPlan() throws Exception {
+        agent.answer(200, "{\"approval\":\"approved\"}", Map.of());
+        String body = "{\"plan_id\":\"0123456789ab\"}";
+
+        mockMvc.perform(get("/api/incidents/det-e1")).andExpect(status().isOk());   // anonymous read
+
+        for (String verb : List.of("approve", "reject")) {
+            mockMvc.perform(post("/api/incidents/det-e1/" + verb).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized());   // nobody logged in
+            for (String user : List.of("viewer", "engineer")) {
+                mockMvc.perform(post("/api/incidents/det-e1/" + verb).contentType(MediaType.APPLICATION_JSON)
+                                .content(body).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor(user)))
+                        .andExpect(status().isForbidden());
+            }
+        }
+        assertThat(agent.received()).extracting(FakeService.Received::method).containsExactly("GET");   // only the read
+
+        String admin = tokenFor("admin");
+        mockMvc.perform(post("/api/incidents/det-e1/approve").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isOk());
+        FakeService.Received sent = agent.lastReceived();
+        assertThat(sent.method()).isEqualTo("POST");
+        assertThat(sent.pathAndQuery()).isEqualTo("/api/incidents/det-e1/approve");
+        assertThat(sent.body()).isEqualTo(body);
+        assertThat(sent.header("Authorization")).isEqualTo("Bearer " + admin);   // the agent reads who answered from it
     }
 
     @Test
