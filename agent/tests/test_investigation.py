@@ -17,6 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.graph import build_graph, run_alert, serializer
 from app.investigation import (
     BEFORE_MIN,
+    GATHER,
     MAX_LOOKS,
     METRICS,
     RECENT_MIN,
@@ -219,6 +220,27 @@ def test_alarms_that_go_on_get_another_look_at_most_three() -> None:
     assert asked == {T0 + timedelta(minutes=10), T0 + timedelta(minutes=5)}  # its last 5 minutes, and the 15 before
 
 
+def test_a_new_service_alarming_within_a_minute_waits_for_the_next_look() -> None:
+    """9.8 (ADR 0030), C07 in the second graded run: a new service alarmed 30 s after a look began and got a look of
+    its own, so two of the three looks were spent 30 s apart. Now alarms within GATHER of the last look's moment wait;
+    the next alert after it (from any service) starts the look that takes them in."""
+    tools = FakeTools()
+    first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+    soon = make_alert("e2", service="payment-service", features=("restarts",), at=timedelta(seconds=30))
+    state = investigate(tools, first, soon)
+    assert state.looks == 1 and "payment-service" in state.affected_services  # joined, not looked at yet
+    assert "payment-service" not in state.investigated
+
+    later = make_alert("e3", service="api-gateway", features=("error_share_5xx",), at=timedelta(minutes=2))
+    state = investigate(FakeTools(), first, soon, later)
+    assert state.looks == 2 and state.look_cause == "new_service" and "payment-service" in state.investigated
+    second = [e for e in state.timeline if e.step == "dependency_analysis"][1]
+    assert second.summary.startswith("look 2, because a service no look has seen alarmed (payment-service): failing:")
+
+    at_the_minute = make_alert("e4", service="payment-service", features=("restarts",), at=GATHER)
+    assert investigate(FakeTools(), first, at_the_minute).looks == 2  # GATHER itself is late enough
+
+
 def test_each_look_has_its_own_steps() -> None:
     tools = FakeTools()
     state = investigate(tools, make_alert("e1"), make_alert("e2", at=timedelta(minutes=6)))
@@ -258,13 +280,17 @@ def test_before_and_now_mark_what_is_new() -> None:
     )
 
 
-def test_a_second_round_for_the_same_moment_adds_no_second_copy_of_the_evidence() -> None:
+def test_a_second_round_adds_no_second_copy_of_the_evidence() -> None:
+    """Kubernetes and GitHub are asked without a moment (`get_pods({})`, `rollout_history`): a second look asks them
+    the same and gets the same answers, which must not become a second copy (9.8: a second look is at least GATHER
+    later, so this is the case that remains)."""
     tools = FakeTools()
     first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
-    same_poll = make_alert("e2", service="payment-service", features=("restarts",))  # the same window end
-    state = investigate(tools, first, same_poll)
+    later = make_alert("e2", service="payment-service", features=("restarts",), at=timedelta(minutes=2))
+    state = investigate(tools, first, later)
 
     assert sum(1 for _, t, _ in tools.calls if t == "service_dependencies") == 2  # a second round did run
+    assert sum(1 for _, t, a in tools.calls if t == "get_pods" and a == {}) == 2  # asked the same twice
     refs = [e.data_ref for e in state.evidence]
     assert len(refs) == len(set(refs))  # an id names one piece of evidence: 9.4's claims cite it
 

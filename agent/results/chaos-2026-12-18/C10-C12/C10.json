@@ -1,0 +1,36 @@
+{
+  "id": "C10",
+  "root_service": "api-gateway",
+  "category": "config_error",
+  "passed": true,
+  "started_at": "2026-12-18T09:00:28+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-18T09:12:28+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "api-gateway": 1
+  },
+  "signal_value": 1.0240666666666667,
+  "seconds_to_signal": 20.1,
+  "signal_during": [
+    2.0166222222222223,
+    3.0154000000000005,
+    3.0112571428571426,
+    2.2857142857142856,
+    2.2857142857142856,
+    1.1428571428571428,
+    1.1428571428571428,
+    1.1428571428571428,
+    1.1428571428571428,
+    1.1428571428571428,
+    0.0,
+    0.0,
+    0.0,
+    1.1428571428571428
+  ],
+  "reverted_at": "2026-12-18T09:19:48+00:00",
+  "seconds_to_recover": 7.1,
+  "order_after": "CONFIRMED",
+  "errors": []
+}

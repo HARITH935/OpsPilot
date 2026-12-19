@@ -17,7 +17,8 @@ that code gathered, and code checks every claim it makes.
   otherwise escalated, with the reason and the best guess, for a human.
 
 An incident can have up to 3 looks (app/investigation.py, 9.7): a later look is told what the earlier ones concluded,
-and sees their evidence as one-line summaries and its own in full. Each look has its own 25 steps and 3 probes.
+and sees their evidence as one-line summaries and its own in full. Each look has its own 25 steps and 3 probes, and
+(9.8, ADR 0030) its own token budget; a look that began with an alarm after "transient" is told so.
 
 What code enforces, not the model: an answer's shape is a JSON schema in which root_service can only be a service
 the evidence names, category one of the chaos scenarios' categories, and a cited id one of the evidence ids
@@ -110,7 +111,7 @@ def hypotheses(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any
     )
     request = LlmRequest("hypotheses", SYSTEM, prompt, schema=_hypotheses_schema(services, ids))
     try:
-        answer = _llm(runtime).ask(request, state.token_usage)
+        answer = _llm(runtime).ask(request, look_tokens(state))
     except LlmUnavailable as e:
         return _step(runtime, "hypotheses", f"no hypotheses: {e}", hypotheses=[])
     found, notes = [], []
@@ -150,7 +151,7 @@ def verifier(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     )
     schema = _reviews_schema([h.id for h in state.hypotheses], ids)
     try:
-        answer = _llm(runtime).ask(LlmRequest("verify", SYSTEM, prompt, schema=schema), state.token_usage)
+        answer = _llm(runtime).ask(LlmRequest("verify", SYSTEM, prompt, schema=schema), look_tokens(state))
     except LlmUnavailable as e:  # unverified: nothing may count as confident
         capped = [h.model_copy(update={"confidence": min(h.confidence, CONFIDENT - 0.01)}) for h in state.hypotheses]
         return _step(runtime, "verifier", f"not verified: {e}", hypotheses=capped, next_check="", alternative="")
@@ -211,7 +212,7 @@ def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     if not functions:
         return _step(runtime, "probe", f"probe {n}: no tools to call", probes=n, next_check="")
     try:
-        answer = _llm(runtime).ask(LlmRequest("probe", SYSTEM, prompt, functions=functions), state.token_usage)
+        answer = _llm(runtime).ask(LlmRequest("probe", SYSTEM, prompt, functions=functions), look_tokens(state))
     except LlmUnavailable as e:
         return _step(runtime, "probe", f"probe {n}: none: {e}", probes=n, next_check="")
     server, _, tool = str(answer.data.get("name", "")).partition("__")
@@ -259,6 +260,12 @@ def conclude(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
 def look_steps(state: IncidentState) -> int:
     """The steps of the latest look so far (9.7: the 25-step limit counts per look)."""
     return state.step_count - state.look_step
+
+
+def look_tokens(state: IncidentState) -> int:
+    """The tokens of the latest look so far (9.8, ADR 0030: the token budget counts per look, like the steps; in the
+    second graded run the incident-wide budget refused C05's and C06's last review after both had the right answer)."""
+    return state.token_usage - state.look_tokens
 
 
 def after_gather(state: IncidentState, runtime: Runtime[Context]) -> str:
@@ -397,6 +404,13 @@ def _header(state: IncidentState) -> str:
         earlier = "\nEarlier looks at this incident (since then its alarms continued or spread):\n" + "\n".join(
             f"- {line}" for line in state.concluded
         )
+    if state.look_cause == "after_transient":  # 9.8: told plainly why this look began
+        earlier += (
+            f'\nThis look began because the detector alarmed again after look {state.looks - 1} concluded "transient" '
+            "(healed by itself, not continuing). Check whether the trouble is still going on at this look's moment: if "
+            'it is, "transient" was wrong and the cause is still to be found. If the services are healthy again, '
+            '"transient" may still be right: an alarm says something was unusual, not why.'
+        )
     return (
         f"Incident {state.incident_id} ({state.severity or 'no severity'}).\nAlerts:\n{alerts}\n"
         f"Root candidates from the dependency graph (the deepest failing services): "
@@ -407,7 +421,7 @@ def _header(state: IncidentState) -> str:
 
 def _evidence(state: IncidentState) -> str:
     """This look's evidence with the tools' answers; an earlier look's as one-line summaries (still citable): they
-    described an earlier moment, and in full they would crowd out the new (and the incident's token budget)."""
+    described an earlier moment, and in full they would crowd out the new (and the look's token budget)."""
     older, newer = state.evidence[: state.look_evidence], state.evidence[state.look_evidence :]
     text = f"Evidence:\n{_render(newer, details=True)}"
     if older:

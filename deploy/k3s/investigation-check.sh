@@ -79,11 +79,13 @@ else bad "no circle in the graph: $(echo "$graph" | jq -r .summary)"; fi
 root=$(echo "$incident_json" | jq -r '.root_candidates[0]')
 if [[ $root == order-service ]]; then ok "root candidate: order-service (behind the alarming api-gateway)"
 else bad "root candidate: $root, want order-service"; fi
-# Logs and traces twice (9.7): the last 5 minutes and the 15 before them; the rollout history once
+# Logs and traces twice (9.7): the last 5 minutes and the 15 before them; the rollout history once. The specialists'
+# fixed queries only: the model's probe ("probe 1: …") may call the same tool (9.8's first run: its probe asked Jaeger)
 for pair in 'loki.top_errors(:2' 'jaeger.find_error_traces(:2' 'kubernetes.rollout_history(:1'; do
   query=${pair%:*} want=${pair##*:}
   if echo "$incident_json" | jq -e --arg q "$query" --argjson n "$want" \
-       '[.evidence[] | select((.query | startswith($q)) and (.query | contains("order-service")))] | length == $n' > /dev/null
+       '[.evidence[] | select((.query | startswith($q)) and (.query | contains("order-service"))
+          and (.summary | startswith("probe ") | not))] | length == $n' > /dev/null
   then ok "${query}… about order-service (×$want)"; else bad "not $want × ${query}… about order-service"; fi
 done
 if echo "$incident_json" | jq -e '[.evidence[] | select(.source == "logs" or .source == "traces") | .summary]

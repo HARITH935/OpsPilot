@@ -181,11 +181,15 @@ def test_the_kill_switch_refuses_before_the_model_is_asked() -> None:
     assert model.asked == [] and llm.counters.refused["kill_switch"] == 1
 
 
-def test_the_incident_budget_and_the_days_budget() -> None:
+def test_the_looks_budget_and_the_days_budget() -> None:
     model, ledger = CountingModel(), MemoryLedger()
     need = QUESTION.estimate()
-    with pytest.raises(LlmUnavailable, match="incident's token budget"):
-        guarded(model, ledger, incident_tokens=10_000).ask(QUESTION, spent=10_000 - need + 1)
+    looks = guarded(model, MemoryLedger(), look_tokens=10_000)  # its own ledger: its answer is cached there
+    with pytest.raises(LlmUnavailable, match="look's token budget"):
+        looks.ask(QUESTION, spent=10_000 - need + 1)  # spent: this look's tokens (9.8)
+    assert looks.counters.refused["look"] == 1
+    looks.ask(QUESTION, spent=10_000 - need)  # exactly fits: asked
+    model.asked.clear()
     ledger.add(NOW.date(), 50_000 - need + 1)  # earlier incidents today
     llm = guarded(model, ledger, daily_tokens=50_000)
     with pytest.raises(LlmUnavailable, match="day's token budget"):
@@ -207,11 +211,9 @@ def test_a_failed_call_is_counted_and_nothing_is_cached() -> None:
 def test_settings_from_the_environment() -> None:
     assert llm_from_env({}, MemoryLedger()) is None
     assert llm_from_env({"GEMINI_API_KEY": "  \n"}, MemoryLedger()) is None
-    llm = llm_from_env(
-        {"GEMINI_API_KEY": "k\n", "LLM_KILL_SWITCH": "TRUE", "LLM_INCIDENT_TOKENS": "5000"}, MemoryLedger()
-    )
+    llm = llm_from_env({"GEMINI_API_KEY": "k\n", "LLM_KILL_SWITCH": "TRUE", "LLM_LOOK_TOKENS": "5000"}, MemoryLedger())
     assert llm is not None and llm.model.name == "gemini-3.5-flash-lite"
-    assert llm.kill_switch and llm.incident_tokens == 5_000 and llm.daily_tokens == 3_000_000
+    assert llm.kill_switch and llm.look_tokens == 5_000 and llm.daily_tokens == 3_000_000
     assert llm.recorder is None  # recording only where MCP_RECORD_DIR says (CI)
     recording = llm_from_env({"GEMINI_API_KEY": "k", "MCP_RECORD_DIR": "/tmp/rec"}, MemoryLedger())
     assert recording is not None and recording.recorder is not None
