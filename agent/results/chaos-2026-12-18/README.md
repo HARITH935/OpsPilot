@@ -3,7 +3,7 @@
 The agent after step 9.8's general fixes ([ADR 0030](../../../docs/adr/0030-an-alarm-after-healed.md)):
 - the token budget per look (200 000), not per incident;
 - an alarm after a "transient" conclusion starts a look;
-- no look within 60 s of the last one (the alarms wait for the next).
+- no look within 60 s of the last one (the alarms wait for the next); withdrawn after this run (ADR 0030 addendum 2).
 
 Graded by the same rules as runs 1 and 2 ([ADR 0027](../../../docs/adr/0027-grading-the-agent.md)), on the same 12
 scenarios. Run 1 ([chaos-2026-12-16](../chaos-2026-12-16/README.md)) is the baseline; run 2 is

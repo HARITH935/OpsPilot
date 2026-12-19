@@ -16,9 +16,9 @@ end to end from the detector's own alerts, with the lab's fault switches hidden 
 [ADR 0028](../docs/adr/0028-a-second-look.md)): up to 3 looks per incident, logs and traces before vs now, a reviewer
 that names the strongest alternative and a probe in every look, categories that don't overlap. **The second graded
 run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gap 7). Then (9.8,
-[ADR 0030](../docs/adr/0030-an-alarm-after-healed.md)): an alarm after a "transient" conclusion starts a look, no look
-within a minute of the last, the token budget per look. **The third graded run: 3 of 12, missed a third time**
-([results](results/chaos-2026-12-18/README.md)).
+[ADR 0030](../docs/adr/0030-an-alarm-after-healed.md)): an alarm after a "transient" conclusion starts a look, the token
+budget per look. **The third graded run: 3 of 12, missed a third time** ([results](results/chaos-2026-12-18/README.md)).
+**Phase 9 closed (2026-12-19) with its target missed three times, reported** (ADR 0030 addendum 2).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -32,7 +32,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
                                                      (once in every look, then while < 0.7; ≤ 3 per look)
 
   a look: the first alert · an alert from a service no look has seen · an alarm after a "transient" conclusion ·
-          alarms 5 min past the last look (≤ 3 looks; none within 60 s of the last, the alarms wait for the next)
+          alarms 5 min past the last look (≤ 3 looks)
 
   Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
@@ -122,14 +122,10 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    lost to a busy Gemini; 25 steps per incident, not per round. Each got a general fix in 9.7. The second graded run
    (2026-12-17, [results](results/chaos-2026-12-17/README.md)), on the same 12 scenarios: **3 of 12**, the right
    service 10 of 12, no call lost, 32 probes. The false alarms before a fault are still the largest loss (5 graded
-   incidents), and C12's provider now reads as `config_error`.
-8. **A waiting service may get no look** (9.8). An alarm within 60 s of the last look waits for the next alert; the
-   graph runs on alerts and has no timer, so if none comes, that service is never looked at. Replayed on the second
-   graded run's alerts: 2 incidents would end so (C01, C12), both with a follower of the service already concluded,
-   no grade changed. In the third graded run it happened to a root service: C03's order-service alarmed in the same
-   poll as the first look's alert and was never looked at (5 incidents ended with an alarmed service unlooked). (Until 9.8 this gap was
-   the per-incident token budget, which refused C05's and C06's last review after both had the right answer; it now
-   counts per look.)
+   incidents), and C12's provider now reads as `config_error`. The third (2026-12-18,
+   [results](results/chaos-2026-12-18/README.md)), after 9.8: **3 of 12** again, the right service 7 of 12;
+   "transient" for a fault that builds is now the most common wrong answer (C02, C03, C04, C09). Phase 9 closed with
+   the target missed (ADR 0030 addendum 2).
 
 ## Commands
 ```bash
