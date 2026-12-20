@@ -83,9 +83,11 @@ serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack 
 resources:
   requests:
     cpu: 50m            # waits on Kafka almost all the time; an investigation is a few seconds of work
-    memory: 384Mi       # Python + LangGraph + the Kafka and Postgres clients (~150 Mi), and the tool servers' share
+    memory: 768Mi       # Python + LangGraph + the Kafka and Postgres clients (~150 Mi), the tool servers' share, and the
+                        # embedding model once it is loaded (11.1, ADR 0034: torch + bge-base's 440 MB of weights, ~0.9 Gi)
   limits:
-    memory: 768Mi       # + the five tool servers while an investigation runs: ~50 Mi each, measured (9.3)
+    memory: 1536Mi      # + the five tool servers while an investigation runs: ~50 Mi each, measured (9.3). Was 768 Mi
+                        # before the model; the first CI run with it (k8s workflow) shows if this is right
 
 # Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml); this pod may only be scraped
 # by Prometheus and reach Kafka, Postgres, the observability stack (for its tools) and HTTPS. Kafka's and Postgres'

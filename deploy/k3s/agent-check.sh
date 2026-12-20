@@ -12,7 +12,8 @@
 #      answer leaves out the tools' raw output, GET /graphql is refused;
 #   6. the control-plane cache (12.3): GraphQL reads are answered from redis-control, a new incident is in the list
 #      within a second although the page before was cached, and with redis-control scaled to 0 the answers are the same
-#      (fail-open) and come back from Redis once it is back.
+#      (fail-open) and come back from Redis once it is back;
+#   7. the memory (11.1): the runbooks are embedded by the model baked into the image and the pod stays within its memory.
 # With an LLM (9.4; agent-up.sh with GEMINI_API_KEY and AGENT_LLM_OFF=true) the kill switch is on here: each round
 # ends escalated, with the reason on its timeline, and the model is never asked (no quota spent on these checks).
 # investigation-check.sh asks for more of the investigation later, when the cluster has restarts and traces to find.
@@ -164,6 +165,22 @@ done
 [[ $back == yes ]] || fail "redis-control is back and GraphQL still doesn't read from it"
 echo "   redis-control back: answered from Redis again"
 echo "   mean of 20 answers, straight from the agent (ms): incident list ${cached_list} with Redis vs ${plain_list} without; serviceHealth ${cached_health} vs ${plain_health}"
+
+echo "7. The memory (11.1, ADR 0034): pgvector's tables are set up and the runbooks are embedded by the model in the image"
+# The log line of the runbook indexing (a thread of the pod: the model loads on the first text, ~1 min on a CI CPU). The
+# pod was restarted in 4., so its line may say "0 embedded now": the first pod's work stays in the database.
+indexed=""
+for _ in $(seq 1 60); do
+  indexed=$(kubectl logs --namespace opspilot-agent deploy/agent | grep -oE "memory: [0-9]+ runbook sections, [0-9]+ embedded now" | tail -1 || true)
+  [[ -n $indexed ]] && break
+  sleep 5
+done
+[[ -n $indexed ]] || fail "the memory never said its runbooks were indexed (off? $(kubectl logs --namespace opspilot-agent deploy/agent | grep -E 'memory' | tail -3))"
+sections=$(grep -oE "[0-9]+ runbook sections" <<<"$indexed" | grep -oE "^[0-9]+")
+(( sections >= 60 )) || fail "only $sections runbook sections were found in the image (12 runbooks × ~7)"
+echo "   $indexed"
+restarts=$(kubectl get pods --namespace opspilot-agent -l app.kubernetes.io/name=agent -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')
+[[ $restarts == 0 ]] || fail "the agent pod restarted $restarts times since it was replaced: the model may not fit its memory limit"
 
 get /status | jq -c .
 get /metrics | grep '^agent_' || true

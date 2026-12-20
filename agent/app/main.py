@@ -59,6 +59,7 @@ from app.graph import build_graph, config, serializer
 from app.graphql_api import graphql_router
 from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
+from app.memory import memory_from_env
 from app.recovery import RecoveryCheck, Remediator, lag_from_env
 from app.recovery import health_from_env as recovery_health
 from app.remediation import plan_id
@@ -130,7 +131,8 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     ledger = PostgresLedger(pool)  # the LLM's cache and the day's tokens
     ledger.setup()
     tracer = tracer_from_env(os.environ)  # Langfuse, or nothing without its keys
-    graph = build_graph(checkpointer, tracer)
+    memory = memory_from_env(os.environ, pool)  # 11.1: the model's folder, or no memory
+    graph = build_graph(checkpointer, tracer, memory)
     cache = cache_from_env(os.environ)  # REDIS_CONTROL_HOST; the investigation never reads it, only GraphQL does
     executor = executor_from_env(os.environ)  # the executor pod (10.3), or None
     health = health_from_env(os.environ)
