@@ -97,9 +97,8 @@ def build_graph(
     graph.add_node("plan", traced("plan", make_plan))
     graph.add_node("human_approval", traced("human_approval", human_approval))
     graph.add_edge("conclude", "plan")
-    graph.add_node(
-        "store_memory", traced("store_memory", store_memory_node(memory))
-    )  # 11.1: a diagnosis with an outcome
+    # 11.1: a diagnosis with an outcome is remembered. Not `traced`: it opens its own span only when it stores something
+    graph.add_node("store_memory", store_memory_node(memory, tracer))
     graph.add_edge("store_memory", END)
     graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": "store_memory"})
     graph.add_node("execute", traced("execute", execute))

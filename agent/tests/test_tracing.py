@@ -338,3 +338,50 @@ def test_the_check_command(
     assert main(["inc-1"]) == 1
     assert "HTTPError" in json.loads(capsys.readouterr().out)["error"]
     assert main([]) == 2
+
+
+def test_store_memory_has_a_span_only_when_it_stores_something(
+    langfuse: tuple[Tracer, InMemorySpanExporter],
+) -> None:
+    """11.1: the trace keeps one span per timeline line (investigation-check.sh counts them), so the memory step that
+    most runs pass through without doing anything must not leave one."""
+    from datetime import UTC, datetime
+
+    from langgraph.checkpoint.memory import InMemorySaver as Saver
+
+    from app.embedding import FakeEmbedder
+    from app.graph import config
+    from app.investigation import Context
+    from app.memory import LocalVectors, Memory
+    from app.state import Hypothesis
+
+    tracer, exporter = langfuse
+    memory = Memory(FakeEmbedder(), LocalVectors())
+    graph = build_graph(Saver(serde=serializer()), tracer, memory)
+
+    def conclude(root: Hypothesis, incident: str) -> None:
+        values = {
+            "incident_id": incident,
+            "alerts": [make_alert(f"e-{incident}", root.root_service)],
+            "status": "diagnosed",
+            "root_cause": root,
+            "affected_services": [root.root_service],
+        }
+        graph.update_state(config(incident), values, as_node="conclude")
+        graph.invoke(None, config(incident), context=Context(clock=lambda: datetime(2026, 12, 20, tzinfo=UTC)))
+
+    def claim(category: str) -> Hypothesis:
+        return Hypothesis(
+            id="h1",
+            statement="s",
+            root_service="order-service",
+            category=category,
+            confidence=0.9,
+            supporting=["m:1"],
+            contradicting=[],
+        )
+
+    conclude(claim("faulty_release"), "waits")  # a plan for an admin: nothing to remember yet
+    assert [r["name"] for r in observed(tracer, exporter)].count("store_memory") == 0
+    conclude(claim("transient"), "done")  # no action: an outcome, remembered
+    assert [r["name"] for r in observed(tracer, exporter)].count("store_memory") == 1

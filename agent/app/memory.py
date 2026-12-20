@@ -34,6 +34,7 @@ from langgraph.runtime import Runtime
 from app.embedding import DIMENSIONS, Embedder, embedder_from_env
 from app.investigation import Context
 from app.state import Alert, IncidentState, TimelineEntry
+from app.tracing import Tracer
 
 log = logging.getLogger("agent.memory")
 
@@ -208,11 +209,14 @@ class Memory:
             self._vectors.put_chunk(chunk, vector)
         return len(todo)
 
+    def store(self, item: MemoryItem) -> None:
+        self._vectors.put_incident(item, self._embedder.embed([item.summary])[0])
+
     def remember(self, state: IncidentState, now: datetime) -> MemoryItem | None:
         """Stores the incident if it has an outcome (`item_of`). Returns what was stored."""
         item = item_of(state, now)
         if item is not None:
-            self._vectors.put_incident(item, self._embedder.embed([item.summary])[0])
+            self.store(item)
         return item
 
     def similar_incidents(self, text: str, k: int = 3) -> list[IncidentHit]:
@@ -365,22 +369,30 @@ class LocalVectors:
 
 
 # ── The graph's step ─────────────────────────────────────────────────────────────────────────────────────────────────
-def store_memory_node(memory: Memory | None) -> Callable[[IncidentState, Runtime[Context]], dict[str, Any]]:
+def store_memory_node(
+    memory: Memory | None, tracer: Tracer | None = None
+) -> Callable[[IncidentState, Runtime[Context]], dict[str, Any]]:
     """`store_memory` (B5.2): where a run that has a conclusion ends. It remembers the incident if it has an outcome
     and otherwise does nothing, not even a timeline line: it is reached by every ending of a diagnosed incident, and
-    most have no outcome yet. A failure here is logged and noted, never the incident's."""
+    most have no outcome yet. Memory helps, it is not a dependency: a failure is logged and noted, never the incident's.
+    Not wrapped by the graph's `traced`: that would open a span for every pass, and the trace keeps one span per
+    timeline line (investigation-check.sh counts them). A span is opened here only when something is stored."""
+    tracer = tracer or Tracer()
 
     def store_memory(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
         if memory is None:
             return {}
         now = runtime.context.clock()
+        item = item_of(state, now)
+        if item is None:
+            return {}
         try:
-            item = memory.remember(state, now)
+            with tracer.observe("store_memory") as span:
+                memory.store(item)
+                span.update(output=f"remembered: {item.outcome}")
         except Exception as e:  # the model, the database or the files: whichever, the investigation is already done
             log.warning("memory: incident %s not stored: %s: %s", state.incident_id, type(e).__name__, e)
             return {"timeline": [TimelineEntry(at=now, step="store_memory", summary=f"not stored: {type(e).__name__}")]}
-        if item is None:
-            return {}
         return {"timeline": [TimelineEntry(at=now, step="store_memory", summary=f"remembered: {item.outcome}")]}
 
     return store_memory
