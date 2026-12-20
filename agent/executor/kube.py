@@ -1,8 +1,9 @@
-"""A very small Kubernetes API client: read one object, list some, patch one (ADR 0032 decision 2).
+"""A very small Kubernetes API client: read one object, list some, patch one (ADR 0032 decision 2); create one and
+read a pod's log, for the sandbox (step 10.4, ADR 0033).
 
 The agent's read-only tool servers have their own client (mcp_servers/kubernetes.py) that can only GET; this one can
-also PATCH, and lives only in the executor's pod, whose ServiceAccount is the one allowed to write. Python's own
-urllib, as everywhere else in the agent: no Kubernetes library to add.
+also PATCH and CREATE, and lives only in the executor's pod, whose ServiceAccount is the one allowed to write. Python's
+own urllib, as everywhere else in the agent: no Kubernetes library to add.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any, Literal, Protocol
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")  # the pod's token and the cluster's CA
 TIMEOUT_S = 10.0
 BODY_LIMIT = 4 * 1024 * 1024  # a ReplicaSet list of one Deployment is a few hundred KB at most
+LOG_LIMIT = 64 * 1024  # a pod's log: only its last lines are read
 
 # How Kubernetes should read a patch (its Content-Type):
 #   json:      a list of operations ("replace this path with that value"): exact, nothing merged (the rollback)
@@ -46,6 +48,20 @@ class Kube(Protocol):
         ...
 
     def patch(self, path: str, body: object, kind: PatchKind) -> dict[str, Any]: ...
+
+
+class SandboxKube(Protocol):
+    """What the fixes need (executor/fixes.py): read, create (never change or delete), read a pod's log."""
+
+    def get(self, path: str, params: Mapping[str, str] | None = None) -> dict[str, Any] | None: ...
+
+    def create(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The object as created. KubeError 409 if one of that name exists already."""
+        ...
+
+    def text(self, path: str, params: Mapping[str, str] | None = None) -> str | None:
+        """A plain-text answer (a pod's log), or None if there is none (404)."""
+        ...
 
 
 class UrlKube:
@@ -77,17 +93,36 @@ class UrlKube:
             raise KubeError(404, f"{path} doesn't exist")
         return answer
 
+    def create(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        headers = {**self._headers(), "Content-Type": "application/json"}
+        data = json.dumps(body).encode()
+        request = urllib.request.Request(self._base + path, data=data, headers=headers, method="POST")  # noqa: S310
+        status, answer = self._send(request)
+        if status == 404:
+            raise KubeError(404, f"{path} doesn't exist (no such namespace?)")
+        return answer
+
+    def text(self, path: str, params: Mapping[str, str] | None = None) -> str | None:
+        url = self._base + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        headers = {**self._headers(), "Accept": "text/plain"}
+        status, raw = self._raw(urllib.request.Request(url, headers=headers, method="GET"), LOG_LIMIT)  # noqa: S310
+        return None if status == 404 else raw.decode("utf-8", errors="replace")
+
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token.read_text().strip()}", "Accept": "application/json"}
 
     def _send(self, request: urllib.request.Request) -> tuple[int, dict[str, Any]]:
+        status, raw = self._raw(request, BODY_LIMIT)
+        return (404, {}) if status == 404 else (status, _json(raw))
+
+    def _raw(self, request: urllib.request.Request, limit: int) -> tuple[int, bytes]:
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_S, context=self._ssl) as response:  # noqa: S310
-                return response.status, _json(response.read(BODY_LIMIT))
+                return response.status, response.read(limit)
         except urllib.error.HTTPError as error:
             with error:
                 if error.code == 404:
-                    return 404, {}
+                    return 404, b""
                 raise KubeError(error.code, _reason(error.read(BODY_LIMIT))) from None
         except (TimeoutError, urllib.error.URLError) as error:
             raise KubeError(0, f"the Kubernetes API didn't answer: {error}") from None

@@ -2,11 +2,14 @@
        as `python -m executor.main`; its own ServiceAccount, whose Role in executor.namespace names exactly the
        objects it may change (resourceNames), the same list its code checks (EXECUTOR_DEPLOYMENTS / _STATEFULSETS).
        No delete verb at all: a restart is a rolling one, through the pod template. Only the agent may call it: its
-       NetworkPolicy below, and a token both pods read from one Secret. */}}
+       NetworkPolicy below, and a token both pods read from one Secret.
+       With a sandbox image (10.4, ADR 0033) it also starts fixes' test Jobs in executor.sandbox.namespace: a second
+       Role there, create + get only (Kubernetes removes finished Jobs itself, so still no delete). */}}
 {{- if .Values.executor.enabled }}
 {{- $name := printf "%s-executor" .Chart.Name }}
 {{- $ex := .Values.executor }}
 {{- $tokenSecret := printf "%s-token" $name }}
+{{- $sandbox := $ex.sandbox.image }}
 {{- /* Generated once and then kept: `lookup` reads the Secret already in the cluster on an upgrade. (On a first
        install, or with `helm template`, there is none yet and a new random one is made.) */}}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $tokenSecret }}
@@ -68,6 +71,48 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
+{{- if $sandbox }}
+---
+# Fixes (10.4): their files in a ConfigMap, a Job that tests them, and that Job's pod and log to read the result.
+# `create` can't be limited to names, so the namespace is the fence: it holds nothing else, lets no connection in or out
+# (deploy/k8s/network-policies.yaml) and admits only "restricted" pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ex.sandbox.namespace }}
+  labels:
+    {{- include "agent.executorLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [pods]              # the Job's pod, found by its job-name label
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]          # its summary
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ex.sandbox.namespace }}
+  labels:
+    {{- include "agent.executorLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -116,6 +161,23 @@ spec:
                 secretKeyRef:
                   name: {{ $tokenSecret }}
                   key: token
+            {{- if $sandbox }}
+            - name: EXECUTOR_SANDBOX_IMAGE
+              value: {{ $sandbox | quote }}
+            - name: EXECUTOR_SANDBOX_NAMESPACE
+              value: {{ $ex.sandbox.namespace | quote }}
+            - name: EXECUTOR_SOURCE_COMMIT
+              value: {{ $ex.sandbox.sourceCommit | quote }}
+            {{- end }}
+            {{- with $ex.github.tokenSecret }}
+            - name: EXECUTOR_GITHUB_TOKEN    # write access to the repo: only in the executor, never in the agent
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: token
+            - name: EXECUTOR_GITHUB_REPO
+              value: {{ $ex.github.repo | quote }}
+            {{- end }}
             - name: HOME
               value: /tmp
           securityContext:
@@ -195,11 +257,25 @@ spec:
         - protocol: TCP
           port: {{ $ex.port }}
   egress:
-    - ports:                     # the Kubernetes API: the Service's 443, or 6443 on kind's control-plane node
-        {{- range $np.httpsPorts }}
+    - ports:                     # the Kubernetes API: the Service's 443, or 6443 on kind's control-plane node; GitHub's
+        {{- range $np.httpsPorts }}      # API on 443 (fixes, 10.4)
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+    {{- if $ex.github.tokenSecret }}
+    - to:                        # GitHub's API is a name (api.github.com): the cluster's DNS to look it up
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- end }}
 {{- end }}
 {{- if and .Values.serviceMonitor (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
 ---

@@ -77,6 +77,17 @@ executor:
       memory: 96Mi      # Python + FastAPI + uvicorn, without LangGraph or the Kafka and Postgres clients
     limits:
       memory: 192Mi
+  # Fix pull requests (10.4, ADR 0033): a fix the agent wrote is built and tested in a one-off Job in this namespace
+  # (no network, no Kubernetes token), then opened as a pull request. Off unless an image is given:
+  # deploy/k3s/sandbox-up.sh builds it from this checkout and agent-up.sh turns this on.
+  sandbox:
+    namespace: opspilot-sandbox
+    image: ""           # e.g. opspilot-sandbox:dev-<commit>, loaded into the kind nodes
+    sourceCommit: ""    # the commit the image's sources are from: a pull request's branch starts there
+  github:
+    tokenSecret: ""     # a Secret with key "token": write access to contents + pull requests (the chaos workflow's own
+                        # token, remediate runs only). Empty: fixes are tested, no pull request is opened
+    repo: HARITH935/OpsPilot
 
 serviceMonitor: true    # Prometheus scrapes /metrics when the monitoring stack is installed
 
