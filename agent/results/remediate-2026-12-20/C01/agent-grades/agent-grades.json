@@ -1,0 +1,68 @@
+{
+  "grades": [
+    {
+      "id": "C01",
+      "root_service": "payment-service",
+      "category": "config_error",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "correct",
+      "alert_service": "payment-service",
+      "alert_seconds": 68.1,
+      "incident": "7bd38694-849b-423e-a21e-a389a3aaa1d9",
+      "opened_before": false,
+      "status": "resolved",
+      "answer": {
+        "service": "payment-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 79.8,
+      "tokens": 48506,
+      "probes": 1
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "7bd38694-849b-423e-a21e-a389a3aaa1d9",
+      "first_alert": "2026-12-20T10:50:17.145347Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "resolved",
+      "answer": {
+        "service": "payment-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C01",
+      "tokens": 48506,
+      "probes": 1
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 1,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": 79.8,
+    "incidents": 1,
+    "false_alarm_incidents": 0,
+    "tokens": 48506,
+    "model_calls": 4,
+    "citations": 5,
+    "citations_found": 5
+  }
+}

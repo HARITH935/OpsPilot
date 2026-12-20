@@ -128,7 +128,7 @@ def look_cause(state: IncidentState, tools: Tools | None) -> LookCause | None:
     "last 5 minutes" no longer overlap (9.7). At most MAX_LOOKS. Event time, not the clock: a replay decides the same.
     (9.8 also held every later look back for 60 s; withdrawn after the third graded run, where it cost C03 its root
     service: ADR 0030 addendum 2.)"""
-    if tools is None or state.looks >= MAX_LOOKS:
+    if tools is None or state.looks >= MAX_LOOKS or echo(state):
         return None
     if state.look_at is None:
         return "first_alert"
@@ -137,6 +137,19 @@ def look_cause(state: IncidentState, tools: Tools | None) -> LookCause | None:
     if healed(state):
         return "after_transient"
     return "alarms_went_on" if anchor(state) >= state.look_at + RELOOK else None
+
+
+def echo(state: IncidentState) -> bool:
+    """An alarm that only repeats a fault the agent's fix has ended (10.6, ADR 0032 addendum 3): the approved plan was
+    judged recovered, and the newest alert's window began before that verdict. The detector scores 10 minutes at a
+    time, so for 10 minutes after a fix it still sees the fault. Such an alert joins the incident and starts no look.
+    In the acceptance run one cost C05 a look of 131k tokens and set its status back from "resolved". An alarm whose
+    window lies wholly after the verdict is new trouble, and it gets a look."""
+    if state.recovered is not True or not state.alerts:
+        return False
+    verdicts = [e.at for e in state.timeline if e.step == "verify_recovery"]
+    newest = max(state.alerts, key=lambda a: a.payload.window_end)
+    return bool(verdicts) and newest.payload.window_start < verdicts[-1]
 
 
 def healed(state: IncidentState) -> bool:

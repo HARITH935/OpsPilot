@@ -1,0 +1,41 @@
+{
+  "id": "C01",
+  "root_service": "payment-service",
+  "category": "config_error",
+  "passed": true,
+  "started_at": "2026-12-20T10:37:09+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 270.0,
+  "injected_at": "2026-12-20T10:49:09+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "payment-service": 1
+  },
+  "signal_value": 1.0969333333333333,
+  "seconds_to_signal": 20.0,
+  "signal_during": [
+    2.0648444444444447,
+    3.05964,
+    3.3000000000000003,
+    1.4650666666666665,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "reverted_at": "2026-12-20T10:53:59+00:00",
+  "seconds_to_recover": 1.0,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": {
+    "incident_id": "7bd38694-849b-423e-a21e-a389a3aaa1d9",
+    "plan": "ROLLBACK_DEPLOYMENT payment-service",
+    "seconds_to_approval": 80.1,
+    "rejected": [],
+    "status": "resolved",
+    "recovered": true,
+    "verdict": "recovered: healthy for 3 min: payment-service 1 of 1 pods ready; SLOs met by payment-service; no consumer more than 50 messages behind",
+    "seconds_to_verdict": 290.3
+  }
+}
