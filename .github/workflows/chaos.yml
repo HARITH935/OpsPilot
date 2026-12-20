@@ -11,6 +11,9 @@
 # Step 9.6 (ADR 0027): the agent investigates whatever the detector raises, in every run: with its model switched off
 # (no Gemini quota spent) except when grading, when the grade job also grades its conclusions against the scenarios'
 # ground truth (agent/grade.py). Each cluster's own table is on the run's summary page.
+# Step 10.6 (ADR 0032 addendum 2): by hand with "remediate" ticked, Phase 10's acceptance: C01, C05 and C07 on three
+# clusters, Gemini on; a stand-in for the admin (chaos/opspilot_chaos/remediation.py) approves the agent's plan as the
+# demo admin if it is the scenario's remediation (else rejects it), and each fault stays in until the agent's verdict.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
 # in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, the agent's report and
 # grading, this file, the tools script), and by hand (Actions → chaos → Run workflow).
@@ -25,6 +28,10 @@ on:
     inputs:
       grade:
         description: "Grade the detector (8.5) and the agent (9.6, Gemini on): 4 clusters × 3 scenarios, 12-min warm-up, 7-min hold (~1.5 h)"
+        type: boolean
+        default: false
+      remediate:
+        description: "Phase 10's acceptance (10.6, Gemini on): C01, C05, C07 on 3 clusters, the plan answered as the demo admin, each fault held until the agent's verdict (~1 h)"
         type: boolean
         default: false
 
@@ -43,6 +50,7 @@ jobs:
       chaos: ${{ steps.diff.outputs.chaos }}
       scenarios: ${{ steps.diff.outputs.scenarios }}
       grade: ${{ steps.diff.outputs.grade }}
+      remediate: ${{ steps.diff.outputs.remediate }}
       groups: ${{ steps.diff.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,11 +60,20 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           GRADE: ${{ inputs.grade }}
+          REMEDIATE: ${{ inputs.remediate }}
         run: |
-          # The clusters: one called "chaos" (its check keeps that name), or four when grading the detector (ADR 0023)
+          # The clusters: one called "chaos" (its check keeps that name), four when grading the detector (ADR 0023),
+          # three for Phase 10's acceptance (one scenario each: a fault held until the verdict can take 30 min)
+          if [ "$GRADE" = true ] && [ "$REMEDIATE" = true ]; then
+            echo "::error::tick one of grade and remediate: each needs its own clusters"; exit 1
+          fi
+          echo "remediate=${REMEDIATE:-false}" >> "$GITHUB_OUTPUT"
           if [ "$GRADE" = true ]; then
             echo "grade=true" >> "$GITHUB_OUTPUT"
             echo 'groups=[{"name":"C01-C03","scenarios":"C01 C02 C03"},{"name":"C04-C06","scenarios":"C04 C05 C06"},{"name":"C07-C09","scenarios":"C07 C08 C09"},{"name":"C10-C12","scenarios":"C10 C11 C12"}]' >> "$GITHUB_OUTPUT"
+          elif [ "$REMEDIATE" = true ]; then
+            echo "grade=false" >> "$GITHUB_OUTPUT"
+            echo 'groups=[{"name":"C01","scenarios":"C01"},{"name":"C05","scenarios":"C05"},{"name":"C07","scenarios":"C07"}]' >> "$GITHUB_OUTPUT"
           else
             echo "grade=false" >> "$GITHUB_OUTPUT"
             echo 'groups=[{"name":"chaos","scenarios":""}]' >> "$GITHUB_OUTPUT"   # "": the scenarios output below
@@ -152,18 +169,18 @@ jobs:
       - name: The anomaly detector
         run: deploy/k3s/detector-up.sh
       # Step 9.6 (ADR 0027): the agent, built from this checkout, reads what the detector raises and investigates it.
-      # Its model (Gemini, the repository's free key) only when grading: every other run installs it with the kill
-      # switch on, so each run proves it fits beside everything else and reports, without spending any quota.
-      # Langfuse traces only for the graded run. The github tool gets this job's own read-only token. If it can't be
+      # Its model (Gemini, the repository's free key) only when grading or remediating: every other run installs it
+      # with the kill switch on, so each run proves it fits beside everything else and reports, without spending any
+      # quota. Langfuse traces only for those runs too. The github tool gets this job's own read-only token. If it can't be
       # installed the scenarios still run (the detector's grading needs them); its report step then fails the job.
       - name: The agent
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AGENT_LLM_OFF: ${{ needs.changes.outputs.grade != 'true' }}
-          LANGFUSE_PUBLIC_KEY: ${{ needs.changes.outputs.grade == 'true' && secrets.LANGFUSE_PUBLIC_KEY || '' }}
-          LANGFUSE_SECRET_KEY: ${{ needs.changes.outputs.grade == 'true' && secrets.LANGFUSE_SECRET_KEY || '' }}
+          AGENT_LLM_OFF: ${{ needs.changes.outputs.grade != 'true' && needs.changes.outputs.remediate != 'true' }}
+          LANGFUSE_PUBLIC_KEY: ${{ (needs.changes.outputs.grade == 'true' || needs.changes.outputs.remediate == 'true') && secrets.LANGFUSE_PUBLIC_KEY || '' }}
+          LANGFUSE_SECRET_KEY: ${{ (needs.changes.outputs.grade == 'true' || needs.changes.outputs.remediate == 'true') && secrets.LANGFUSE_SECRET_KEY || '' }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
           LANGFUSE_TRACING_ENVIRONMENT: chaos
         run: deploy/k3s/agent-up.sh
@@ -173,6 +190,7 @@ jobs:
         env:
           SCENARIOS: ${{ matrix.group.scenarios || needs.changes.outputs.scenarios }}
           GRADE: ${{ needs.changes.outputs.grade }}
+          REMEDIATE: ${{ needs.changes.outputs.remediate }}
         run: |
           kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
           proxy=$!
@@ -203,6 +221,9 @@ jobs:
           # Grading (ADR 0023): 12 min of shopping before each fault (the detector needs 10 min of complete data),
           # each fault held at least 7 min (the SLO rules wait 5 min before they fire)
           if [ "$GRADE" = true ]; then which+=(--warmup-at-least 720 --hold-at-least 420); fi
+          # Phase 10's acceptance (10.6): the same 12 min of shopping (the detector must raise the alarm), then the
+          # stand-in for the admin answers the agent's plan and the fault stays until the agent's verdict (30 min at most)
+          if [ "$REMEDIATE" = true ]; then which+=(--warmup-at-least 720 --remediate --watch-at-most 1800); fi
           cd chaos
           status=0
           uv run python run.py "${which[@]}" "${grafana[@]}" --prometheus "$PROMETHEUS" --shop http://localhost \
@@ -221,6 +242,27 @@ jobs:
       - name: What the agent concluded
         if: ${{ !cancelled() }}
         run: deploy/k3s/agent-report.sh chaos-results/agent chaos-results
+      # Phase 10's acceptance (10.6): each scenario's plan, the stand-in's answer and the agent's verdict, on the
+      # run's summary page. A plan not carried out or a shop not recovered is a result to report, not a failure.
+      - name: The plan, the stand-in's answer and the agent's verdict
+        if: ${{ !cancelled() && needs.changes.outputs.remediate == 'true' }}
+        run: |
+          {
+            echo "### Phase 10's acceptance: ${{ matrix.group.name }}"
+            echo
+            echo "A script logged in as the demo admin stands in for the person who approves (ADR 0032 addendum 2)."
+            echo
+            echo "| Scenario | Plan approved | Plans rejected | Verdict | Approved after | Verdict after | The agent's words |"
+            echo "|---|---|---|---|---|---|---|"
+            for file in chaos-results/C[0-9][0-9].json; do
+              [ -f "$file" ] || continue
+              jq -r '.remediation as $r | "| \(.id) | \($r.plan // "none") | \(($r.rejected // []) | join("; ") | if . == "" then "none" else . end) | " +
+                "\(if $r.recovered == true then "**recovered**" elif $r.recovered == false then "not recovered" else "no verdict" end) | " +
+                "\(if $r.seconds_to_approval then "\($r.seconds_to_approval / 60 | . * 10 | floor / 10) min" else "-" end) | " +
+                "\(if $r.seconds_to_verdict then "\($r.seconds_to_verdict / 60 | . * 10 | floor / 10) min" else "-" end) | " +
+                "\($r.verdict // "" | gsub("\\|"; "/")) |"' "$file"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       # What the detector saw: its status, metrics and log, and every AnomalyDetected read back from Kafka
       - name: What the anomaly detector saw
         if: ${{ !cancelled() }}
@@ -238,7 +280,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: chaos-results${{ needs.changes.outputs.grade == 'true' && format('-{0}', matrix.group.name) || '' }}
+          name: chaos-results${{ matrix.group.name != 'chaos' && format('-{0}', matrix.group.name) || '' }}
           path: chaos-results/
           if-no-files-found: ignore
           retention-days: 30
@@ -261,7 +303,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: chaos-logs${{ needs.changes.outputs.grade == 'true' && format('-{0}', matrix.group.name) || '' }}
+          name: chaos-logs${{ matrix.group.name != 'chaos' && format('-{0}', matrix.group.name) || '' }}
           path: chaos-logs/
           retention-days: 7
 

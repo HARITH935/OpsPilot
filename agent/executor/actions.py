@@ -6,7 +6,8 @@ still couldn't touch anything else.
 
     ROLLBACK_DEPLOYMENT {"to": "previous_revision"}  the pod template of the revision before, whole (decision 5)
     RESTART_POD         {}                           a rolling restart: new pods first, then old ones go (decision 6)
-    SCALE_DEPLOYMENT    {"by": 1}                    the autoscaler's floor + 1, or the replicas + 1 (decision 1)
+    SCALE_DEPLOYMENT    {"by": 1}                    the autoscaler's floor to the pods running + 1, or the replicas
+                                                     + 1 (decision 1 and its addendum)
 
 Every action writes `opspilot.io/executed: <incident>/<plan id>` on the object it changes, in the same patch: asked
 again for the same plan, it answers "already done" and changes nothing (decision 4).
@@ -197,18 +198,23 @@ def _scale(kube: Kube, targets: Targets, request: ActionRequest, kind: str, key:
         if _marked(hpa, key):
             return _again(request, "HorizontalPodAutoscaler")
         floor, ceiling = int(hpa["spec"].get("minReplicas", 1)), int(hpa["spec"]["maxReplicas"])
-        if floor >= ceiling:
-            raise Refused(409, f"{request.target}'s autoscaler is at its most already ({ceiling} pods): nothing to add")
-        new = min(ceiling, floor + by)
+        # One pod more than run now (addendum): the autoscaler may already have added pods above its floor (C07 runs
+        # 2 with a floor of 1), and floor + 1 would then add none
+        running = int(_get(kube, targets, kind, request.target)["spec"].get("replicas", floor))
+        base = max(floor, running)
+        if base >= ceiling:
+            raise Refused(409, f"{request.target} runs {base} pods, its autoscaler's most: nothing to add")
+        new = min(ceiling, base + by)
         body = {"metadata": {"annotations": {MARK: key}}, "spec": {"minReplicas": new}}
         kube.patch(targets.path("HorizontalPodAutoscaler", request.target), body, "merge")
+        more = f", one more than the {running} running" if running > floor else ""
         return Outcome(
             result="done",
             action=request.action,
             target=request.target,
             kind="HorizontalPodAutoscaler",
             summary=(
-                f"raised {request.target}'s autoscaler floor from {floor} to {new} pods (at most {ceiling}); "
+                f"raised {request.target}'s autoscaler floor from {floor} to {new} pods{more} (at most {ceiling}); "
                 "lower it again once the cause is fixed (a Helm upgrade resets it)"
             ),
         )

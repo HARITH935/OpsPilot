@@ -60,13 +60,25 @@ Source = Literal["logs", "metrics", "traces", "changes", "k8s", "memory"]
 
 _NS = 'namespace="opspilot-apps"'
 _HTTP = f'{_NS}, uri!~"/actuator.*"'
-_REQUESTS = f"sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[5m]))"
+
+
+def slo_queries(window: str) -> tuple[str, str, str]:
+    """Requests per second, the share of 5xx and the p95 latency of every service, each over `window` (PromQL)."""
+    requests = f"sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}}}[{window}]))"
+    errors = (  # "or 0 * …": a service without any 5xx shows 0 %, so an empty answer never stands for "no errors"
+        f'(sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}, status=~"5.."}}[{window}])) '
+        f"or 0 * {requests}) / {requests}"
+    )
+    latency = (
+        f"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{{{_HTTP}}}[{window}])))"
+    )
+    return requests, errors, latency
+
+
+# Over 5 minutes for the investigation and the dashboard: a fault that comes and goes still shows. The recovery check
+# looks at a shorter span (app/recovery.py): errors a fix has ended would stay in a 5-minute rate for 5 minutes.
+_REQUESTS, SLO_ERRORS, SLO_LATENCY = slo_queries("5m")
 REQUESTS = _REQUESTS  # the same query for the dashboard's service health (app/health.py)
-SLO_ERRORS = (  # "or 0 * …": a service without any 5xx shows 0 %, so an empty answer never stands for "no errors"
-    f'(sum by (job) (rate(http_server_requests_seconds_count{{{_HTTP}, status=~"5.."}}[5m])) or 0 * {_REQUESTS})'
-    f" / {_REQUESTS}"
-)
-SLO_LATENCY = f"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{{{_HTTP}}}[5m])))"
 METRICS: list[tuple[str, str]] = [  # (what it is, PromQL for every service at once)
     ("requests per second", _REQUESTS),
     (

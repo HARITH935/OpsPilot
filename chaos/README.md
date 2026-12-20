@@ -43,6 +43,16 @@ workflow does this when run by hand with "grade" ticked: four clusters, three sc
 `ml/anomaly-detector/grade.py` and, for the agent's conclusions (step 9.6, [ADR 0027](../docs/adr/0027-grading-the-agent.md)),
 `agent/grade.py`.
 
+**Phase 10's acceptance** (step 10.6, [ADR 0032](../docs/adr/0032-executor-recovery-postmortem.md) addendum 2):
+`--remediate` gives each fault a **stand-in for the admin** (`opspilot_chaos/remediation.py`). Every 30 s while the
+fault is in, it reads the agent's incidents through the front door, logged in as the demo admin. On an incident this
+fault started, it approves a plan that is one of the scenario's accepted remediations for its root service, rejects
+any other, and approves at most one per fault. The fault then stays in until the agent's verdict on that incident
+(recovered or not, at most `--watch-at-most` seconds, default 1800), so a recovery can only be the executor's doing.
+The plan, the answers and the verdict go into the result's `remediation`. They never fail the run: whether the agent
+fixed the fault is a result to report. The `chaos` workflow does this by hand with "remediate" ticked: C01, C05 and
+C07 on three clusters, the model on.
+
 ## Commands (from this folder)
 
 ```bash
@@ -56,13 +66,16 @@ uv run pytest -q && uv run ruff check . && uv run ruff format --check .
 uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --shop http://localhost --results out/
 # ... and marked on Grafana's dashboards (GRAFANA_ADMIN_PASSWORD in the environment, never on the command line)
 uv run python run.py --scenario C11 --grafana http://localhost:13000 --prometheus http://localhost:9090 --shop http://localhost
+# Phase 10's acceptance: the agent's plan answered as the demo admin, the fault in until its verdict (the agent with a model)
+uv run python run.py --scenario C01 --remediate --warmup-at-least 720 --prometheus http://localhost:9090 --shop http://localhost --results out/
 ```
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`, `--warmup-at-least`, `--hold-at-least`. Exit code 0 only if every scenario passed |
+| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`, `--warmup-at-least`, `--hold-at-least`, `--remediate`, `--watch-at-most`. Exit code 0 only if every scenario passed |
+| `opspilot_chaos/remediation.py` | Phase 10's acceptance: the stand-in for the admin (approves the scenario's remediation, rejects any other plan) and its client for the agent's incidents through the gateway |
 | `scenarios/Cxx.yaml` | One scenario each, as data; the format is in [scenarios/README.md](scenarios/README.md) |
 | `opspilot_chaos/scenario.py` | The scenario format as Pydantic models: a typo, an unknown category or two actions in one step is refused |
 | `opspilot_chaos/safety.py` | The namespace fence: every target must be in `opspilot-apps` |

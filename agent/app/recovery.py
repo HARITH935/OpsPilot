@@ -6,8 +6,9 @@ a verdict once there is one. It holds an incident's lock only for that one step,
 so alerts and admins' answers are never kept waiting long.
 
 Healthy = the target's pods all ready (the executor reports them), every affected service within the SLO (B3: p95 <
-300 ms, errors < 1 %; no traffic counts as within) and no consumer group of theirs more than 50 messages behind.
-Recovered = healthy for 3 minutes in a row. Not recovered = no such 3 minutes within 10 minutes of the action.
+300 ms, errors < 1 %; no traffic counts as within) over the last 2 minutes, and no consumer group of theirs more than
+50 messages behind. Recovered = healthy for 3 minutes in a row. Not recovered = no such 3 minutes within 10 minutes of
+the action.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from app.executor_client import Executor, ExecutorUnavailable
-from app.health import HealthReader, HealthUnavailable
+from app.health import HealthReader, HealthUnavailable, PrometheusHealth
 from app.investigation import SLO_ERROR_SHARE, SLO_P95_S
 from app.state import IncidentState
 from mcp_servers.common import UrlHttp, json_of
@@ -36,6 +37,10 @@ DEADLINE = timedelta(minutes=10)  # from the action: not recovered by then → a
 TICK_S = 15.0  # the scrape interval: a sample more often would see the same numbers
 LAG_OK = 50  # messages a consumer group may be behind: they clear well inside the saga's 30 s at the lab's rate
 LAG = "sum by (consumergroup) (kafka_consumergroup_lag >= 0)"  # the investigation's query (app/investigation.py)
+# The SLO numbers over 2 minutes, not the dashboard's 5 (ADR 0032 addendum): a rollback ends C05's errors, but a 5-min
+# rate would still show them for 5 min, and with the rollout and the 3-min hold that's 10 min, the deadline. 2 min =
+# 8 scrapes: enough that one slow request doesn't start the 3 minutes over.
+WINDOW = "2m"
 
 Lag = Callable[[], Mapping[str, float]]
 
@@ -178,6 +183,13 @@ class Remediator:
                 self._stop.wait(self._tick)
         except Exception:
             log.exception("the remediation loop stopped on an unexpected error")
+
+
+def health_from_env(env: Mapping[str, str]) -> HealthReader | None:
+    """The SLO numbers over WINDOW, straight from Prometheus (no Jaeger: the check needs no links)."""
+    if not env.get("PROMETHEUS_URL"):
+        return None
+    return PrometheusHealth(UrlHttp(env["PROMETHEUS_URL"], "Prometheus"), None, window=WINDOW)
 
 
 def lag_from_env(env: Mapping[str, str]) -> Lag | None:

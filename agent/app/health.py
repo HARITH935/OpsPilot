@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
-from app.investigation import REQUESTS, SLO_ERRORS, SLO_LATENCY, WINDOW_MIN
+from app.investigation import WINDOW_MIN, slo_queries
 from mcp_servers.common import Http, UrlHttp, json_of
 
 
@@ -51,18 +51,26 @@ class HealthReader(Protocol):
 
 class PrometheusHealth:
     def __init__(
-        self, prometheus: Http, jaeger: Http, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self,
+        prometheus: Http,
+        jaeger: Http | None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        window: str = "5m",
     ) -> None:
+        """`window`: the span each rate is taken over (the dashboard's 5 min; the recovery check's shorter one).
+        Without `jaeger` there are no links (the recovery check needs only the numbers)."""
         self._prometheus = prometheus
         self._jaeger = jaeger
         self._clock = clock
+        self._queries = slo_queries(window)
 
     def read(self) -> Health:
         now = self._clock()
         try:
-            requests = self._by_job(REQUESTS, now)
-            errors = self._by_job(SLO_ERRORS, now)
-            latency = self._by_job(SLO_LATENCY, now)
+            requests_q, errors_q, latency_q = self._queries
+            requests = self._by_job(requests_q, now)
+            errors = self._by_job(errors_q, now)
+            latency = self._by_job(latency_q, now)
             links = self._links(now)
         except Exception as e:  # ToolError (down, 5xx, not JSON) or a body of the wrong shape: one answer for all
             raise HealthUnavailable(f"service health is unavailable ({type(e).__name__})") from e
@@ -88,6 +96,8 @@ class PrometheusHealth:
         return out
 
     def _links(self, at: datetime) -> list[LinkRow]:
+        if self._jaeger is None:
+            return []
         params = {"endTs": str(int(at.timestamp() * 1000)), "lookback": str(WINDOW_MIN * 60_000)}  # milliseconds
         body = json_of(self._jaeger.get("/api/dependencies", params), "Jaeger")
         if body.get("errors"):

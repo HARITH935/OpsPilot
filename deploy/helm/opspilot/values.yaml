@@ -10,7 +10,9 @@ global:
     # and ORDER_HISTORY_SEED (7.4c, ADR 0020) and the fault flags CHAOS_ORDER_ERROR_RATE, CHAOS_CONSUMER_DELAY_MS (7.3a)
     # and CHAOS_LEAKY_CACHE (7.3b); all off by default. (#88 in between: the same OpenTelemetry agent, another address)
     # Bumped to main after PR #119 (12.2b): the gateway routes /graphql and /api/incidents to the agent.
-    tag: sha-8486d9c
+    # Bumped to main after PR #134 (10.2): only ADMIN may answer a plan (POST /api/incidents/**); executor-check.sh
+    # proves it at the front door, and Phase 10's acceptance logs in as the demo admin to approve (10.6).
+    tag: sha-7d129e8
 
 # Traces and logs (step 6.2c): every service runs the OpenTelemetry agent and sends to the Collector in opspilot-obs
 # (deploy/k3s/otel-collector-values.yaml). Written once here with a YAML anchor (&tracing), used by each service below

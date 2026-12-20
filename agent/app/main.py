@@ -60,6 +60,8 @@ from app.graphql_api import graphql_router
 from app.health import HealthReader, health_from_env
 from app.llm import LlmCounters, PostgresLedger, llm_from_env
 from app.recovery import RecoveryCheck, Remediator, lag_from_env
+from app.recovery import health_from_env as recovery_health
+from app.remediation import plan_id
 from app.state import IncidentState
 from app.store import PostgresStore, Store
 from app.tools import Tools, stdio_tools
@@ -145,7 +147,8 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     loop = ConsumerLoop(consumer, handler)
-    remediator = Remediator(handler, RecoveryCheck(executor, health, lag_from_env(os.environ)))
+    check = RecoveryCheck(executor, recovery_health(os.environ), lag_from_env(os.environ))  # over 2 min, not 5
+    remediator = Remediator(handler, check)
     handler.on_approved = remediator.watch
     return Parts(store, graph, handler, loop, health, tracer, cache, remediator), pool
 
@@ -266,10 +269,11 @@ class Decision(BaseModel):
 
 def public(state: IncidentState) -> dict[str, object]:
     """An incident as the API shows it. Public through the gateway (12.2b): the tools' raw answers (logs, pod output)
-    stay inside, as in GraphQL."""
+    stay inside, as in GraphQL. With the plan's id: what an approve or reject must name (10.2)."""
     body = state.model_dump(mode="json")
     for item in body["evidence"]:
         item.pop("detail", None)
+    body["plan_id"] = plan_id(state.plan) if state.plan else None
     return body
 
 

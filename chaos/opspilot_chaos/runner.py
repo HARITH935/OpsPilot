@@ -5,7 +5,8 @@ The order matters:
 2. Quiet first: the signal must be at or below its line BEFORE the fault, or seeing it later proves nothing.
 3. Inject, remembering how to undo each step.
 4. Wait until the signal crosses its line (the fault is visible, in the same numbers a Grafana panel shows),
-   then leave the fault on for `duration` seconds.
+   then leave the fault on for `duration` seconds. With a stand-in for the admin (Phase 10's acceptance), longer:
+   until the agent's verdict on the plan the stand-in approved, at most `watch_at_most` seconds.
 5. Revert, in reverse order, in a `finally`: also when a step failed, the signal never came, or someone pressed
    Ctrl+C. A chaos tool that can leave the shop broken is worse than none.
 6. Recovered: every Deployment / StatefulSet rolled out and ready, and an order through the front door CONFIRMED.
@@ -16,6 +17,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -23,11 +25,22 @@ from opspilot_chaos import safety
 from opspilot_chaos.cluster import Cluster
 from opspilot_chaos.grafana import Annotations, NoAnnotations
 from opspilot_chaos.prom import Prometheus
+from opspilot_chaos.remediation import Remediation
 from opspilot_chaos.scenario import Action, Scenario
 from opspilot_chaos.traffic import Traffic
 
 POLL = 5  # seconds between two looks at the signal or the rollout
 SAMPLE = 30  # seconds between two logged signal values, while waiting and while the fault is on
+
+
+class Watcher(Protocol):
+    """Phase 10's stand-in for the admin (opspilot_chaos/remediation.py), asked every SAMPLE s while the fault is in."""
+
+    record: Remediation
+
+    def check(self) -> bool:
+        """True once the agent's verdict is in: the fault may go."""
+        ...
 
 
 class Result(BaseModel):
@@ -50,6 +63,9 @@ class Result(BaseModel):
     seconds_to_recover: float | None = None
     order_after: str | None = None
     errors: list[str] = []
+    # Phase 10's acceptance (--remediate): the agent's plan, the stand-in's answer and the agent's verdict. Not part
+    # of `passed`: whether the agent fixed the fault is a result to report, not the lab's own failure
+    remediation: Remediation | None = None
 
 
 def _deployments(scenario: Scenario) -> list[str]:
@@ -94,6 +110,10 @@ class Runner:
         # run holds each fault 420 s to give them a fair chance (ADR 0023); 0 = each scenario's own duration
         hold_at_least: float = 0,
         annotations: Annotations | None = None,  # marks each fault on the Grafana dashboards (none: not marked)
+        # Phase 10's acceptance: a stand-in for the admin for each fault (none: no plan is answered), and how long the
+        # fault may stay in waiting for the agent's verdict
+        stand_in: Callable[[Scenario, datetime], Watcher] | None = None,
+        watch_at_most: float = 1800,
         log: Callable[[str], None] = print,
         sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.monotonic,
@@ -102,6 +122,7 @@ class Runner:
         self.quiet_wait, self.recover_timeout, self.cooldown = quiet_wait, recover_timeout, cooldown
         self.warmup_at_least, self.hold_at_least = warmup_at_least, hold_at_least
         self.annotations = annotations or NoAnnotations()
+        self.stand_in, self.watch_at_most = stand_in, watch_at_most
         self.log, self.sleep, self.now = log, sleep, now
 
     # ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -144,11 +165,14 @@ class Runner:
         if result.pods_before:
             self.log("      pods before the fault: " + ", ".join(f"{n} {r}" for n, r in result.pods_before.items()))
         undo: list[Callable[[], None]] = []
+        watcher: Watcher | None = None
         mark = self._mark_start(scenario)
         try:
             for number, action in enumerate(scenario.inject, start=1):
                 undo.append(self._apply(scenario.id, number, action))
-            result.injected_at = _utc()
+            injected = datetime.now(UTC)
+            result.injected_at = injected.isoformat(timespec="seconds")
+            watcher = self.stand_in(scenario, injected) if self.stand_in else None
             start = self.now()
             value = self._wait_for(
                 lambda v: v is not None and v > signal.above, signal.query, signal.within, "fault in"
@@ -157,13 +181,15 @@ class Runner:
                 result.signal_value = value
                 result.seconds_to_signal = round(self.now() - start, 1)
                 self.log(f"      signal {value:g} > {signal.above:g} after {result.seconds_to_signal:g} s")
-                self._hold(scenario, result)
+                self._hold(scenario, result, watcher)
             else:
                 result.signal_value = value
                 result.errors.append(f"signal never above {signal.above} within {signal.within} s (last: {value})")
         except Exception as e:  # noqa: BLE001 (any failure while broken: recorded, and the revert below still runs)
             result.errors.append(f"while injecting: {type(e).__name__}: {e}")
         finally:
+            if watcher is not None:
+                result.remediation = watcher.record
             for step in reversed(undo):
                 try:
                     step()
@@ -241,18 +267,29 @@ class Runner:
                 continue
         return pods
 
-    def _hold(self, scenario: Scenario, result: Result) -> None:
+    def _hold(self, scenario: Scenario, result: Result, watcher: Watcher | None = None) -> None:
         """Leaves the fault on for `duration` seconds (or the run's longer hold), noting the signal every SAMPLE
-        seconds: a real fault keeps it up, a one-off spike (e.g. a new pod's slow start) doesn't."""
+        seconds: a real fault keeps it up, a one-off spike (e.g. a new pod's slow start) doesn't. With a watcher, on
+        until it has the agent's verdict, at most `watch_at_most` seconds."""
         result.held_seconds = duration = max(float(scenario.duration), self.hold_at_least)
+        limit = duration if watcher is None else max(duration, self.watch_at_most)
+        done = watcher is None
         held = 0.0
-        while held < duration:
-            step = min(SAMPLE, duration - held)
+        while held < limit and not (done and held >= duration):
+            step = min(SAMPLE, limit - held)
             self.sleep(step)
             held += step
             value = self.prometheus.value(scenario.signal.query)
             result.signal_during.append(value)
             self.log(f"      signal {_shown(value)} after {held:g} s of the fault")
+            if watcher is not None and not done:
+                try:
+                    done = watcher.check()
+                except Exception as e:  # noqa: BLE001 (the agent or the gateway blinked: ask again next round)
+                    self.log(f"      (the agent's incidents: {type(e).__name__}: {e})")
+        result.held_seconds = held
+        if not done:
+            self.log(f"      no verdict from the agent within {limit:g} s: the fault goes now")
 
     def _apply(self, scenario_id: str, number: int, action: Action) -> Callable[[], None]:
         """Does one action and returns how to undo exactly it."""

@@ -99,3 +99,18 @@ def test_from_env_needs_both_addresses() -> None:
     assert isinstance(
         health_from_env({"PROMETHEUS_URL": "http://p:9090", "JAEGER_URL": "http://j:16686"}), PrometheusHealth
     )
+
+
+def test_the_recovery_checks_reader_asks_over_2_minutes_and_needs_no_jaeger() -> None:
+    """ADR 0032 addendum: a rollback ends C05's errors, but a 5-min rate would show them for 5 more minutes."""
+    from app.investigation import slo_queries
+    from app.recovery import health_from_env as recovery_health
+
+    prom = FakeHttp({q: vector(order_service="0") for q in slo_queries("2m")})
+    health = PrometheusHealth(prom, None, clock=lambda: NOW, window="2m").read()
+    asked = {params["query"] for _, params in prom.asked}
+    assert asked == set(slo_queries("2m")) and all("[2m]" in q and "[5m]" not in q for q in asked)
+    assert health.links == [] and [s.name for s in health.services] == ["order-service"]
+    assert recovery_health({}) is None  # no Prometheus: the check says "no service health here"
+    built = recovery_health({"PROMETHEUS_URL": "http://p:9090"})  # Jaeger not needed
+    assert isinstance(built, PrometheusHealth) and built._queries == slo_queries("2m")
