@@ -222,9 +222,14 @@
     addendum 2). Before it, two fixes (addendum 1): a scale gives one pod more than run now; recovery reads the SLOs over 2 min
 
 ## Phase 11 — Incident Memory & RAG
-- [ ] 1. pgvector schema; store each resolved incident with embedding
-- [ ] 2. RAG over runbooks; `similar_incidents` tool in the graph
-- [ ] 3. Measure diagnosis time with vs without memory
+> [ADR 0034](adr/0034-incident-memory-and-rag.md) (Harith, 2026-12-20): local Hugging Face embeddings (`bge-base-en-v1.5`, 768-dim) into
+> pgvector, in the agent's own pod (limit → ~1.5 Gi); graph nodes call the memory directly (no MCP server yet); only incidents that ended
+> with an outcome are stored. One PR per slice; 11.3's cluster run spends Gemini quota — ask first.
+
+- [x] 11.0 The decision: ADR 0034
+- [ ] 1. pgvector schema; store each resolved incident with embedding (11.1: tables, `Embedder` + fake, `store_memory` after `postmortem`, runbook indexing, the image with the model baked in)
+- [ ] 2. RAG over runbooks; `similar_incidents` tool in the graph (11.2: `recall_memory` early, runbook lookup after `gather`, hits as `memory` evidence; offline top-1/top-3 over the 12 scenarios)
+- [ ] 3. Measure diagnosis time with vs without memory (11.3: `MEMORY_ENABLED`, each scenario twice, on vs off — needs Harith's go)
 - **Acceptance:** [ ] repeat incidents diagnosed measurably faster · [ ] runbook citations appear in evidence
 
 ## Phase 12 — Command Center Dashboard
