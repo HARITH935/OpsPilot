@@ -4,11 +4,15 @@
   uv run python run.py --dry-run --scenario C12                  # checks it and prints what it would do; no cluster
   uv run python run.py --scenario C11 C12 --prometheus http://localhost:9090 --shop http://localhost
   uv run python run.py --all ...                                 # every scenario, in id order
+  uv run python run.py --scenario C01 --remediate ...            # Phase 10's acceptance: the agent's plan answered
 
 A real run needs the cluster in kubectl's current context with Chaos Mesh (deploy/k3s/chaos-up.sh), Prometheus at
 --prometheus, the front door at --shop, and DEMO_USERS_PASSWORD in the environment for Locust's logged-in shoppers.
 Optional: --grafana URL marks each fault on the dashboards, as Grafana's admin with GRAFANA_ADMIN_PASSWORD from the
 environment (never on the command line, where any process list would show it).
+--remediate (Phase 10's acceptance, ADR 0032 addendum 2): a stand-in for the admin answers the agent's plan through
+--shop, logged in as the demo admin (DEMO_USERS_PASSWORD), and each fault stays in until the agent's verdict, at most
+--watch-at-most seconds (opspilot_chaos/remediation.py). Whether the agent fixed it is reported, never a failure.
 In CI that is the chaos workflow. Exit code 0 only if every scenario passed.
 """
 
@@ -59,6 +63,18 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SECONDS",
         help="keep each fault in at least this long once it shows (the SLO rules wait 5 min: 420 when grading)",
     )
+    parser.add_argument(
+        "--remediate",
+        action="store_true",
+        help="answer the agent's plan as the demo admin and keep each fault in until its verdict (Phase 10)",
+    )
+    parser.add_argument(
+        "--watch-at-most",
+        type=float,
+        default=1800,
+        metavar="SECONDS",
+        help="with --remediate: the longest a fault stays in waiting for the agent's verdict (default 1800)",
+    )
     args = parser.parse_args(argv)
 
     scenarios = scenario.load_all()
@@ -96,6 +112,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"        then: signal `{s.signal.query}` > {s.signal.above:g} within {s.signal.within} s, "
                 f"keep {max(float(s.duration), args.hold_at_least):g} s, revert, wait for the shop"
             )
+            if args.remediate:
+                truth = s.ground_truth
+                print(
+                    f"        with --remediate: approve {' or '.join(truth.remediation)} for {truth.root_service} "
+                    f"as the demo admin, reject any other plan; keep the fault until the agent's verdict "
+                    f"(at most {args.watch_at_most:g} s)"
+                )
         return 1 if failed else 0
 
     if not args.prometheus or not args.shop:
@@ -103,14 +126,25 @@ def main(argv: list[str] | None = None) -> int:
     grafana_password = os.environ.get("GRAFANA_ADMIN_PASSWORD", "")
     if args.grafana and not grafana_password:
         parser.error("--grafana needs GRAFANA_ADMIN_PASSWORD in the environment")
+    demo_password = os.environ.get("DEMO_USERS_PASSWORD", "")
+    if args.remediate and not demo_password:
+        parser.error("--remediate needs DEMO_USERS_PASSWORD in the environment (the demo admin's login)")
     signal.signal(signal.SIGTERM, _interrupt)
     # Imported only for a real run: --list and --dry-run work without a cluster
     from opspilot_chaos.cluster import KubeCluster
     from opspilot_chaos.grafana import GrafanaAnnotations
     from opspilot_chaos.prom import HttpPrometheus
+    from opspilot_chaos.remediation import ShopIncidents, StandIn
     from opspilot_chaos.shop import order_once
     from opspilot_chaos.traffic import LocustTraffic
 
+    def log(line: str) -> None:
+        print(line, flush=True)
+
+    stand_in = None
+    if args.remediate:
+        incidents = ShopIncidents(args.shop, demo_password)  # one login, kept across the scenarios
+        stand_in = lambda s, at: StandIn(incidents, s, at, log=log)  # noqa: E731 (a one-line factory)
     runner = Runner(
         KubeCluster(),
         HttpPrometheus(args.prometheus),
@@ -120,7 +154,9 @@ def main(argv: list[str] | None = None) -> int:
         warmup_at_least=args.warmup_at_least,
         hold_at_least=args.hold_at_least,
         annotations=GrafanaAnnotations(args.grafana, "admin", grafana_password) if args.grafana else None,
-        log=lambda line: print(line, flush=True),
+        stand_in=stand_in,
+        watch_at_most=args.watch_at_most,
+        log=log,
     )
     results: list[Result] = []
     for s in chosen:
@@ -137,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"FAIL  {s.id}: {'; '.join(result.errors)}", flush=True)
+        if result.remediation is not None:
+            r = result.remediation
+            outcome = {True: "recovered", False: "not recovered", None: "no verdict"}[r.recovered]
+            print(f"      {s.id} remediation: {r.plan or 'no plan approved'}: {outcome}. {r.verdict}", flush=True)
     passed = sum(r.passed for r in results)
     print(f"chaos: {passed} of {len(results)} scenario(s) passed")
     return 0 if passed == len(results) else 1

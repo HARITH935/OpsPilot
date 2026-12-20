@@ -242,6 +242,15 @@ def test_an_admin_approves_the_plan_an_incident_waits_on(running: Running) -> No
     assert answer(running.base, "det-e1", "approve", plan)[0] == 409  # nothing waits any more
 
 
+def test_the_incident_names_its_plans_id_so_a_client_can_answer_with_what_it_read(running: Running) -> None:
+    """The dashboard and the chaos run's stand-in for the admin (10.6) read the id here, not by hashing the plan."""
+    assert json.loads(get(f"{running.base}/api/incidents/det-e1")[1])["plan_id"] is None  # triaged only: no plan
+    plan = diagnosed(running)
+    read = json.loads(get(f"{running.base}/api/incidents/det-e1")[1])
+    assert read["plan_id"] == plan and read["approval"] == "pending"
+    assert answer(running.base, "det-e1", "approve", read["plan_id"], token("admin"))[0] == 200
+
+
 def test_an_admin_rejects(running: Running) -> None:
     plan = diagnosed(running)
     code, body = answer(running.base, "det-e1", "reject", plan)

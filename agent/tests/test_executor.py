@@ -238,20 +238,42 @@ def hpa(minimum: int, maximum: int = 3) -> dict[str, Any]:
     return {"metadata": {"name": "inventory-service"}, "spec": {"minReplicas": minimum, "maxReplicas": maximum}}
 
 
+def autoscaled(floor: int, running: int, ceiling: int = 3) -> FakeKube:
+    return FakeKube(
+        {
+            f"{HPA}/inventory-service": hpa(floor, ceiling),
+            f"{DEP}/inventory-service": deployment("inventory-service", 1, {}, replicas=running),
+        }
+    )
+
+
 def test_scaling_a_service_with_an_autoscaler_raises_its_floor() -> None:
-    kube = FakeKube({f"{HPA}/inventory-service": hpa(1)})
+    kube = autoscaled(floor=1, running=1)
     out = execute(kube, TARGETS, ask("SCALE_DEPLOYMENT", "inventory-service"))
     assert kube.objects[f"{HPA}/inventory-service"]["spec"]["minReplicas"] == 2
-    assert out.kind == "HorizontalPodAutoscaler" and "from 1 to 2 pods (at most 3)" in out.summary
+    assert out.kind == "HorizontalPodAutoscaler"
+    assert out.summary == (
+        "raised inventory-service's autoscaler floor from 1 to 2 pods (at most 3); "
+        "lower it again once the cause is fixed (a Helm upgrade resets it)"
+    )
     assert [p[0] for p in kube.patches] == [f"{HPA}/inventory-service"]  # the Deployment's count is left to the HPA
     assert execute(kube, TARGETS, ask("SCALE_DEPLOYMENT", "inventory-service")).result == "already_done"
 
 
-def test_an_autoscaler_at_its_most_is_refused() -> None:
-    kube = FakeKube({f"{HPA}/inventory-service": hpa(3)})
-    with pytest.raises(Refused, match="at its most already") as e:
+def test_the_new_floor_is_one_more_than_the_pods_the_autoscaler_already_runs() -> None:
+    """C07 under load: the HPA runs 2 pods on a floor of 1. Floor + 1 = 2 would add no pod at all (addendum)."""
+    kube = autoscaled(floor=1, running=2)
+    out = execute(kube, TARGETS, ask("SCALE_DEPLOYMENT", "inventory-service"))
+    assert kube.objects[f"{HPA}/inventory-service"]["spec"]["minReplicas"] == 3
+    assert "floor from 1 to 3 pods, one more than the 2 running (at most 3)" in out.summary
+
+
+@pytest.mark.parametrize(("floor", "running"), [(3, 3), (1, 3)])
+def test_an_autoscaler_at_its_most_is_refused(floor: int, running: int) -> None:
+    kube = autoscaled(floor=floor, running=running)
+    with pytest.raises(Refused, match="runs 3 pods, its autoscaler's most") as e:
         execute(kube, TARGETS, ask("SCALE_DEPLOYMENT", "inventory-service"))
-    assert e.value.status == 409
+    assert e.value.status == 409 and kube.patches == []
 
 
 def test_scaling_redis_from_nothing_gives_it_one_replica() -> None:
@@ -348,7 +370,7 @@ BODY = {
 
 
 def test_without_the_token_nothing_is_done() -> None:
-    kube = FakeKube({f"{HPA}/inventory-service": hpa(1)})
+    kube = autoscaled(floor=1, running=1)
     c = client(kube)
     for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": TOKEN}):
         assert c.post("/actions", json=BODY, headers=headers).status_code == 401
@@ -357,7 +379,7 @@ def test_without_the_token_nothing_is_done() -> None:
 
 
 def test_with_the_token_an_action_is_done_and_counted() -> None:
-    kube = FakeKube({f"{HPA}/inventory-service": hpa(1)})
+    kube = autoscaled(floor=1, running=1)
     c = client(kube)
     auth = {"Authorization": f"Bearer {TOKEN}"}
     first = c.post("/actions", json=BODY, headers=auth)
@@ -374,7 +396,7 @@ def test_with_the_token_an_action_is_done_and_counted() -> None:
 
 
 def test_kubernetes_refusing_is_a_502_and_a_conflict_a_409() -> None:
-    kube = FakeKube({f"{HPA}/inventory-service": hpa(1)})
+    kube = autoscaled(floor=1, running=1)
     kube.fail = KubeError(403, 'horizontalpodautoscalers "inventory-service" is forbidden')
     c = client(kube)
     auth = {"Authorization": f"Bearer {TOKEN}"}

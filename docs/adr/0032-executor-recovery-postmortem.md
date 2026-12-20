@@ -70,3 +70,37 @@ carried out, since the approve request goes through the gateway and has 3 second
   approval, end to end from the detector) needs a chaos run with the model on: Gemini quota, so asked for separately.
 - Accepted risk: the floor raised by a scale stays until someone lowers it or Helm upgrades the release; the
   postmortem says so.
+
+## Addendum 1 (2026-12-20): two fixes found before the acceptance run
+Found by reading the recorded chaos runs before spending quota on the acceptance run, not by a failure.
+1. **Scaling gives one pod more than run now** (decision 1). Under C07's load the autoscaler already runs inventory
+   on 2 pods with a floor of 1 (all three recorded runs: `pods_before` 2). "The floor + 1" moved the floor to 2 and
+   added no pod. The new floor is now `max(floor, pods running) + 1`, at most the HPA's maximum (3), so the fix adds
+   the pod it promises; at the maximum it is refused (409). Still Harith's choice: the autoscaler's floor is raised,
+   the replica count is left to the HPA.
+2. **The recovery check reads the SLOs over the last 2 minutes** (decision 8). It used the dashboard's 5-minute
+   rates. A rollback ends C05's errors, but a 5-minute error rate keeps showing them for 5 minutes. With the rollout
+   (~1.5 min) and the 3-minute hold that comes to ~9.5 min, against the 10-minute deadline, so a fix that worked could
+   be judged a failure. 2 minutes is 8 scrapes: short enough to see the end of a fault, long enough that one slow
+   request doesn't start the 3 minutes over. The investigation and the dashboard keep 5 minutes (`slo_queries` makes
+   both from one definition). The check no longer reads Jaeger, which it never needed.
+
+## Addendum 2 (2026-12-20): the acceptance run (step 10.6)
+Harith: "go" (2026-12-19) to an approve step in CI and one chaos run with Gemini on C01, C05 and C07.
+1. **A stand-in for the admin** (`chaos/opspilot_chaos/remediation.py`) runs inside the chaos runner while a fault is
+   in. It reads the agent's incidents through the front door and logs in as the demo admin, so the gateway checks the
+   ADMIN role as it would for a person. It **approves** a plan that is one of the scenario's accepted remediations
+   for its root service (the ground truth), and **rejects** every other plan, as a person who knew the answer would.
+   It approves at most one plan per fault: a second rollback would put back the revision the first one replaced.
+   The stand-in uses the ground truth, so the run tests the agent's plan and the executor, not a human's judgement.
+2. **The fault stays in until the agent's verdict** (at most 30 minutes), then the runner takes it out as always. A
+   recovery can only come from what the executor did. Whether the shop recovered is reported on the run's summary
+   page and in each `CXX.json`, never a failure of the job: as with grading, a miss is a result.
+3. **Three clusters, one scenario each**, from the chaos workflow's "remediate" button: C01 (a rollback), C05 (a
+   rollback), C07 (a scale). Each gets the graded runs' 12 minutes of shopping first, because the detector raises
+   the alarm.
+4. **The incident's REST answer names its plan's id** (`plan_id`), so a client answers with the id it read instead
+   of computing it. The dashboard's Approve button can use it too.
+5. **The cluster's gateway is main's after #134** (image tag `sha-7d129e8`). The tag it had let anyone answer a
+   plan. `executor-check.sh` step 7 proves the rule at the front door: no token 401, the viewer 403, the admin
+   reaches the agent.

@@ -4,9 +4,12 @@
 #   2. only a request with the token gets an answer, and anything off its whitelist is refused;
 #   3. a real rollback: payment-service gets C01's broken revision (a typo in DB_URL), its new pod crash-loops, the
 #      executor puts the previous revision's template back, the rollout completes; the same plan again acts once;
-#   4. a real scale through the autoscaler: inventory-service's HPA floor goes from 1 to 2 and a second pod comes up;
+#   4. a real scale through the autoscaler: inventory-service's HPA floor goes to one more than the pods running (1 → 2
+#      when idle) and the new pod comes up;
 #   5. a real rolling restart of order-service: new pods replace the old ones;
-#   6. its metrics count what it did.
+#   6. its metrics count what it did;
+#   7. at the front door, only an admin may answer a plan: no token 401, the viewer 403, the admin reaches the agent
+#      (the gateway's rule, 10.2; the demo users' password from deploy/docker/.env, as secrets-from-env.sh reads it).
 # Every request goes from the agent's own pod with the agent's own token: the path the agent takes, through both
 # NetworkPolicies. (That nobody else gets through: network-policy-check.sh's intruders.)
 #   deploy/k3s/executor-check.sh
@@ -106,17 +109,20 @@ answer=$(ask GET /targets/payment-service)
   || bad "not settled: ${answer:0:200}"
 
 echo "4. A scale through the autoscaler's floor"
+running=$(kubectl get deployment inventory-service --namespace "$APPS" -o jsonpath='{.spec.replicas}')
+want=$(( running + 1 > 3 ? 3 : running + 1 ))   # one pod more than run now, at most the HPA's 3 (ADR 0032 addendum)
 answer=$(action SCALE_DEPLOYMENT inventory-service '{"by":1}' c0ffee000002)
 [[ $(status_of "$answer") == 200 ]] || fail "the scale was refused: ${answer:0:200}"
 ok "$(body_of "$answer" | jq -r .summary)"
 floor=$(kubectl get hpa inventory-service --namespace "$APPS" -o jsonpath='{.spec.minReplicas}')
-[[ $floor == 2 ]] && ok "the HPA's minReplicas is 2" || bad "the HPA's minReplicas is $floor"
+[[ $floor == "$want" ]] && ok "the HPA's minReplicas is $floor, one more than the $running running" \
+  || bad "the HPA's minReplicas is $floor, expected $want ($running running)"
 for _ in $(seq 1 80); do   # up to 4 minutes: the HPA raises the Deployment, the new JVM starts and gets ready
   ready=$(kubectl get deployment inventory-service --namespace "$APPS" -o jsonpath='{.status.readyReplicas}')
-  (( ${ready:-0} >= 2 )) && break
+  (( ${ready:-0} >= want )) && break
   sleep 3
 done
-(( ${ready:-0} >= 2 )) && ok "inventory-service has $ready ready pods" || bad "inventory-service has ${ready:-0} ready pods"
+(( ${ready:-0} >= want )) && ok "inventory-service has $ready ready pods" || bad "inventory-service has ${ready:-0} ready pods"
 # Put it back for the steps after this one (the pod kills, the load test expect about one pod per service)
 kubectl patch hpa inventory-service --namespace "$APPS" --type merge -p '{"spec":{"minReplicas":1}}' > /dev/null
 kubectl scale deployment inventory-service --namespace "$APPS" --replicas 1 > /dev/null
@@ -139,6 +145,33 @@ for line in 'executor_actions_total{action="ROLLBACK_DEPLOYMENT",result="done"} 
             'executor_actions_total{action="RESTART_POD",result="done"} 1'; do
   grep -qF "$line" <<<"$metrics" && ok "$line" || bad "missing: $line"
 done
+
+echo "7. Only an admin may answer a plan (the gateway, at the front door)"
+FRONT=${FRONT_DOOR:-http://localhost}
+DEMO_PW=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
+export DEMO_PW   # to jq through the environment: never in a command line, where a process list would show it
+token_of() {   # <demo user>: the gateway's JWT for them
+  jq -cn --arg u "$1" '{username: $u, password: env.DEMO_PW}' \
+    | curl -s -m 10 -H 'Content-Type: application/json' --data @- "$FRONT/auth/token" | jq -r '.access_token // empty'
+}
+answer_as() {   # <token or "">: approve a plan of an incident nobody has; prints the status
+  local url="$FRONT/api/incidents/executor-check-nobody/approve"
+  if [[ -z $1 ]]; then
+    curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d '{"plan_id":"000000000000"}' "$url"
+  else   # the token through a config "file" made by printf (a bash builtin), as the chaos workflow sends passwords
+    curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d '{"plan_id":"000000000000"}' \
+      --config <(printf 'header = "Authorization: Bearer %s"\n' "$1") "$url"
+  fi
+}
+viewer=$(token_of viewer)
+admin=$(token_of admin)
+[[ -n $viewer && -n $admin ]] || bad "the demo users couldn't log in at $FRONT"
+code=$(answer_as "")
+[[ $code == 401 ]] && ok "no token: $code" || bad "no token: $code, expected 401"
+code=$(answer_as "$viewer")
+[[ $code == 403 ]] && ok "the viewer: $code" || bad "the viewer: $code, expected 403"
+code=$(answer_as "$admin")   # through the gateway to the agent, which has no such incident
+[[ $code == 404 ]] && ok "the admin reaches the agent: $code (no such incident)" || bad "the admin: $code, expected 404"
 
 if (( failed )); then echo "executor-check: FAILED"; exit 1; fi
 echo "executor-check: all passed"

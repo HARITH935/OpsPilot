@@ -16,7 +16,7 @@ import uvicorn
 from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
 from test_consumer import FakePublisher
-from test_executor import TARGETS, TOKEN, FakeKube, hpa
+from test_executor import TARGETS, TOKEN, autoscaled
 
 from app.consumer import Handler
 from app.executor_client import Done, ExecutorUnavailable, HttpExecutor, Pods
@@ -437,9 +437,7 @@ def test_the_remediations_are_counted_for_prometheus(handler: Handler) -> None:
 @pytest.fixture
 def executor_url() -> Any:
     """The real executor app (on a fake Kubernetes) served over HTTP on a free port, for our client to talk to."""
-    kube = FakeKube(
-        {"/apis/autoscaling/v2/namespaces/opspilot-apps/horizontalpodautoscalers/inventory-service": hpa(1)}
-    )
+    kube = autoscaled(floor=1, running=1)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
