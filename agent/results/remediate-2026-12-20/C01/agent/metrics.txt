@@ -1,0 +1,47 @@
+# HELP agent_alerts_total AnomalyDetected messages read, by what became of them
+# TYPE agent_alerts_total counter
+agent_alerts_total{result="new_incident"} 1
+agent_alerts_total{result="joined"} 0
+agent_alerts_total{result="duplicate"} 0
+agent_alerts_total{result="invalid"} 0
+# HELP agent_steps_published_total AgentStepCompleted events delivered to the timeline topic
+# TYPE agent_steps_published_total counter
+agent_steps_published_total 18
+# HELP agent_step_publish_failures_total steps that didn't reach the timeline topic (kept in the checkpoint)
+# TYPE agent_step_publish_failures_total counter
+agent_step_publish_failures_total 0
+# HELP agent_retries_total alerts read again because the database couldn't be reached
+# TYPE agent_retries_total counter
+agent_retries_total 0
+# HELP agent_investigations_total rounds of evidence gathering: dependency analysis and the five specialists
+# TYPE agent_investigations_total counter
+agent_investigations_total 1
+# HELP agent_remediations_total approved plans carried out (or not) and recovery verdicts (10.3, 10.5)
+# TYPE agent_remediations_total counter
+agent_remediations_total{result="executed"} 1
+agent_remediations_total{result="not_carried_out"} 0
+agent_remediations_total{result="recovered"} 1
+agent_remediations_total{result="not_recovered"} 0
+# HELP agent_llm_calls_total questions the model answered (9.4)
+# TYPE agent_llm_calls_total counter
+agent_llm_calls_total 4
+# HELP agent_llm_tokens_total tokens those answers cost
+# TYPE agent_llm_tokens_total counter
+agent_llm_tokens_total 48506
+# HELP agent_llm_cache_hits_total questions answered from the cache, at no cost
+# TYPE agent_llm_cache_hits_total counter
+agent_llm_cache_hits_total 0
+# HELP agent_llm_refused_total questions a guardrail refused: kill switch, look or daily budget
+# TYPE agent_llm_refused_total counter
+agent_llm_refused_total{reason="kill_switch"} 0
+agent_llm_refused_total{reason="look"} 0
+agent_llm_refused_total{reason="daily"} 0
+# HELP agent_llm_failures_total questions the model was asked but gave no usable answer to
+# TYPE agent_llm_failures_total counter
+agent_llm_failures_total 0
+# HELP cache_requests_total GraphQL lookups in the control-plane cache, by what became of them (12.3)
+# TYPE cache_requests_total counter
+cache_requests_total{cache="incident_list",result="hit"} 4
+cache_requests_total{cache="incident_list",result="miss"} 7
+# HELP cache_errors_total Redis calls that failed or entries that couldn't be read (the source was read)
+# TYPE cache_errors_total counter

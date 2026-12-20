@@ -26,7 +26,10 @@ carried out by the **executor**, a second pod and the only one allowed to change
 for 3 minutes, and a postmortem written from the incident's own fields (10.3 + 10.5,
 [ADR 0032](../docs/adr/0032-executor-recovery-postmortem.md)). Before the acceptance run (10.6, addendum 1 and 2): a
 scale gives one pod more than the autoscaler runs, the recovery check reads the SLOs over 2 minutes, and the incident's
-REST answer names its plan's id. Fix pull requests (10.4) come next.
+REST answer names its plan's id. **The acceptance run: 2 of 3** ([results](results/remediate-2026-12-20/README.md),
+addendum 3): C01 and C05 healthy again after an approved rollback; C07 not, as the agent planned a fix PR instead of the
+scale. After it, an alarm that only repeats a fixed fault starts no look, and a look that reaches the executed plan
+again hands the incident to a human. Fix pull requests (10.4) come next.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -40,7 +43,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
                                                      (once in every look, then while < 0.7; ≤ 3 per look)
 
   a look: the first alert · an alert from a service no look has seen · an alarm after a "transient" conclusion ·
-          alarms 5 min past the last look (≤ 3 looks)
+          alarms 5 min past the last look (≤ 3 looks) · none for an alarm that only repeats a fault already fixed (10.6)
 
   conclude ─► plan ─► human_approval ─► ‖ execute ─► verify_recovery ─► postmortem      (Phase 10)
   (diagnosed) (rules)  (interrupt: an     (Remediator   (interrupt: healthy     (template)
@@ -154,15 +157,14 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 8. **The raised floor stays.** A scale raises the HPA's `minReplicas` and nothing lowers it again: the postmortem says
    to, and the next Helm upgrade resets it (ADR 0032).
-9. **Not yet proven end to end** (10.3, 10.5). The executor's actions are proven on a real cluster
-   (`deploy/k3s/executor-check.sh`) and the agent's side by tests with fakes. The phase's acceptance, C01, C05 and
-   C07 healthy again after an approval with the detector and the model in the loop, is the chaos workflow's
-   "remediate" run (10.6): a script logged in as the demo admin stands in for the person who approves.
+9. **Proven end to end on 2 of 3 scenarios** (10.6). The chaos workflow's "remediate" run, a script logged in as
+   the demo admin standing in for the person who approves: C01 and C05 healthy again after a rollback; C07 never got
+   the scale planned, so the scale is proven only by `deploy/k3s/executor-check.sh`. One sample per scenario.
    A restart of the agent starts a recovery's 3 minutes over (they are kept in memory; the 10 minutes are not).
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 391 tests; the 18 on Postgres + Redis skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 395 tests; the 18 on Postgres + Redis skip here
 uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)

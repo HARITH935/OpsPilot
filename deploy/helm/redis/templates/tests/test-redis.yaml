@@ -58,7 +58,13 @@ spec:
           # equals <what> <expected> <actual>
           equals() { if [ "$3" = "$2" ]; then echo "ok    $1"; else echo "FAIL  $1: expected '$2', got: '$3'"; failed=1; fi; }
 
-          equals   "no password: refused"    "NOAUTH Authentication required." "$(cli '' ping)"
+          # Helm's --wait sees the pod ready a moment before the Service routes to it: the first checks then got
+          # "Connection refused" (the 10.6 acceptance run, 2026-12-20). Wait up to 30 s for any answer, then test.
+          for i in $(seq 1 30); do
+            case "$(cli '' ping)" in *"Could not connect"*) sleep 1 ;; *) break ;; esac
+          done
+
+          equals   "no password: refused"   "NOAUTH Authentication required." "$(cli '' ping)"
           contains "wrong password: refused" WRONGPASS "$(cli not-the-password ping)"
           equals   "right password: PONG"    PONG      "$(cli "$PASSWORD" ping)"
 
