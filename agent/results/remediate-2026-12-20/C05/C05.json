@@ -1,0 +1,58 @@
+{
+  "id": "C05",
+  "root_service": "order-service",
+  "category": "faulty_release",
+  "passed": true,
+  "started_at": "2026-12-20T10:37:08+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 720.0,
+  "injected_at": "2026-12-20T10:49:08+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "order-service": 1
+  },
+  "signal_value": 0.2390239114721497,
+  "seconds_to_signal": 30.0,
+  "signal_during": [
+    0.5371074879227052,
+    0.6666666666666667,
+    0.6666666666666667,
+    0.28571428571428575,
+    0.265625,
+    0.19999999999999996,
+    0.28813559322033905,
+    0.20338983050847456,
+    0.296875,
+    0.3166666666666667,
+    0.4347826086956521,
+    0.23076923076923078,
+    0.17391304347826086,
+    0.23333333333333334,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "reverted_at": "2026-12-20T11:01:38+00:00",
+  "seconds_to_recover": 1.0,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": {
+    "incident_id": "1e2e8c1f-bbd5-4e2d-8815-8f7f508eb858",
+    "plan": "ROLLBACK_DEPLOYMENT order-service",
+    "seconds_to_approval": 420.4,
+    "rejected": [
+      "7a841ce4-554c-4005-997d-79836a383788: CODE_FIX_PR order-service"
+    ],
+    "status": "resolved",
+    "recovered": true,
+    "verdict": "recovered: healthy for 3 min: order-service 1 of 1 pods ready; SLOs met by api-gateway, order-service; no consumer more than 50 messages behind",
+    "seconds_to_verdict": 750.8
+  }
+}

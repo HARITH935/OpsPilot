@@ -104,3 +104,29 @@ Harith: "go" (2026-12-19) to an approve step in CI and one chaos run with Gemini
 5. **The cluster's gateway is main's after #134** (image tag `sha-7d129e8`). The tag it had let anyone answer a
    plan. `executor-check.sh` step 7 proves the rule at the front door: no token 401, the viewer 403, the admin
    reaches the agent.
+
+## Addendum 3 (2026-12-20): what the acceptance run showed, and three fixes
+The run: [`chaos` 50613315292](https://github.com/HARITH935/OpsPilot/actions/runs/50613315292), results in
+[`agent/results/remediate-2026-12-20`](../../agent/results/remediate-2026-12-20/README.md).
+**2 of 3: the acceptance is missed and reported.** C01 and C05 were healthy again after the stand-in approved a
+rollback (verdicts 290 s and 751 s after the fault); every link worked on a real cluster: the detector, the agent's
+plan, an ADMIN's answer through the gateway, the executor's rollback, the recovery check, the postmortem. C07 got no
+verdict: the agent never planned the scale. Its incident had opened on alarms before the fault and used its 3 looks
+by 98 s into it, concluding "inventory-service, code_bug" from locking conflicts that were there before; the
+stand-in rejected the fix PR, and later alarms named payment-service. A diagnosis miss, not a remediation one; it is
+left to the diagnosis work (the graded runs show the same kind of miss), not patched for this scenario.
+1. **An alarm that only repeats a fixed fault starts no look.** The detector scores the last 10 minutes, so it goes on
+   alarming for up to 10 minutes after a fix. In C05 an alarm whose window (10:53:45–11:03:30) began before the
+   verdict "recovered" (11:01:16) started a second look: 66 317 tokens spent on a fault that was gone, and the
+   incident went from `resolved` back to `diagnosed`. Now, once the shop has recovered, an alarm whose window began
+   before the verdict only joins the incident (`echo` in `investigation.py`). An alarm whose whole window is after the
+   verdict is new trouble and gets a look as before.
+2. **A later look that reaches the plan already carried out hands the incident to a human.** The same action again
+   won't help: a second rollback would put back the revision the first one replaced, and an approval is given once.
+   Before, such a look said "plan unchanged" and left the incident `diagnosed` with nobody acting. Now it is
+   `escalated`, with the reason (carried out and recovered but the trouble is back, carried out without recovery, or
+   approved but refused by the executor). Nothing is carried out twice.
+3. **The Redis chart's `helm test` waits up to 30 s for Redis to answer.** Helm's `--wait` saw the `redis-control` pod
+   ready a moment before its Service routed to it; the first three checks got "Connection refused" and the later
+   ones passed. `agent-up.sh` stopped there, so C07's first attempt ran without an agent. The check itself is
+   unchanged.

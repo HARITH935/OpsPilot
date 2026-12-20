@@ -144,6 +144,18 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
             f"plan {plan_id(plan)}: {plan.action} {plan.target}, risk {plan.risk}; waiting for approval. "
             f"{plan.rationale}"
         )
+    if decided and approval == "approved" and state.recovered is not None:
+        # This plan was carried out and judged already (10.5), and a later look reaches it again: the trouble is back,
+        # or never left. The same action again won't hold (a second rollback would even put the bad revision back), so
+        # a human takes over instead of the incident sitting "diagnosed" (10.6, ADR 0032 addendum 3)
+        if state.executed_at is None:
+            how = "was approved already but couldn't be carried out"
+        elif state.recovered:
+            how = "was carried out already and the shop recovered, but the trouble is back"
+        else:
+            how = "was carried out already and the shop didn't recover"
+        summary = f"plan unchanged: {plan.action} {plan.target} {how}; a human takes over"
+        return _step(runtime, "plan", summary, plan=plan, approval=approval, status="escalated")
     if decided:
         return _step(runtime, "plan", summary, plan=plan, approval=approval)
     # A new plan starts its own cycle (10.3): an earlier plan's action and its outcome don't stand for this one

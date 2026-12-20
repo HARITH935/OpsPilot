@@ -1,0 +1,89 @@
+{
+  "grades": [
+    {
+      "id": "C05",
+      "root_service": "order-service",
+      "category": "faulty_release",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "order-service",
+      "alert_seconds": 69.1,
+      "incident": "7a841ce4-554c-4005-997d-79836a383788",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 108.3,
+      "tokens": 131666,
+      "probes": 2
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "7a841ce4-554c-4005-997d-79836a383788",
+      "first_alert": "2026-12-20T10:50:17.140168Z",
+      "services": [
+        "order-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C05",
+      "tokens": 131666,
+      "probes": 2
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "1e2e8c1f-bbd5-4e2d-8815-8f7f508eb858",
+      "first_alert": "2026-12-20T10:55:32.138131Z",
+      "services": [
+        "api-gateway",
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "faulty_release",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C05",
+      "tokens": 147496,
+      "probes": 2
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": null,
+    "incidents": 2,
+    "false_alarm_incidents": 0,
+    "tokens": 279162,
+    "model_calls": 16,
+    "citations": 14,
+    "citations_found": 14
+  }
+}

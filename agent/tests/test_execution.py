@@ -23,7 +23,7 @@ from app.executor_client import Done, ExecutorUnavailable, HttpExecutor, Pods
 from app.grading import acted_on
 from app.graph import build_graph, config, current, run_alert, serializer, waiting_at
 from app.health import Health, HealthUnavailable, ServiceRow
-from app.investigation import Context
+from app.investigation import Context, look_cause
 from app.main import metrics_text
 from app.postmortem import render
 from app.recovery import DEADLINE, HOLD, LAG_OK, RecoveryCheck, Remediator
@@ -293,6 +293,65 @@ def test_a_new_plan_after_a_finished_one_is_carried_out_on_its_own(handler: Hand
     approve(handler)
     handler.remediate(INC, judge, datetime.now(UTC))
     assert fake.asked[-1][2:4] == ("SCALE_DEPLOYMENT", "payment-service") and len(fake.asked) == 2
+
+
+def recovered(handler: Handler, fake: FakeExecutor) -> datetime:
+    """Diagnosed, approved, carried out, healthy for 3 minutes: resolved. Returns the verdict's time."""
+    diagnose(handler)
+    approve(handler)
+    judge = check(fake)
+    handler.remediate(INC, judge, datetime.now(UTC))
+    at = current(handler.graph, INC).executed_at
+    assert at is not None
+    handler.remediate(INC, judge, at)
+    assert handler.remediate(INC, judge, at + HOLD) is True
+    state = current(handler.graph, INC)
+    assert state.status == "resolved"
+    return [e.at for e in state.timeline if e.step == "verify_recovery"][-1]
+
+
+def test_an_alarm_that_repeats_a_fixed_fault_starts_no_look(handler: Handler, fake: FakeExecutor) -> None:
+    """C05 in the acceptance run (10.6): the detector alarmed again 3 min after "recovered" (its 10-min window still
+    held the fault), a look of 131k tokens followed and set the incident back to "diagnosed"."""
+    verdict = recovered(handler, fake)
+    echo = make_alert("e2", "payment-service", at=verdict + timedelta(minutes=3))  # its window began 7 min before
+    run_alert(handler.graph, INC, echo, tools=Bomb())  # type: ignore[arg-type]
+    state = current(handler.graph, INC)
+    assert (state.status, state.recovered, len(state.alerts)) == ("resolved", True, 2)  # joined, nothing else
+    assert state.timeline[-1].step != "dependency_analysis"
+
+
+def test_an_alarm_wholly_after_the_verdict_is_new_trouble_and_gets_a_look(handler: Handler, fake: FakeExecutor) -> None:
+    verdict = recovered(handler, fake)
+    state = current(handler.graph, INC)
+    new = make_alert("e3", "payment-service", at=verdict + timedelta(minutes=11))  # its window began after the verdict
+    assert look_cause(state.model_copy(update={"alerts": [*state.alerts, new]}), Bomb()) is not None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("refused", "words"),
+    [
+        (False, "was carried out already and the shop recovered, but the trouble is back; a human takes over"),
+        (True, "was approved already but couldn't be carried out; a human takes over"),
+    ],
+)
+def test_a_later_look_that_reaches_the_carried_out_plan_hands_it_to_a_human(
+    handler: Handler, fake: FakeExecutor, refused: bool, words: str
+) -> None:
+    """The same action again won't hold (a second rollback would put the bad revision back): escalate, act no more."""
+    if refused:
+        diagnose(handler)
+        approve(handler)
+        fake.answer = Done(False, "the executor refused (409): nothing to roll back to")
+        handler.remediate(INC, check(fake), datetime.now(UTC))
+    else:
+        recovered(handler, fake)
+    handler.graph.update_state(config(INC), {"status": "diagnosed", "root_cause": claim()}, as_node="conclude")
+    handler.graph.invoke(None, config(INC), context=Context())
+    state = current(handler.graph, INC)
+    assert (state.status, state.approval) == ("escalated", "approved")
+    assert state.timeline[-1].summary == f"plan unchanged: ROLLBACK_DEPLOYMENT payment-service {words}"
+    assert handler.remediate(INC, check(fake), datetime.now(UTC)) is True and len(fake.asked) == 1  # not again
 
 
 # ── After a restart ──────────────────────────────────────────────────────────────────────────────────────────────────
