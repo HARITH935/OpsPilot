@@ -72,3 +72,23 @@ request, and which tests a sandbox without Docker can run.
 - Left for 10.4c: wiring the `chaos` workflow's remediate run for C02 and C03 (write permissions only there). In such a
   run `agent-up.sh` also hands the job's token to the agent's read-only github tool server, which only sends GETs, but
   the token could write: to be settled then.
+
+## Addendum 1 — the remediate run for fix pull requests (10.4c, 2026-12-21)
+Harith: "go" to wiring C02 and C03 into the remediate run, then "Agent too" for the token (below).
+
+1. **The remediate button takes its scenarios.** `remediate_scenarios` (default `C01 C05 C07`, 10.6's; `C02 C03` for
+   the fix pull requests), one cluster each, checked against `chaos/scenarios/` before anything runs (1 to 4 ids).
+2. **Only the remediate clusters get a token that can write.** Job permissions can't depend on an input, so every
+   cluster's steps moved to a reusable workflow, `chaos-lab.yml`, called by two jobs of `chaos.yml`: `chaos` (pull
+   requests, main, grading; read-only, as before) and `remediate` (`contents: write`, `pull-requests: write`). A
+   called workflow's jobs get the caller job's token, so `chaos-lab.yml` sets no permissions. The checkout keeps no
+   credentials (`persist-credentials: false`).
+3. **In a remediate run the agent's tools get the job's token too** (Harith's choice). Decision 4 said the agent never
+   gets one: that still holds outside remediate runs, where the job's token is read-only. Inside one, the executor
+   gets it to open the pull request, and the agent's github tool and its fix reader get it to read. Without a token,
+   GitHub allows 60 requests an hour per address, shared by CI runners (one of three early `mcp-check.sh` runs was
+   refused), and a refused read would waste the run's Gemini quota. The agent's code only sends GETs, and the
+   executor runs the same image, so keeping the token from the agent protected little. The token ends with the job.
+4. **The sandbox's image is built only in remediate runs** (`sandbox-up.sh` before `agent-up.sh`, `SANDBOX=true`).
+5. **A fix's verdict is its pull request.** The stand-in records it (`pull_request` in the scenario's result), and
+   the run's summary links it. The stand-in never merges anything.
