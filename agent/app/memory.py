@@ -32,8 +32,8 @@ from typing import Any, Literal, Protocol
 from langgraph.runtime import Runtime
 
 from app.embedding import DIMENSIONS, Embedder, embedder_from_env
-from app.investigation import Context
-from app.state import Alert, IncidentState, TimelineEntry
+from app.investigation import Context, anchor
+from app.state import Alert, Evidence, IncidentState, TimelineEntry
 from app.tracing import Tracer
 
 log = logging.getLogger("agent.memory")
@@ -396,6 +396,109 @@ def store_memory_node(
         return {"timeline": [TimelineEntry(at=now, step="store_memory", summary=f"remembered: {item.outcome}")]}
 
     return store_memory
+
+
+# ── Recalling, inside a look (11.2) ─────────────────────────────────────────────────────────────────────────────────
+RUNBOOK_HITS = 3  # runbook sections shown to the model
+INCIDENT_HITS = 3  # earlier incidents shown to the model
+RUNBOOK_MAX_DISTANCE = 0.6  # farther than this (cosine distance) a section isn't about this trouble: left out
+INCIDENT_MAX_DISTANCE = 0.6
+QUERY_CHARS = 1500  # bge reads at most 512 tokens (~2000 characters); the evidence's one-liners are cut to fit
+LINE_CHARS = 150
+DETAIL_CHARS = 1500  # how much of a runbook section the model is shown
+
+
+def query_of(state: IncidentState) -> str:
+    """What this look is about, as one text to search the runbooks with: what alarmed, then the one-line summary of each
+    piece of evidence the specialists brought. Fixed before the first measurement (11.2), so that the measurement
+    says something about it (ADR 0034 addendum)."""
+    lines = [" ".join(e.summary.split())[:LINE_CHARS] for e in state.evidence if e.source != "memory"]
+    return f"{symptoms_of(state.alerts)}. {'; '.join(lines)}"[:QUERY_CHARS]
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def runbook_evidence(hit: RunbookHit, query: str, at: datetime) -> Evidence:
+    chunk = hit.chunk
+    first = " ".join(chunk.body.split("\n", 2)[-1].split())[:200]
+    return Evidence(
+        source="memory",
+        summary=f'runbook {chunk.runbook}, "{chunk.section}": {first}',
+        query=f"runbook_sections(k={RUNBOOK_HITS}) distance {hit.distance:.2f}",
+        data_ref=f"memory:{chunk.runbook}:{_slug(chunk.section)}",
+        timestamp=at,
+        detail=chunk.body[:DETAIL_CHARS],
+    )
+
+
+def incident_evidence(hit: IncidentHit, at: datetime) -> Evidence:
+    item = hit.item
+    return Evidence(
+        source="memory",
+        summary=f"an earlier incident ({item.outcome.replace('_', ' ')}): {item.summary}",
+        query=f"similar_incidents(k={INCIDENT_HITS}) distance {hit.distance:.2f}",
+        data_ref=f"memory:{item.incident_id[:8]}",
+        timestamp=at,
+        detail="",
+    )
+
+
+def recall_memory_node(
+    memory: Memory | None, tracer: Tracer | None = None
+) -> Callable[[IncidentState, Runtime[Context]], dict[str, Any]]:
+    """`recall_memory` (B5.2), between `gather` and `hypotheses`: the runbook sections and the earlier incidents
+    most like this one become evidence from the source "memory" (with the query used, as all evidence has), which
+    the model reads and may cite like any other. Retrieval is code, not the model's choice: the same incident finds
+    the same things, at no token cost. Only on the way to the model: without one the look ends at `gather`.
+    Its span (its own, like store_memory's) exists only when a memory does something: a pod without one is unchanged."""
+    tracer = tracer or Tracer()
+
+    def recall_memory(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
+        if memory is None:
+            return {}
+        now, at = runtime.context.clock(), anchor(state)
+        try:
+            with tracer.observe("recall_memory") as span:
+                sections = [
+                    h
+                    for h in memory.runbook_sections(query_of(state), RUNBOOK_HITS)
+                    if h.distance <= RUNBOOK_MAX_DISTANCE
+                ]
+                past = [
+                    h
+                    for h in memory.similar_incidents(symptoms_of(state.alerts), INCIDENT_HITS)
+                    if h.distance <= INCIDENT_MAX_DISTANCE and h.item.incident_id != state.incident_id
+                ]
+                span.update(output=f"{len(sections)} runbook sections, {len(past)} earlier incidents")
+        except Exception as e:  # the model, the database or the files: the look goes on without memory
+            log.warning("memory: incident %s: nothing recalled: %s: %s", state.incident_id, type(e).__name__, e)
+            text = f"memory unavailable: {type(e).__name__}"
+            return {"step_count": 1, "timeline": [TimelineEntry(at=now, step="recall_memory", summary=text)]}
+        found = [runbook_evidence(h, query_of(state), at) for h in sections] + [incident_evidence(h, at) for h in past]
+        books = ", ".join(dict.fromkeys(h.chunk.runbook for h in sections))
+        said = (
+            f"recalled {len(sections)} runbook sections ({books}) and {len(past)} earlier incidents"
+            if found
+            else "recalled nothing close"
+        )
+        return {
+            "evidence": found,
+            "similar_incidents": [
+                {
+                    "incident_id": h.item.incident_id,
+                    "outcome": h.item.outcome,
+                    "remediation": h.item.remediation,
+                    "distance": round(h.distance, 3),
+                }
+                for h in past
+            ],
+            "step_count": 1,
+            "timeline": [TimelineEntry(at=now, step="recall_memory", summary=said)],
+        }
+
+    return recall_memory
 
 
 # ── At start ─────────────────────────────────────────────────────────────────────────────────────────────────────────

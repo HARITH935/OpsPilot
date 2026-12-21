@@ -86,3 +86,25 @@ found = **RAG**.
 | HNSW / IVFFlat index | Slower to be right on dozens of rows; an exact scan can't miss |
 | `memory` MCP server now | One more process with the model; retrieval would depend on the LLM choosing to ask |
 | Store every incident | A wrong diagnosis would come back as advice |
+
+## Addendum 1 (2026-12-21, step 11.2): where the recall sits, what it is measured at, and what it must not do
+1. **One recall step, after `gather`, not two places.** Decision 7 planned past incidents early (after `triage`) and runbooks
+   after `gather`. The only reader of both is the hypotheses prompt, so both searches now run in one node, `recall_memory`,
+   between `gather` and `hypotheses` (only on the way to the model; without one the look ends at `gather`, as before). Two
+   queries still: the alert's symptoms for earlier incidents, the evidence for runbooks. Without a memory the graph has no
+   such node (nothing changes for a pod without one: same prompts, so the recorded cassettes still replay).
+2. **Memory is evidence of a special kind.** Each hit is `Evidence(source="memory")` with the query used and a stable id
+   (`memory:C05:what-you-see`, `memory:<incident>`); the runbook's text is its `detail`. The prompt says (only when memory
+   evidence exists) that it is background: what to check and what helped, never proof that the same thing is happening.
+   **In code, a hypothesis whose only support is memory is rejected** (`_grounded`): a runbook describes a kind of
+   failure, it cannot show that this incident is one.
+3. **Measured offline (decision 10a), not tuned:** the query rule (`query_of`) was fixed before the first measurement. On
+   34 recorded queries from the three graded runs the right runbook is the first section found 32 % of the time and one of
+   the first three 47 % (fake embedder, the floor: 21 % / 35 %). See `agent/results/memory-2026-12-21/`. So the memory
+   will often show a related runbook and sometimes a wrong one; that is why it is background only. The distance of the
+   nearest section is 0.26–0.34 whether right or wrong, so the cutoff (0.6) filters nothing on this data.
+   Not done, on purpose: a better query tuned on these same answers. It needs fresh recordings.
+4. **A caution for 11.3 and Phase 13.** A cluster's memory fills as scenarios run on it: scenario 2's incident may
+   recall scenario 1's. For a graded run or the with/without comparison that is a confound to design for (memory off for
+   the grading, a fresh database per run, or the comparison itself). Until 11.3 decides, any `grade` or `remediate` run
+   needs Harith's go anyway; **the memory is on by default in the image**, so say it in the request.

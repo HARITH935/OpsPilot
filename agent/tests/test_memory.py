@@ -13,10 +13,13 @@ from typing import Any
 import pytest
 from conftest import make_alert
 from langgraph.checkpoint.memory import InMemorySaver
+from test_investigation import FakeTools
+from test_reasoning import CRASHES, PROBE, ROLLOUT, Scripted, hypothesis, review
 
 from app.embedding import DIMENSIONS, MODEL, REVISION, BgeEmbedder, FakeEmbedder, embedder_from_env
-from app.graph import build_graph, config, current, resume_approval, serializer
+from app.graph import build_graph, config, current, resume_approval, run_alert, serializer
 from app.investigation import Context
+from app.llm import Guarded, MemoryLedger
 from app.memory import (
     LocalVectors,
     Memory,
@@ -24,8 +27,10 @@ from app.memory import (
     item_of,
     memory_from_env,
     outcome_of,
+    query_of,
     symptoms_of,
 )
+from app.reasoning import MEMORY_NOTE, _grounded
 from app.state import Hypothesis, IncidentState, RemediationPlan
 
 RUNBOOKS = Path(__file__).parents[2] / "docs" / "runbooks"
@@ -255,6 +260,102 @@ def test_the_image_downloads_the_model_revision_the_code_names() -> None:
     """Two places name the model's files (the Dockerfile fetches them, app/embedding.py documents them): one pin."""
     dockerfile = (Path(__file__).parents[1] / "Dockerfile").read_text(encoding="utf-8")
     assert f"ARG MODEL={MODEL}\n" in dockerfile and f"ARG REVISION={REVISION}\n" in dockerfile
+
+
+# ── Recalling inside a look (11.2) ──────────────────────────────────────────────────────────────────────────────────
+def investigate(memory: Memory | None) -> tuple[IncidentState, Scripted]:
+    """The real graph, scripted model, fake tools: api-gateway alarms, order-service's rollout is the cause."""
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "faulty_release", 0.8, ROLLOUT, CRASHES)]},
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES)]},
+        PROBE,
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, ROLLOUT, CRASHES)]},
+    )
+    graph = build_graph(InMemorySaver(serde=serializer()), memory=memory)
+    alert = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+    return run_alert(graph, "inc-1", alert, FakeTools(), Guarded(model, MemoryLedger())), model
+
+
+def test_the_query_is_what_alarmed_then_each_evidence_line_cut_short_and_never_memory_itself() -> None:
+    state = incident(evidence=[])
+    assert query_of(state).startswith("order-service alarmed on error_rate, restarts, cpu_cores. ")
+    loud = {"summary": "word " * 100, "query": "q", "timestamp": NOW, "detail": ""}
+    from app.state import Evidence
+
+    state = state.model_copy(
+        update={
+            "evidence": [
+                Evidence(source="logs", data_ref="logs:1", **loud),
+                Evidence(source="memory", data_ref="memory:C01:fix", **{**loud, "summary": "from a runbook"}),
+            ]
+        }
+    )
+    text = query_of(state)
+    assert "from a runbook" not in text and len(text) < 1500 and "word word" in text
+
+
+def test_recalled_runbooks_and_earlier_incidents_reach_the_model_as_cited_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.memory.RUNBOOK_MAX_DISTANCE", 2.0)  # the fake's words overlap little: show what it finds
+    monkeypatch.setattr("app.memory.INCIDENT_MAX_DISTANCE", 2.0)
+    memory = Memory(FakeEmbedder(), LocalVectors())
+    memory.index_runbooks(chunks_of(RUNBOOKS))
+    earlier = incident(
+        incident_id="earlier-incident",
+        alerts=[make_alert("e0", "api-gateway", ("error_share_5xx",))],
+        approval="approved",
+        executed_at=NOW,
+        recovered=True,
+    )
+    memory.remember(earlier, NOW)
+    state, model = investigate(memory)
+    steps = [e.step for e in state.timeline]
+    assert steps[steps.index("gather") + 1] == "recall_memory"
+    found = [e for e in state.evidence if e.source == "memory"]
+    runbooks = [e for e in found if e.data_ref.startswith("memory:C")]
+    assert len(runbooks) == 3 and any(e.data_ref == "memory:earlier-" for e in found)
+    assert all(e.query and e.detail for e in runbooks)  # the query used, and the section's text to read
+    assert state.similar_incidents[0]["incident_id"] == "earlier-incident"
+    first = model.asked[0].prompt
+    assert MEMORY_NOTE in first and all(f"[{e.data_ref}]" in first for e in found)  # read, and citable
+    assert "recalled 3 runbook sections" in next(e.summary for e in state.timeline if e.step == "recall_memory")
+
+
+def test_a_runbook_nothing_like_the_trouble_is_not_shown_and_the_prompt_stays_as_without_memory(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "C99.md").write_text("# C99 · Tea\n\n## Brewing\nboil water, steep leaves three minutes, add milk\n")
+    memory = Memory(FakeEmbedder(), LocalVectors())
+    memory.index_runbooks(chunks_of(tmp_path))
+    state, model = investigate(memory)
+    assert next(e.summary for e in state.timeline if e.step == "recall_memory") == "recalled nothing close"
+    assert not [e for e in state.evidence if e.source == "memory"] and MEMORY_NOTE not in model.asked[0].prompt
+
+
+def test_a_broken_memory_costs_the_look_nothing_but_a_timeline_line() -> None:
+    class Broken:
+        def embed(self, texts: Any, *, query: bool = False) -> list[list[float]]:
+            raise RuntimeError("model files missing")
+
+    state, _ = investigate(Memory(Broken(), LocalVectors()))
+    assert next(e.summary for e in state.timeline if e.step == "recall_memory") == "memory unavailable: RuntimeError"
+    assert state.status == "diagnosed" and state.root_cause is not None  # the diagnosis stands
+
+
+def test_without_a_memory_there_is_no_recall_step() -> None:
+    state, _ = investigate(None)
+    assert "recall_memory" not in [e.step for e in state.timeline]
+
+
+def test_a_hypothesis_resting_on_memory_alone_is_rejected() -> None:
+    base = {"root_service": "order-service", "category": "faulty_release", "statement": "s"}
+    ids = {"memory:C05:fix", "metrics:1"}
+    alone = {"supporting": ["memory:C05:fix"], "confidence": 0.9}
+    assert _grounded("h1", base, alone, ["order-service"], ids)[0] is None
+    assert "memory alone" in _grounded("h1", base, alone, ["order-service"], ids)[1]
+    next_to_evidence = {"supporting": ["memory:C05:fix", "metrics:1"], "confidence": 0.9}
+    assert _grounded("h1", base, next_to_evidence, ["order-service"], ids)[0] is not None
 
 
 # ── The real model ──────────────────────────────────────────────────────────────────────────────────────────────────

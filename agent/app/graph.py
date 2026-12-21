@@ -10,6 +10,8 @@
                    └─ (approved) → ‖ execute ─┬─ verify_recovery (an interrupt: the Remediator's verdict) ─┬→ postmortem
                                                └─ (not carried out) ────────────────────────────────────────┘   → END
       (10.3 + 10.5, app/execution.py: ‖ = the graph stops before execute; the Remediator thread continues it)
+      With a memory (11.2) `recall_memory` sits between gather and hypotheses: runbook sections and earlier incidents
+      become `memory` evidence the model may read (background only, never alone as support).
       Every ending of a diagnosed incident (no action, a rejection, after postmortem) passes `store_memory` (11.1,
       app/memory.py): an incident with an outcome is remembered, any other passes through unchanged.
 
@@ -38,7 +40,7 @@ from app.execution import after_approval, after_execute, execute, remediating, v
 from app.executor_client import Executor
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.llm import Guarded
-from app.memory import Memory, store_memory_node
+from app.memory import Memory, recall_memory_node, store_memory_node
 from app.postmortem import postmortem
 from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
 from app.remediation import after_plan, human_approval, make_plan
@@ -88,9 +90,11 @@ def build_graph(
     for name in SPECIALISTS:
         graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
     graph.add_edge(list(SPECIALISTS), "gather")  # a list: gather waits for all five
-    graph.add_conditional_edges(
-        "gather", after_gather, {"hypotheses": "hypotheses", "conclude": "conclude", "end": END}
-    )
+    # 11.2: with a memory the way to the model leads through `recall_memory` (runbooks, earlier incidents as evidence)
+    graph.add_node("recall_memory", recall_memory_node(memory, tracer))
+    graph.add_edge("recall_memory", "hypotheses")
+    to_model = "recall_memory" if memory is not None else "hypotheses"
+    graph.add_conditional_edges("gather", after_gather, {"hypotheses": to_model, "conclude": "conclude", "end": END})
     graph.add_conditional_edges("hypotheses", after_hypotheses, ["verifier", "conclude"])
     graph.add_conditional_edges("verifier", after_verifier, ["probe", "conclude"])
     graph.add_edge("probe", "verifier")

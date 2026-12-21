@@ -102,6 +102,15 @@ like any other: weigh it against the newer evidence; alarms that continue contra
 little doubt, and stay low when the evidence is thin or only the alert itself points somewhere."""
 
 
+MEMORY_NOTE = (
+    'Evidence with the source "memory" is background, not an observation of this incident: sections of the runbooks '
+    "about failures that look similar, and earlier incidents with how they ended. It tells you what to check, and what "
+    "helped before. It never shows that the same thing is happening now: a claim needs this incident's own evidence "
+    "(logs, metrics, traces, Kubernetes, changes). Cite memory only next to such evidence, and ignore it when it does "
+    "not fit."
+)
+
+
 # ── Nodes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def hypotheses(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     services, ids = known_services(state), [e.data_ref for e in state.evidence]
@@ -323,6 +332,8 @@ def _grounded(
         return None, f"{hid}: unknown category {category!r}"
     if not supporting:
         return None, f"{hid}: cites no evidence that exists"
+    if all(i.startswith("memory:") for i in supporting):  # 11.2: background can't carry a claim by itself
+        return None, f"{hid}: rests on memory alone (runbooks and earlier incidents are not observations of this one)"
     try:
         confidence = min(max(float(answer.get("confidence", 0)), 0.0), 1.0)
     except (TypeError, ValueError):
@@ -426,6 +437,8 @@ def _evidence(state: IncidentState) -> str:
     text = f"Evidence:\n{_render(newer, details=True)}"
     if older:
         text = f"Evidence from earlier looks (summaries):\n{_render(older, details=False)}\n\n{text}"
+    if any(e.source == "memory" for e in state.evidence):  # only then: a prompt without memory stays what it was (9.5)
+        text = f"{MEMORY_NOTE}\n\n{text}"
     return text
 
 
