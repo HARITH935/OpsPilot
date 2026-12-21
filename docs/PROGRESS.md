@@ -229,8 +229,8 @@
 > pgvector, in the agent's own pod (limit → ~1.5 Gi); graph nodes call the memory directly (no MCP server yet); only incidents that ended
 > with an outcome are stored. One PR per slice; 11.3's cluster run spends Gemini quota — ask first.
 
-- [x] 11.0 The decision: ADR 0034
-- [ ] 1. pgvector schema; store each resolved incident with embedding (11.1: tables, `Embedder` + fake, `store_memory` after `postmortem`, runbook indexing, the image with the model baked in)
+- [x] 11.0 The decision: ADR 0034 (PR #140)
+- [~] 1. pgvector schema; store each resolved incident with embedding — **11.1 in its PR, `[~]` until its CI run is green.** `app/embedding.py` (bge-base through sentence-transformers, baked into the image; a fake for tests), `app/memory.py` (tables, cosine search, what is remembered, runbooks cut at `##` and indexed at start in a thread), `store_memory` before every end of a diagnosed incident, the postgres chart creates pgvector in the agent's database, the agent's pod limit 768 → 1536 Mi. Proven in CI: a Postgres test with pgvector, the image check (model loads with no network), `agent-check.sh` step 7 (runbooks embedded, no restarts); an incident stored with a real outcome is proven in 11.3's run
 - [ ] 2. RAG over runbooks; `similar_incidents` tool in the graph (11.2: `recall_memory` early, runbook lookup after `gather`, hits as `memory` evidence; offline top-1/top-3 over the 12 scenarios)
 - [ ] 3. Measure diagnosis time with vs without memory (11.3: `MEMORY_ENABLED`, each scenario twice, on vs off — needs Harith's go)
 - **Acceptance:** [ ] repeat incidents diagnosed measurably faster · [ ] runbook citations appear in evidence

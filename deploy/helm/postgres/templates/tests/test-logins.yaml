@@ -72,4 +72,13 @@ spec:
             "select count(*) from pg_available_extensions where name = 'vector'" 2>&1)
           if [ "$vector" = 1 ]; then echo "ok    pgvector is available"; else echo "FAIL  pgvector: $vector"; failed=1; fi
 
+          # ... and installed where it is asked for (11.1, ADR 0034: the agent's memory): the operator ran CREATE EXTENSION
+          {{- range $db := .Values.databases }}
+          {{- if has "vector" (.extensions | default list) }}
+          installed=$(PGPASSWORD="${{ upper $db.name }}_PASSWORD" psql -U {{ $db.owner }} -d {{ $db.name }} -tAc \
+            "select count(*) from pg_extension where extname = 'vector'" 2>&1)
+          if [ "$installed" = 1 ]; then echo "ok    pgvector is installed in {{ $db.name }}"; else echo "FAIL  pgvector in {{ $db.name }}: $installed"; failed=1; fi
+          {{- end }}
+          {{- end }}
+
           exit $failed

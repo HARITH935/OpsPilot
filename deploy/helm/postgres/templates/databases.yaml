@@ -15,4 +15,11 @@ spec:
     name: {{ $.Release.Name }}
   name: {{ .name }}
   owner: {{ .owner }}
+  {{- with .extensions }}
+  extensions:   # CREATE EXTENSION done by the operator (a superuser); the database's owner is only that
+    {{- range . }}
+    - name: {{ . }}
+      ensure: present
+    {{- end }}
+  {{- end }}
 {{- end }}

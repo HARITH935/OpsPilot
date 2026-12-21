@@ -35,6 +35,7 @@ databases:
   - name: agent                # the agent's incidents: LangGraph's checkpoints + its de-duplication tables (9.1)
     owner: agent_user
     secret: agent-db
+    extensions: [vector]       # the agent's memory (11.1, ADR 0034): pgvector, created by the operator (a superuser)
 
 # Network rules (templates/network-policy.yaml, step 4.6b): who may connect to the PostgreSQL pods
 networkPolicy:

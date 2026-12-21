@@ -74,6 +74,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/execution.py` | after an admin's yes (10.3): the graph stops before `execute` (the approve request ends there), `execute` asks the executor, `verify_recovery` waits for the recovery verdict |
 | `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
 | `app/recovery.py` | the `Remediator` thread (every 15 s: carry out waiting plans, sample waiting recoveries) and the `RecoveryCheck`: pods ready, the SLOs, consumer lag ≤ 50; healthy 3 min → resolved, not within 10 → escalated |
+| `app/embedding.py` | text → 768 numbers (11.1, [ADR 0034](../docs/adr/0034-incident-memory-and-rag.md)): `BgeEmbedder` (Hugging Face `BAAI/bge-base-en-v1.5` through sentence-transformers, CPU, loaded on first use from `EMBEDDING_MODEL_DIR`, baked into the image) and a `FakeEmbedder` (hashed words) for tests and the laptop |
+| `app/memory.py` | the memory: pgvector tables `agent_incident_memory` + `agent_runbook_chunks`, cosine search (`<=>`), the rules for what is remembered (only an incident with an outcome: recovered, not recovered, rejected, no action), the runbooks cut at their `##` headings and indexed at start (only what changed), and the graph's `store_memory` step; fail-open, `MEMORY_ENABLED=false` turns it off; the same in Python for tests |
 | `app/postmortem.py` | the postmortem as markdown from the incident's fields (timeline, root cause with its evidence, impact, fix, follow-ups): no model, the same every time |
 | [`executor/`](executor/) | the executor's own small app (10.3), the agent's image started as `python -m executor.main` in its own pod: three actions on a named list of objects, a token, the same plan twice acts once; its own Kubernetes client with `patch` |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /api/incidents/{id}/approve` and `/reject`, `POST /graphql`; starts the consumer and the Remediator; settings from the environment; JSON log lines |
@@ -168,6 +170,7 @@ uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check
 uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
+uv run pytest -q tests/test_memory.py   # the memory without a model or a database (11.1); with EMBEDDING_MODEL_DIR=<folder> + -m slow it loads the real model
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
