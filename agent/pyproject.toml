@@ -15,7 +15,9 @@ dependencies = [
     "psycopg[binary,pool]>=3.3.10,<3.4",
     "pydantic>=2.14,<3",
     "redis>=8.2,<8.3",
+    "sentence-transformers>=5.1,<6",  # 11.1 (ADR 0034): the local embedding model, bge-base-en-v1.5
     "strawberry-graphql>=0.345.4",
+    "torch>=2.15,<2.16",  # what the model runs on; on Linux the CPU-only build, see below
     "uvicorn>=0.56,<0.57",
 ]
 
@@ -27,6 +29,16 @@ dev = [
 
 [tool.uv]
 package = false   # an app and its modules, not a library to install
+
+# PyPI's torch for Linux brings NVIDIA's GPU libraries (~2.5 GB); the agent's pod has no GPU, so on Linux it comes from
+# PyTorch's own CPU-only index, as in ml/anomaly-detector/pyproject.toml (which explains it at more length).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true   # only for the packages that name it in [tool.uv.sources]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.ruff]
 line-length = 120
@@ -41,4 +53,5 @@ pythonpath = ["."]   # so the tests can import app from this folder
 markers = [
     "postgres: needs a real Postgres (AGENT_TEST_POSTGRES=1 + PG*); CI runs them, the laptop skips them",
     "redis: needs a real Redis (AGENT_TEST_REDIS_HOST); CI runs them, the laptop skips them",
+    "slow: loads the real embedding model (EMBEDDING_MODEL_DIR); the image check runs it, the laptop skips it",
 ]

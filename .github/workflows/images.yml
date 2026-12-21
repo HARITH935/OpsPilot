@@ -43,7 +43,7 @@ jobs:
           if echo "$changed" | grep -qE "^ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then
             targets="$targets --detector"
           fi
-          if echo "$changed" | grep -qE "^agent/(app/|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|$both"; then
+          if echo "$changed" | grep -qE "^agent/(app/|Dockerfile$|\.dockerignore$|pyproject\.toml$|uv\.lock$)|^docs/runbooks/|$both"; then
             targets="$targets --agent"
           fi
           echo "Images to build: ${targets:-none}"

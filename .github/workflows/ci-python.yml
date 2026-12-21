@@ -152,7 +152,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16.15-alpine   # as in deploy/docker/docker-compose.yml
+        image: pgvector/pgvector:0.8.7-pg16-bookworm   # Postgres 16 + pgvector (11.1: the memory's tables); the shop's chart has it too
         env:
           POSTGRES_USER: agent_user
           POSTGRES_PASSWORD: test-only   # a throwaway database that lives as long as this job

@@ -11,6 +11,8 @@
                                      ↑         ├─ verify_fix (an interrupt: the sandbox's verdict, 10.4) ──┤   → END
                                      └─────────┴─ (a fix that failed its tests: once more) / not carried out┘
       (10.3–10.5, app/execution.py: ‖ = the graph stops before execute; the Remediator thread continues it)
+      Every ending of a diagnosed incident (no action, a rejection, after postmortem) passes `store_memory` (11.1,
+      app/memory.py): an incident with an outcome is remembered, any other passes through unchanged.
 
 triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
 (9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
@@ -46,6 +48,7 @@ from app.executor_client import Executor
 from app.fixer import Fixer
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.llm import Guarded
+from app.memory import Memory, store_memory_node
 from app.postmortem import postmortem
 from app.reasoning import after_gather, after_hypotheses, after_verifier, conclude, hypotheses, probe, verifier
 from app.remediation import after_plan, human_approval, make_plan
@@ -76,7 +79,9 @@ def serializer() -> JsonPlusSerializer:
     return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
 
 
-def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = None) -> Any:
+def build_graph(
+    checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = None, memory: Memory | None = None
+) -> Any:
     traced = (tracer or Tracer()).node  # a span around each node (or the node itself, without Langfuse)
     graph = StateGraph(IncidentState, context_schema=Context)
     graph.add_node("triage", traced("triage", triage))
@@ -104,16 +109,19 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     graph.add_node("plan", traced("plan", make_plan))
     graph.add_node("human_approval", traced("human_approval", human_approval))
     graph.add_edge("conclude", "plan")
-    graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": END})
+    # 11.1: a diagnosis with an outcome is remembered. Not `traced`: it opens its own span only when it stores something
+    graph.add_node("store_memory", store_memory_node(memory, tracer))
+    graph.add_edge("store_memory", END)
+    graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": "store_memory"})
     graph.add_node("execute", traced("execute", execute))
     graph.add_node("verify_recovery", traced("verify_recovery", verify_recovery))
     graph.add_node("verify_fix", traced("verify_fix", verify_fix))
     graph.add_node("postmortem", traced("postmortem", postmortem))
-    graph.add_conditional_edges("human_approval", after_approval, {"execute": "execute", "end": END})
+    graph.add_conditional_edges("human_approval", after_approval, {"execute": "execute", "end": "store_memory"})
     graph.add_conditional_edges("execute", after_execute, ["verify_recovery", "verify_fix", "postmortem"])
     graph.add_edge("verify_recovery", "postmortem")
     graph.add_conditional_edges("verify_fix", after_verify_fix, ["execute", "postmortem"])  # execute: the retry
-    graph.add_edge("postmortem", END)
+    graph.add_edge("postmortem", "store_memory")
     # A stop before execute, every time: the run that brings the admin's yes ends here (the gateway gives it 3 s), and
     # the Remediator continues it by running the graph on with no new input (ADR 0032 decision 7)
     return graph.compile(checkpointer=checkpointer, interrupt_before=["execute"])

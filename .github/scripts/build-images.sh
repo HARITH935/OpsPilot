@@ -122,7 +122,8 @@ fi
 AGENT=opspilot-agent
 if $AGENT_TOO; then
   cd "$ROOT/agent"
-  build=(docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA")
+  # The runbooks (11.1, ADR 0034) are outside agent/: a named build context the Dockerfile copies from
+  build=(docker buildx build --build-context "runbooks=$ROOT/docs/runbooks" --label "org.opencontainers.image.revision=$GITHUB_SHA")
 
   echo "::group::agent: build for amd64 + arm64"
   "${build[@]}" --platform "$PLATFORMS" .
@@ -147,6 +148,19 @@ if $AGENT_TOO; then
   if ! grep -qE '^agent binary libpq [0-9]+ librdkafka [0-9.]+ mcp [0-9.]+ cas [0-9]{2,}$' <<<"$imported"; then
     echo "::error::agent: the app did not import in the image"
     failed+=("agent (import)")
+  fi
+  echo "::endgroup::"
+
+  echo "::group::agent: the embedding model loads from the image alone (no network, read-only) and the runbooks are in it"
+  # 11.1, ADR 0034: the baked-in weights (HF_HUB_OFFLINE is set in the image; --network none proves it), one real
+  # embedding of 768 numbers, a failing-release sentence nearer its runbook's words than an unrelated text's, and the
+  # twelve runbooks cut into sections
+  modeled=$(docker run --rm --read-only --network none --tmpfs /tmp --entrypoint python "scan/$AGENT:$TAG" -c \
+    "import os; from pathlib import Path; from app.embedding import embedder_from_env; from app.memory import chunks_of; e = embedder_from_env(os.environ); q, a, b = e.embed(['a new pod keeps restarting after the release and never gets ready'], query=True) + e.embed(['A new pod restarts again and again: CrashLoopBackOff, the rollout does not finish.', 'The consumer group falls behind and its lag grows.']); d = lambda x, y: sum(i * j for i, j in zip(x, y)); print('model', len(q), 'near' if d(q, a) > d(q, b) else 'FAR', 'runbooks', len({c.runbook for c in chunks_of(Path(os.environ['RUNBOOKS_DIR']))}))" 2>&1 | tail -1 || true)
+  echo "$modeled"
+  if [ "$modeled" != "model 768 near runbooks 12" ]; then
+    echo "::error::agent: the embedding model or the runbooks are not usable in the image"
+    failed+=("agent (model)")
   fi
   echo "::endgroup::"
 fi
@@ -175,7 +189,7 @@ if $PUSH; then
   if $AGENT_TOO; then
     cd "$ROOT/agent"
     echo "::group::agent: publish $REGISTRY/$AGENT:$TAG"
-    docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+    docker buildx build --build-context "runbooks=$ROOT/docs/runbooks" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
       --platform "$PLATFORMS" --push -t "$REGISTRY/$AGENT:$TAG" .
     echo "::endgroup::"
   fi
