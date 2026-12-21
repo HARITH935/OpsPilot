@@ -3,9 +3,12 @@
 # (CI: the k8s workflow):
 #   1. what the executor's ServiceAccount may do in opspilot-sandbox, that it still deletes nothing and starts Jobs
 #      nowhere else, and that the agent's may do nothing there;
-#   2. a pod in opspilot-sandbox reaches nothing: not the Kubernetes API, not DNS, not the executor, not the internet
-#      (the same probe in a namespace without rules does reach the API: the probe works);
-#   3. a fix that changes nothing that matters passes: built, tested, no pull request (no GitHub token here);
+#   2. a pod in opspilot-sandbox reaches nothing once the namespace's policy is on it: not the Kubernetes API, not DNS,
+#      not the executor, not the internet (the same probe in a namespace without rules does reach the API: the probe
+#      works). kind's policy controller lets a new pod through for its first seconds, so the probe looks twice: at
+#      the start (shown) and 20 s later (checked); run.sh waits for that itself before it runs anything of a fix;
+#   3. a fix that changes nothing that matters passes: built, tested once the network was closed, no pull request
+#      (no GitHub token here);
 #   4. a fix that breaks a unit test fails, and the summary names the test;
 #   5. the same plan again starts no second Job, a file of another service is refused, the Job's pod had no
 #      Kubernetes token;
@@ -27,8 +30,13 @@ ok()   { echo "ok    $*"; }
 bad()  { echo "FAIL  $*"; failed=1; }
 fail() { echo "FAIL  $*"; exit 1; }   # for a step the later ones build on
 
-# can <who> <verb> <resource> [namespace]: does Kubernetes' own RBAC allow it?
-can() { kubectl auth can-i --as "$1" "$2" "$3" --namespace "${4:-$SANDBOX}" > /dev/null 2>&1; }
+# can <who> <verb> <resource>[/<subresource>] [namespace]: does Kubernetes' own RBAC allow it? (can-i reads "pods/log"
+# as the pod named "log": a subresource goes in --subresource)
+can() {
+  local resource=${3%%/*} sub=()
+  [[ $3 == */* ]] && sub=(--subresource "${3#*/}")
+  kubectl auth can-i --as "$1" "$2" "$resource" "${sub[@]}" --namespace "${4:-$SANDBOX}" > /dev/null 2>&1
+}
 allowed() { if can "$@"; then ok "${1##*:} may $2 $3 in ${4:-$SANDBOX}"; else bad "${1##*:} may not $2 $3 in ${4:-$SANDBOX}"; fi; }
 refused() { if can "$@"; then bad "${1##*:} may $2 $3 in ${4:-$SANDBOX}"; else ok "${1##*:} may not $2 $3 in ${4:-$SANDBOX}"; fi; }
 
@@ -98,11 +106,12 @@ refused "$AGENT" create jobs
 refused "$AGENT" create configmaps
 refused "$AGENT" get pods/log
 
-echo "2. A pod in $SANDBOX reaches nothing"
+echo "2. A pod in $SANDBOX reaches nothing (once the policy is on it)"
 api=$(kubectl get service kubernetes --namespace default -o jsonpath='{.spec.clusterIP}')
 dns=$(kubectl get service kube-dns --namespace kube-system -o jsonpath='{.spec.clusterIP}')
 executor=$(kubectl get service agent-executor --namespace opspilot-agent -o jsonpath='{.spec.clusterIP}')
-# probe <namespace>: the sandbox's image tries each address (5 s each) and DNS; prints its log
+# probe <namespace>: the sandbox's image tries each address (5 s each) and DNS, at its start and 20 s later; prints
+# "<start|later> <open|closed> <address>" and "<start|later> dns <answers|silent>"
 probe() {
   kubectl apply --namespace "$1" -f - > /dev/null <<YAML
 apiVersion: v1
@@ -120,11 +129,17 @@ spec:
       command: [bash, -c]
       args:
         - |
-          for target in $api:443 $dns:53 $executor:9100 1.1.1.1:443; do
-            if timeout 5 bash -c "exec 3<>/dev/tcp/\${target%:*}/\${target#*:}" 2>/dev/null; then
-              echo "open \$target"; else echo "closed \$target"; fi
-          done
-          if timeout 5 getent hosts kubernetes.default.svc.cluster.local > /dev/null; then echo "dns answers"; else echo "dns silent"; fi
+          look() {
+            for target in $api:443 $dns:53 $executor:9100 1.1.1.1:443; do
+              if timeout 5 bash -c "exec 3<>/dev/tcp/\${target%:*}/\${target#*:}" 2>/dev/null; then
+                echo "\$1 open \$target"; else echo "\$1 closed \$target"; fi
+            done
+            if timeout 5 getent hosts kubernetes.default.svc.cluster.local > /dev/null; then echo "\$1 dns answers"
+            else echo "\$1 dns silent"; fi
+          }
+          look start
+          sleep 20
+          look later
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
       resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
 YAML
@@ -135,11 +150,14 @@ YAML
 inside=$(probe "$SANDBOX") || fail "the probe in $SANDBOX didn't finish"
 echo "$inside" | sed 's/^/      /'
 for target in "$api:443" "$dns:53" "$executor:9100" "1.1.1.1:443"; do
-  if grep -qx "closed $target" <<<"$inside"; then ok "$SANDBOX can't reach $target"; else bad "$SANDBOX reaches $target"; fi
+  if grep -qx "later closed $target" <<<"$inside"; then ok "$SANDBOX can't reach $target"; else bad "$SANDBOX reaches $target"; fi
 done
-if grep -qx "dns silent" <<<"$inside"; then ok "$SANDBOX gets no DNS answer"; else bad "$SANDBOX gets DNS answers"; fi
+if grep -qx "later dns silent" <<<"$inside"; then ok "$SANDBOX gets no DNS answer"; else bad "$SANDBOX gets DNS answers"; fi
+if grep -q "^start open" <<<"$inside"; then
+  echo "      (at its start the pod still got through: what run.sh waits out before a fix runs, see step 3)"
+fi
 outside=$(probe default) || fail "the probe in default didn't finish"
-if grep -qx "open $api:443" <<<"$outside"; then ok "the same probe in default reaches the API: the probe works"
+if grep -qx "later open $api:443" <<<"$outside"; then ok "the same probe in default reaches the API: the probe works"
 else bad "the probe in default reaches nothing either: the probe proves nothing"; echo "$outside" | sed 's/^/      /'; fi
 
 echo "3. A fix that changes nothing that matters passes"
@@ -151,6 +169,8 @@ summary=$(field "$answer" summary)
 echo "$summary" | sed 's/^/      /'
 if [[ $(field "$answer" state) == passed ]]; then ok "it passed"; else bad "it ended $(field "$answer" state)"; fi
 if grep -q "Tests run: [1-9]" <<<"$summary"; then ok "the service's tests ran"; else bad "no tests ran"; fi
+if grep -q "^network: closed after" <<<"$summary"; then ok "only once its network was closed ($(grep '^network:' <<<"$summary"))"
+else bad "the summary doesn't say the network was closed first"; fi
 if grep -q "No pull request: no GitHub token here" <<<"$summary"; then ok "no pull request without a token"
 else bad "the summary doesn't say why there's no pull request"; fi
 

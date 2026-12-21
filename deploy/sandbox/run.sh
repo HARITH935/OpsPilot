@@ -41,6 +41,27 @@ case "$service" in
   *) echo "sandbox: $service is not one of the shop's services"; exit 2 ;;
 esac
 
+# ── The network first: nothing of the fix runs before the sandbox is closed ─────────────────────────────────────────
+# The namespace's deny-all policy reaches a new pod a few seconds after it starts: kind's policy controller lets a pod
+# it doesn't know yet through (sandbox-check.sh saw the API's address open at the start, closed a moment later). So
+# the Kubernetes API's address (every pod is told it) must refuse us first: tried every 2 s, at most
+# SANDBOX_CLOSED_WAIT seconds (60), else nothing runs. Outside a cluster (the tests) there is no such address.
+network="not in a cluster"
+if [[ -n ${KUBERNETES_SERVICE_HOST:-} ]]; then
+  waited=0
+  while timeout 2 bash -c "exec 3<>/dev/tcp/$KUBERNETES_SERVICE_HOST/${KUBERNETES_SERVICE_PORT:-443}" 2> /dev/null; do
+    if (( waited >= ${SANDBOX_CLOSED_WAIT:-60} )); then
+      echo "== sandbox summary"
+      echo "the sandbox's network was still open after $waited s: the fix wasn't run"
+      echo "result: failed"
+      exit 3
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  network="closed after $waited s"
+fi
+
 # ── The fix's files: $PATCH/paths lists "<key> <path>", the content is $PATCH/<key> (a ConfigMap, /patch) ────────
 # The executor checked every path already (services/<service>/src/...); checked again here, and nothing else is read.
 # Stop if there is no fix at all: a build without one would pass, and that would be read as the fix passing
@@ -74,6 +95,7 @@ set -e
 # ── The summary: the executor reads the log's last lines from this marker on, so keep it short ──────────────────────
 echo "== sandbox summary"
 echo "$service: $patched file(s) from the fix; $skipped test class(es) that need Docker skipped (no Docker here)"
+echo "network: $network"
 # Surefire's totals, one per module: "Tests run: 12, Failures: 0, Errors: 0, Skipped: 0" (a class's own line has more)
 grep -E '^\[(INFO|WARNING|ERROR)\] Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$' "$TMP/build.log" \
   | sed -E 's/^\[[A-Z]+\] //' | awk '!seen[$0]++' | grep . || echo "no test totals (the build stopped before the tests)"

@@ -18,7 +18,10 @@ request, and which tests a sandbox without Docker can run.
 ## Decisions
 1. **The sandbox is a one-off Job in its own namespace, started by the executor** (Harith's choice). `opspilot-sandbox`
    has the restricted Pod Security level and a default-deny NetworkPolicy with no allow at all: the build reaches
-   nothing, not even DNS. Each fix is a ConfigMap (the files) and a Job `fix-<id>`: no ServiceAccount token, non-root,
+   nothing, not even DNS. The policy reaches a new pod a few seconds after it starts (kind's policy controller lets a
+   pod it doesn't know yet through: CI's probe found the API's address open at its start, closed a moment later), so
+   `run.sh` first waits until the Kubernetes API's address refuses it, and runs nothing of the fix if that takes
+   over a minute (fail-closed). Each fix is a ConfigMap (the files) and a Job `fix-<id>`: no ServiceAccount token, non-root,
    every capability dropped, 1 CPU / 1.5 Gi requested, 2.5 Gi limit, stopped after 15 min (`activeDeadlineSeconds`),
    removed by Kubernetes an hour after it ends (`ttlSecondsAfterFinished`; the ConfigMap stays: the executor has no
    delete verb). The executor gets a second Role, in that namespace only: create and get ConfigMaps and Jobs, list

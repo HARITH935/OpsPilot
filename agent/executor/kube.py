@@ -104,7 +104,9 @@ class UrlKube:
 
     def text(self, path: str, params: Mapping[str, str] | None = None) -> str | None:
         url = self._base + path + ("?" + urllib.parse.urlencode(params) if params else "")
-        headers = {**self._headers(), "Accept": "text/plain"}
+        # */*, as kubectl asks: the API server negotiates a log stream only against its own formats (JSON, YAML,
+        # protobuf) and answers "text/plain" with 406, then sends the log as plain text anyway
+        headers = {**self._headers(), "Accept": "*/*"}
         status, raw = self._raw(urllib.request.Request(url, headers=headers, method="GET"), LOG_LIMIT)  # noqa: S310
         return None if status == 404 else raw.decode("utf-8", errors="replace")
 

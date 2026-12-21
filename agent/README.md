@@ -129,7 +129,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   take the pod away again five minutes later.
 - **A fix is tested where it can reach nothing** (10.4, ADR 0033). The sandbox Job runs in `opspilot-sandbox`, whose
   NetworkPolicy allows nothing at all, with no ServiceAccount token, from an image that already holds every Maven
-  dependency (`--offline`). Only the executor holds the GitHub token that can write, and nothing merges what it opens.
+  dependency (`--offline`). The policy reaches a new pod a few seconds late on kind, so `run.sh` waits until the
+  Kubernetes API's address refuses it before anything of the fix runs. Only the executor holds the GitHub token that can write, and nothing merges what it opens.
   The model never rewrites a whole file: it sends exact passages and their replacements, so an edit that doesn't fit
   fails before anything is tested.
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
@@ -181,7 +182,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 465 tests; the 18 on Postgres + Redis skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 467 tests; the 18 on Postgres + Redis skip here, and 2 without a `timeout` command (macOS)
 uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
 uv run pytest -q tests/test_fixes.py tests/test_fixer.py   # fix pull requests (10.4): the executor's side, run.sh with a fake Maven; the fixer, approve → PR
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
