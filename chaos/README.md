@@ -50,8 +50,12 @@ fault started, it approves a plan that is one of the scenario's accepted remedia
 any other, and approves at most one per fault. The fault then stays in until the agent's verdict on that incident
 (recovered or not, at most `--watch-at-most` seconds, default 1800), so a recovery can only be the executor's doing.
 The plan, the answers and the verdict go into the result's `remediation`. They never fail the run: whether the agent
-fixed the fault is a result to report. The `chaos` workflow does this by hand with "remediate" ticked: C01, C05 and
-C07 on three clusters, the model on.
+fixed the fault is a result to report. The `chaos` workflow does this by hand with "remediate" ticked: one cluster
+per scenario in `remediate_scenarios` (default C01, C05 and C07), the model on. For a fix plan (10.4c,
+[ADR 0033](../docs/adr/0033-fix-pull-requests.md) addendum 1; C02, C03) the verdict is the sandbox's: the pull request
+the executor opened goes into `remediation.pull_request` and the run's summary, for a human to review. Those clusters
+run in the workflow's `remediate` job, whose token may push a branch and open a pull request; every other run's
+token only reads.
 
 ## Commands (from this folder)
 

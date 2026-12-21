@@ -142,6 +142,10 @@ spec:
                 secretKeyRef:
                   name: {{ .Chart.Name }}-executor-token
                   key: token
+            {{- if and .Values.executor.sandbox.image .Values.executor.sandbox.sourceCommit }}
+            - name: FIX_SOURCE_COMMIT   # 10.4: the sandbox image's commit; fixes are written against its files
+              value: {{ .Values.executor.sandbox.sourceCommit | quote }}
+            {{- end }}
             {{- end }}
             - name: LANGFUSE_BASE_URL
               value: {{ .Values.langfuse.baseUrl | quote }}

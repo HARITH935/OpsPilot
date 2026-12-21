@@ -14,6 +14,9 @@
 # Step 10.6 (ADR 0032 addendum 2): by hand with "remediate" ticked, Phase 10's acceptance: C01, C05 and C07 on three
 # clusters, Gemini on; a stand-in for the admin (chaos/opspilot_chaos/remediation.py) approves the agent's plan as the
 # demo admin if it is the scenario's remediation (else rejects it), and each fault stays in until the agent's verdict.
+# Step 10.4c (ADR 0033 addendum 1): the remediate button takes its scenarios (C02 C03 for the fix pull requests); its
+# clusters run in the job `remediate`, whose token may push a branch and open a pull request: only the executor gets
+# it. Every cluster's steps are in chaos-lab.yml, called by `chaos` (read-only) and `remediate`.
 # Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
 # in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, the agent's report and
 # grading, this file, the tools script), and by hand (Actions → chaos → Run workflow).
@@ -31,9 +34,13 @@ on:
         type: boolean
         default: false
       remediate:
-        description: "Phase 10's acceptance (10.6, Gemini on): C01, C05, C07 on 3 clusters, the plan answered as the demo admin, each fault held until the agent's verdict (~1 h)"
+        description: "Phase 10's acceptance (10.6, 10.4c; Gemini on): one cluster per scenario below, the plan answered as the demo admin, each fault held until the agent's verdict (~1 h)"
         type: boolean
         default: false
+      remediate_scenarios:
+        description: "With remediate: the scenarios (10.6: C01 C05 C07; 10.4c's fix pull requests: C02 C03)"
+        type: string
+        default: "C01 C05 C07"
 
 permissions:
   contents: read
@@ -61,9 +68,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           GRADE: ${{ inputs.grade }}
           REMEDIATE: ${{ inputs.remediate }}
+          REMEDIATE_SCENARIOS: ${{ inputs.remediate_scenarios }}   # typed by hand: checked below, used only as data
         run: |
           # The clusters: one called "chaos" (its check keeps that name), four when grading the detector (ADR 0023),
-          # three for Phase 10's acceptance (one scenario each: a fault held until the verdict can take 30 min)
+          # one per scenario for Phase 10's acceptance (a fault held until the verdict can take 30 min)
           if [ "$GRADE" = true ] && [ "$REMEDIATE" = true ]; then
             echo "::error::tick one of grade and remediate: each needs its own clusters"; exit 1
           fi
@@ -73,7 +81,12 @@ jobs:
             echo 'groups=[{"name":"C01-C03","scenarios":"C01 C02 C03"},{"name":"C04-C06","scenarios":"C04 C05 C06"},{"name":"C07-C09","scenarios":"C07 C08 C09"},{"name":"C10-C12","scenarios":"C10 C11 C12"}]' >> "$GITHUB_OUTPUT"
           elif [ "$REMEDIATE" = true ]; then
             echo "grade=false" >> "$GITHUB_OUTPUT"
-            echo 'groups=[{"name":"C01","scenarios":"C01"},{"name":"C05","scenarios":"C05"},{"name":"C07","scenarios":"C07"}]' >> "$GITHUB_OUTPUT"
+            read -ra ids <<< "${REMEDIATE_SCENARIOS:-C01 C05 C07}"
+            for id in "${ids[@]}"; do
+              if ! [[ $id =~ ^C[0-9]{2}$ && -f chaos/scenarios/$id.yaml ]]; then echo "::error::no scenario $id"; exit 1; fi
+            done
+            if (( ${#ids[@]} == 0 || ${#ids[@]} > 4 )); then echo "::error::1 to 4 scenarios, one cluster each"; exit 1; fi
+            echo "groups=$(printf '%s\n' "${ids[@]}" | sort -u | jq -Rnc '[inputs | {name: ., scenarios: .}]')" >> "$GITHUB_OUTPUT"
           else
             echo "grade=false" >> "$GITHUB_OUTPUT"
             echo 'groups=[{"name":"chaos","scenarios":""}]' >> "$GITHUB_OUTPUT"   # "": the scenarios output below
@@ -85,7 +98,7 @@ jobs:
           echo "Changed files:"; echo "$changed"
           detector='^(ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|pyproject\.toml$|uv\.lock$)|deploy/helm/anomaly-detector/|deploy/k3s/detector-)'
           agent='^(agent/(grade\.py|app/grading\.py)$|deploy/k3s/agent-report\.sh$)'   # what only this workflow uses
-          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
+          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos(-lab)?\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
             || echo "$changed" | grep -qE "$detector" || echo "$changed" | grep -qE "$agent"; then
             echo "chaos=true" >> "$GITHUB_OUTPUT"
           else
@@ -105,207 +118,27 @@ jobs:
   chaos:
     needs: changes
     # Skipped (= passed) when nothing it uses changed; if the check broke, it runs anyway
-    if: ${{ !cancelled() && needs.changes.outputs.chaos != 'false' }}
-    name: ${{ matrix.group.name }}
-    strategy:
-      fail-fast: false   # a graded cluster that fails still has three scenarios' worth of results
-      matrix:
-        group: ${{ fromJSON(needs.changes.outputs.groups || '[{"name":"chaos","scenarios":""}]') }}
-    runs-on: ubuntu-24.04   # 4 CPUs, 16 GB: three kind nodes + the whole shop + the observability stack + Chaos Mesh
-    # A pull request runs two or three scenarios (~25 min in all); main and the button run every one (~6 min each)
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 150 }}
-    env:
-      KIND_CONFIG: deploy/k3s/kind-config-ci.yaml   # three nodes, as in the k8s workflow
-      # Prometheus through `kubectl proxy` (started in the scenarios step): the API server passes each request on
-      # to Prometheus' Service. Unlike a port-forward it is plain HTTP and isn't tied to one pod's connection.
-      PROMETHEUS: http://localhost:8001/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-        with:
-          version: "0.13.6"
-          enable-cache: true
-          cache-dependency-glob: |
-            chaos/uv.lock
-            loadgen/uv.lock
-            agent/uv.lock
-      # Both Python projects ready now, so no download happens while a scenario's clock runs: the runner (chaos/)
-      # and the Locust shoppers it starts for each scenario (loadgen/)
-      - name: The runner and the load generator
-        run: |
-          (cd chaos && uv sync --locked)
-          (cd loadgen && uv sync --locked)
-      - name: kind, kubectl and Helm (fixed versions, checked by SHA-256)
-        run: |
-          .github/scripts/install-k8s-tools.sh "$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # A .env for this run only: every change-me from the template becomes a random value, masked in the log
-      - name: A .env for this run only
-        run: |
-          cp deploy/docker/.env.example deploy/docker/.env
-          for key in $(grep -E '^[A-Z_]+=change-me$' deploy/docker/.env | cut -d= -f1); do
-            value=$(openssl rand -hex 16)
-            echo "::add-mask::$value"
-            sed -i "s/^$key=change-me\$/$key=$value/" deploy/docker/.env
-          done
-          if grep -q 'change-me' deploy/docker/.env; then echo "::error::a change-me is left in .env"; exit 1; fi
-      - name: The cluster (3 nodes) and the operators
-        run: deploy/k3s/kind-up.sh
-      # Prometheus, kube-state-metrics, Grafana (as in the k8s workflow): every scenario's signal is a PromQL query.
-      # Before the shop, so the shop's chart creates its ServiceMonitors.
-      - name: The observability stack
-        run: deploy/k3s/obs-up.sh
-      # With the lab's own values: a history of old orders, for C03 and C06 (ADR 0020)
-      - name: The whole shop
-        env:
-          SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml
-        run: deploy/k3s/shop-up.sh
-      - name: Chaos Mesh
-        run: deploy/k3s/chaos-up.sh
-      - name: Chaos Mesh breaks pods in opspilot-apps, and nowhere else
-        run: deploy/k3s/chaos-check.sh http://localhost
-      # Step 8.4: built from this checkout, loaded into the nodes, ready once it has polled Prometheus. It scores a
-      # service only after 10 min of complete data, and shoppers run only during a scenario: scoring the scenarios is 8.5
-      - name: The anomaly detector
-        run: deploy/k3s/detector-up.sh
-      # Step 9.6 (ADR 0027): the agent, built from this checkout, reads what the detector raises and investigates it.
-      # Its model (Gemini, the repository's free key) only when grading or remediating: every other run installs it
-      # with the kill switch on, so each run proves it fits beside everything else and reports, without spending any
-      # quota. Langfuse traces only for those runs too. The github tool gets this job's own read-only token. If it can't be
-      # installed the scenarios still run (the detector's grading needs them); its report step then fails the job.
-      - name: The agent
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AGENT_LLM_OFF: ${{ needs.changes.outputs.grade != 'true' && needs.changes.outputs.remediate != 'true' }}
-          LANGFUSE_PUBLIC_KEY: ${{ (needs.changes.outputs.grade == 'true' || needs.changes.outputs.remediate == 'true') && secrets.LANGFUSE_PUBLIC_KEY || '' }}
-          LANGFUSE_SECRET_KEY: ${{ (needs.changes.outputs.grade == 'true' || needs.changes.outputs.remediate == 'true') && secrets.LANGFUSE_SECRET_KEY || '' }}
-          LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
-          LANGFUSE_TRACING_ENVIRONMENT: chaos
-        run: deploy/k3s/agent-up.sh
-      # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the
-      # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
-      - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
-        env:
-          SCENARIOS: ${{ matrix.group.scenarios || needs.changes.outputs.scenarios }}
-          GRADE: ${{ needs.changes.outputs.grade }}
-          REMEDIATE: ${{ needs.changes.outputs.remediate }}
-        run: |
-          kubectl proxy --port 8001 > "$RUNNER_TEMP/kubectl-proxy.log" 2>&1 &
-          proxy=$!
-          # Grafana through a port-forward to its pod, as obs-check.sh does it: the runner marks each fault there
-          graf=$(kubectl get pods -n opspilot-obs -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].metadata.name}' || true)
-          kubectl port-forward -n opspilot-obs "pod/$graf" 13000:3000 > "$RUNNER_TEMP/grafana-forward.log" 2>&1 &
-          forward=$!
-          trap 'kill $proxy $forward 2> /dev/null || true' EXIT
-          for _ in $(seq 1 30); do curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null && break; sleep 2; done
-          if ! curl -sf "$PROMETHEUS/api/v1/query?query=up" > /dev/null; then
-            echo "::error::Prometheus doesn't answer through kubectl proxy"; cat "$RUNNER_TEMP/kubectl-proxy.log"; exit 1
-          fi
-          # The marks are a help for whoever reads the dashboards, not part of the test: without Grafana it runs anyway
-          grafana=()
-          if curl -sf --retry 15 --retry-delay 2 --retry-connrefused http://localhost:13000/api/health > /dev/null; then
-            grafana=(--grafana http://localhost:13000)
-            # Grafana's admin password of this run's .env (masked in the log), read by run.py from the environment
-            GRAFANA_ADMIN_PASSWORD=$(grep '^GRAFANA_ADMIN_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
-            export GRAFANA_ADMIN_PASSWORD
-          else
-            echo "::warning::Grafana doesn't answer: the faults won't be marked on the dashboards"
-          fi
-          # Locust's logged-in shoppers need the demo password of this run's .env (masked in the log)
-          DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
-          export DEMO_USERS_PASSWORD
-          # "all", or ids like "C11 C12"; empty only if the changes job broke: then the quick one
-          if [ "$SCENARIOS" = all ]; then which=(--all); else read -ra which <<< "--scenario ${SCENARIOS:-C11}"; fi
-          # Grading (ADR 0023): 12 min of shopping before each fault (the detector needs 10 min of complete data),
-          # each fault held at least 7 min (the SLO rules wait 5 min before they fire)
-          if [ "$GRADE" = true ]; then which+=(--warmup-at-least 720 --hold-at-least 420); fi
-          # Phase 10's acceptance (10.6): the same 12 min of shopping (the detector must raise the alarm), then the
-          # stand-in for the admin answers the agent's plan and the fault stays until the agent's verdict (30 min at most)
-          if [ "$REMEDIATE" = true ]; then which+=(--warmup-at-least 720 --remediate --watch-at-most 1800); fi
-          cd chaos
-          status=0
-          uv run python run.py "${which[@]}" "${grafana[@]}" --prometheus "$PROMETHEUS" --shop http://localhost \
-            --results ../chaos-results || status=$?
-          # Proof the marks landed: each fault as a band from injection to revert. The password goes to curl through
-          # a config "file" made by printf (a bash builtin), never on a command line.
-          if [ ${#grafana[@]} -gt 0 ]; then
-            marks=$(curl -sf -m 10 --config <(printf 'user = "admin:%s"\n' "$GRAFANA_ADMIN_PASSWORD") \
-              'http://localhost:13000/api/annotations?tags=chaos&limit=100' \
-              | jq -r '.[] | "marked on the dashboards: \(.text), \((.timeEnd - .time) / 1000 | floor) s"' || true)
-            if [ -n "$marks" ]; then echo "$marks"; else echo "::warning::no chaos marks found in Grafana"; fi
-          fi
-          exit $status
-      # What the agent concluded (9.6): every incident in its final state, once the last fault's alerts are in and
-      # read. Before the detector's report, so every alert the agent could have seen is in that one too.
-      - name: What the agent concluded
-        if: ${{ !cancelled() }}
-        run: deploy/k3s/agent-report.sh chaos-results/agent chaos-results
-      # Phase 10's acceptance (10.6): each scenario's plan, the stand-in's answer and the agent's verdict, on the
-      # run's summary page. A plan not carried out or a shop not recovered is a result to report, not a failure.
-      - name: The plan, the stand-in's answer and the agent's verdict
-        if: ${{ !cancelled() && needs.changes.outputs.remediate == 'true' }}
-        run: |
-          {
-            echo "### Phase 10's acceptance: ${{ matrix.group.name }}"
-            echo
-            echo "A script logged in as the demo admin stands in for the person who approves (ADR 0032 addendum 2)."
-            echo
-            echo "| Scenario | Plan approved | Plans rejected | Verdict | Approved after | Verdict after | The agent's words |"
-            echo "|---|---|---|---|---|---|---|"
-            for file in chaos-results/C[0-9][0-9].json; do
-              [ -f "$file" ] || continue
-              jq -r '.remediation as $r | "| \(.id) | \($r.plan // "none") | \(($r.rejected // []) | join("; ") | if . == "" then "none" else . end) | " +
-                "\(if $r.recovered == true then "**recovered**" elif $r.recovered == false then "not recovered" else "no verdict" end) | " +
-                "\(if $r.seconds_to_approval then "\($r.seconds_to_approval / 60 | . * 10 | floor / 10) min" else "-" end) | " +
-                "\(if $r.seconds_to_verdict then "\($r.seconds_to_verdict / 60 | . * 10 | floor / 10) min" else "-" end) | " +
-                "\($r.verdict // "" | gsub("\\|"; "/")) |"' "$file"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-      # What the detector saw: its status, metrics and log, and every AnomalyDetected read back from Kafka
-      - name: What the anomaly detector saw
-        if: ${{ !cancelled() }}
-        run: deploy/k3s/detector-report.sh chaos-results/detector
-      # This cluster's scenarios graded by ADR 0027's rules, on its own (a graded run's four come together in the grade
-      # job). With the model off every answer is "escalated": what this proves is the report and the grading.
-      - name: The agent's conclusions, graded
-        if: ${{ !cancelled() }}
-        working-directory: agent
-        run: |
-          uv sync --locked
-          uv run --no-sync python grade.py --run ../chaos-results --out ../chaos-results/agent-grades
-          { echo "### The agent on this cluster's scenarios"; echo; cat ../chaos-results/agent-grades/agent-grades.md; } >> "$GITHUB_STEP_SUMMARY"
-      # One JSON per scenario (times, signal values, errors), kept also when it passed: the numbers for Phase 13
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: chaos-results${{ matrix.group.name != 'chaos' && format('-{0}', matrix.group.name) || '' }}
-          path: chaos-results/
-          if-no-files-found: ignore
-          retention-days: 30
-      # Only when something failed: what ran where, the events, Chaos Mesh's experiments and logs, every pod's log
-      - if: failure()
-        run: |
-          mkdir -p chaos-logs
-          kubectl get nodes,pods -A --output wide > chaos-logs/overview.txt 2>&1 || true
-          kubectl get events -A --sort-by=.lastTimestamp > chaos-logs/events.txt 2>&1 || true
-          kubectl get podchaos,networkchaos,stresschaos -A --output yaml > chaos-logs/experiments.yaml 2>&1 || true
-          kubectl get deployments,statefulsets,replicasets --namespace opspilot-apps --output wide > chaos-logs/apps.txt 2>&1 || true
-          kubectl get namespaces --output yaml > chaos-logs/namespaces.yaml 2>&1 || true
-          for namespace in chaos-mesh opspilot-apps opspilot-data opspilot-agent; do
-            for pod in $(kubectl get pods --namespace "$namespace" --output name 2>/dev/null); do
-              file="chaos-logs/$namespace-${pod#pod/}"
-              kubectl describe --namespace "$namespace" "$pod" > "$file.describe.txt" 2>&1 || true
-              kubectl logs --namespace "$namespace" "$pod" --all-containers --tail=1000 > "$file.log" 2>&1 || true
-            done
-          done
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: chaos-logs${{ matrix.group.name != 'chaos' && format('-{0}', matrix.group.name) || '' }}
-          path: chaos-logs/
-          retention-days: 7
+    if: ${{ !cancelled() && needs.changes.outputs.chaos != 'false' && needs.changes.outputs.remediate != 'true' }}
+    uses: ./.github/workflows/chaos-lab.yml
+    with:
+      groups: ${{ needs.changes.outputs.groups || '[{"name":"chaos","scenarios":""}]' }}
+      scenarios: ${{ needs.changes.outputs.scenarios }}
+      grade: ${{ needs.changes.outputs.grade || 'false' }}
+    secrets: inherit   # GEMINI_API_KEY and Langfuse's keys (used only when grading)
+
+  # The remediate button (10.6, 10.4c): the same lab, with a token that may also push a branch and open a pull request.
+  # Only the executor gets it, to open a fix that passed its tests in the sandbox (ADR 0033); nothing merges it.
+  remediate:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.remediate == 'true' }}
+    permissions:
+      contents: write        # the fix's branch and commit (GitHub's Git Data API)
+      pull-requests: write   # the pull request and its label
+    uses: ./.github/workflows/chaos-lab.yml
+    with:
+      groups: ${{ needs.changes.outputs.groups }}
+      remediate: true
+    secrets: inherit   # GEMINI_API_KEY and Langfuse's keys
 
   # Step 8.5 (ADR 0023): the four clusters' results → the model against the three SLO rules, as a table on the run's
   # summary page and as grades.json (artifact "grades"). A miss is a result, not a failure. Step 9.6 (ADR 0027): the

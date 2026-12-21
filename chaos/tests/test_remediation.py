@@ -143,6 +143,30 @@ def test_a_plan_that_wasnt_carried_out_is_a_verdict_too() -> None:
     assert (s.record.status, s.record.recovered, s.record.verdict) == ("escalated", False, not_done)
 
 
+def test_a_fix_pull_request_is_recorded_with_its_link() -> None:
+    agent = FakeIncidents(incident("inc-1", action="CODE_FIX_PR", target="inventory-service"))
+    truth = {"root_service": "inventory-service", "category": "code_bug", "remediation": ["RESTART_POD", "CODE_FIX_PR"]}
+    s = stand_in(agent, scenario(id="C02", ground_truth=truth), minutes=20)
+    s.check()
+    assert [a[1] for a in agent.answers] == ["approve"]
+    opened = "the fix passed its tests: pull request https://github.com/o/r/pull/7 for a human to review. Tests run: 41"
+    agent.incidents["inc-1"] |= {
+        "status": "escalated",
+        "recovered": False,
+        "pull_request": "https://github.com/o/r/pull/7",
+        "timeline": [
+            {"step": "execute", "summary": "fix 0123456789ab (attempt 1 of 2)"},
+            {"step": "verify_fix", "summary": opened},
+        ],
+    }
+    assert s.check() is True
+    assert (s.record.pull_request, s.record.verdict, s.record.seconds_to_verdict) == (
+        "https://github.com/o/r/pull/7",
+        opened,
+        1200.0,
+    )
+
+
 # ── The runner with a stand-in ───────────────────────────────────────────────────────────────────────────────────────
 class CountingWatcher:
     """Has its verdict on the `after`th look (None: never)."""

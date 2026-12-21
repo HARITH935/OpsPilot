@@ -2,8 +2,9 @@
 
 `Remediator` is a thread beside the Kafka consumer. Every 15 s it moves each approved incident one step: a plan
 waiting before `execute` is carried out; an incident waiting at `verify_recovery` gets a `RecoveryCheck` sample, and
-a verdict once there is one. It holds an incident's lock only for that one step, never for the minutes of a check,
-so alerts and admins' answers are never kept waiting long.
+a verdict once there is one; one waiting at `verify_fix` (10.4) gets the sandbox's verdict once its tests are done.
+It holds an incident's lock only for that one step, never for the minutes of a check, so alerts and admins' answers
+are never kept waiting long (writing a fix, a minute or two of model calls, is the one longer step).
 
 Healthy = the target's pods all ready (the executor reports them), every affected service within the SLO (B3: p95 <
 300 ms, errors < 1 %; no traffic counts as within) over the last 2 minutes, and no consumer group of theirs more than
@@ -34,6 +35,7 @@ log = logging.getLogger("agent")
 
 HOLD = timedelta(minutes=3)  # B5.2: "re-queries SLO metrics for 3 min"
 DEADLINE = timedelta(minutes=10)  # from the action: not recovered by then → a human takes over
+FIX_DEADLINE = timedelta(minutes=20)  # a fix's tests: the sandbox stops itself after 15 min; 5 more for the answer
 TICK_S = 15.0  # the scrape interval: a sample more often would see the same numbers
 LAG_OK = 50  # messages a consumer group may be behind: they clear well inside the saga's 30 s at the lab's rate
 LAG = "sum by (consumergroup) (kafka_consumergroup_lag >= 0)"  # the investigation's query (app/investigation.py)
@@ -123,6 +125,24 @@ class RecoveryCheck:
         if state.executed_at is not None and now - state.executed_at >= DEADLINE:
             return {"recovered": False, "summary": sample.summary}
         return None
+
+
+def fix_verdict(executor: Executor | None, state: IncidentState, now: datetime) -> dict[str, object] | None:
+    """The verdict for `verify_fix` (10.4), or None: the tests still run. The executor's answer once the sandbox is
+    done (asking it, once passed, opens the pull request); no answer within FIX_DEADLINE of the start is a failure."""
+    elapsed = now - state.executed_at if state.executed_at is not None else timedelta(0)
+    late = elapsed >= FIX_DEADLINE
+    if executor is None:
+        return {"state": "failed", "summary": "no executor to ask"} if late else None
+    try:
+        run = executor.fix(state.fix_id)
+    except ExecutorUnavailable as e:
+        return {"state": "failed", "summary": f"no answer from the executor: {e}"} if late else None
+    if run.state != "testing":
+        return {"state": run.state, "summary": run.summary, "pull_request": run.pull_request}
+    if late:
+        return {"state": "failed", "summary": f"still testing {_minutes(elapsed)} after the start"}
+    return None
 
 
 class Remediator:

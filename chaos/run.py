@@ -176,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         if result.remediation is not None:
             r = result.remediation
             outcome = {True: "recovered", False: "not recovered", None: "no verdict"}[r.recovered]
+            if r.pull_request:  # a fix (10.4): nothing in the shop changes until a human merges it
+                outcome = f"pull request {r.pull_request} for a human to review"
             print(f"      {s.id} remediation: {r.plan or 'no plan approved'}: {outcome}. {r.verdict}", flush=True)
     passed = sum(r.passed for r in results)
     print(f"chaos: {passed} of {len(results)} scenario(s) passed")

@@ -20,6 +20,7 @@ from pydantic import ValidationError
 
 from app.cache import Cache
 from app.executor_client import Executor
+from app.fixer import Fixer
 from app.graph import (
     config,
     continue_execution,
@@ -32,7 +33,8 @@ from app.graph import (
     waiting_for_approval,
 )
 from app.llm import Guarded
-from app.remediation import plan_id
+from app.recovery import fix_verdict
+from app.remediation import FIX_ACTIONS, plan_id
 from app.state import Alert, IncidentState
 from app.store import IncidentFilter, Store
 from app.timeline import Publisher, PublishError, step_event
@@ -48,7 +50,17 @@ Outcome = Literal["new_incident", "joined", "duplicate", "invalid"]
 Refusal = Literal["not_found", "not_waiting", "plan_changed", "busy"]
 DECIDE_WAIT = 2.0  # seconds an admin's answer waits for the incident's current run (the gateway's timeout is 3 s)
 REMEDIATE_WAIT = 0.5  # seconds the Remediator waits for an incident's lock; busy → the next tick, 15 s later
-REMEDIATION_RESULTS = ("executed", "not_carried_out", "recovered", "not_recovered")
+# 10.4: fix_started (a sandbox run began), fix_passed (its tests passed), fix_failed (they failed, or no answer)
+REMEDIATION_RESULTS = (
+    "executed",
+    "not_carried_out",
+    "recovered",
+    "not_recovered",
+    "fix_started",
+    "fix_passed",
+    "fix_failed",
+)
+WAITS = ("execute", "verify_recovery", "verify_fix")  # the steps an approved plan's run pauses at
 
 
 class Retry(Exception):
@@ -88,6 +100,7 @@ class Handler:
     cache: Cache | None = None  # the GraphQL cache (12.3): told what changed; the investigation itself never reads it
     executor: Executor | None = None  # 10.3: carries out approved plans (another pod); None: nothing carries them out
     on_approved: Callable[[str], None] | None = None  # 10.3: told an approved plan now waits (the Remediator's watch)
+    fixer: Fixer | None = None  # 10.4: writes an approved fix pull request's files; None: those go to a human
     # One run at a time per incident (10.2): the consumer's alert and an admin's answer both write the incident's
     # checkpoint, and two writers at once could lose one of the writes. Different incidents never wait for each other.
     _locks: dict[str, threading.Lock] = field(default_factory=dict, repr=False)
@@ -170,14 +183,15 @@ class Handler:
 
     def remediate(self, incident_id: str, check: RecoveryCheck, now: datetime) -> bool:
         """One step of an approved plan (the Remediator calls this every 15 s): carry it out if it waits before
-        `execute`; else give `verify_recovery` its verdict once the check has one. True when there is nothing left to
-        do for this incident."""
+        `execute`; else give `verify_recovery` (or `verify_fix`) its verdict once the check (or the sandbox) has one.
+        True when there is nothing left to do for this incident. Writing a fix (two or three model calls) holds the
+        incident's lock for a minute or two: its alerts wait meanwhile, an admin's answer is told "busy"."""
         lock = self._lock(incident_id)
         if not lock.acquire(timeout=REMEDIATE_WAIT):
             return False  # an alert or an answer is being handled: next tick
         try:
             waiting = waiting_at(self.graph, incident_id)
-            if "execute" not in waiting and "verify_recovery" not in waiting:
+            if not set(WAITS) & set(waiting):
                 return True
             state = current(self.graph, incident_id)
             before = len(state.timeline)
@@ -186,8 +200,16 @@ class Handler:
                 self._record(s, incident_id)
 
             if "execute" in waiting:
-                done = continue_execution(self.graph, incident_id, self.executor, self.tracer, progress)
-                self.counters.remediations["executed" if done.executed_at else "not_carried_out"] += 1
+                done = continue_execution(self.graph, incident_id, self.executor, self.tracer, progress, self.fixer)
+                fix = done.plan is not None and done.plan.action in FIX_ACTIONS
+                result = "not_carried_out" if done.executed_at is None else "fix_started" if fix else "executed"
+                self.counters.remediations[result] += 1
+            elif "verify_fix" in waiting:
+                verdict = fix_verdict(self.executor, state, now)
+                if verdict is None:
+                    return False
+                done = resume_recovery(self.graph, incident_id, verdict, self.tracer, progress, kind="fix")
+                self.counters.remediations["fix_failed" if verdict["state"] == "failed" else "fix_passed"] += 1
             else:
                 verdict = check.judge(state, now)
                 if verdict is None:
@@ -195,7 +217,8 @@ class Handler:
                 done = resume_recovery(self.graph, incident_id, verdict, self.tracer, progress)
                 self.counters.remediations["recovered" if done.recovered else "not_recovered"] += 1
             self._publish(done, incident_id, before)
-            return "verify_recovery" not in waiting_at(self.graph, incident_id)
+            # Done when it waits at none of them; a fix that failed its first tests waits before execute again
+            return not set(WAITS) & set(waiting_at(self.graph, incident_id))
         except self.transient as e:  # the database is away: the same step next tick
             log.warning("remediation step postponed: %s", e, extra={"incident_id": incident_id})
             return False
@@ -205,9 +228,7 @@ class Handler:
     def waiting_remediations(self) -> list[str]:
         """Approved incidents waiting at a step (after a restart): diagnosed ones whose thread is paused there."""
         rows = self.store.list_incidents(IncidentFilter(status="diagnosed"), first=50, after=None)
-        return [
-            r.incident_id for r in rows if {"execute", "verify_recovery"} & set(waiting_at(self.graph, r.incident_id))
-        ]
+        return [r.incident_id for r in rows if set(WAITS) & set(waiting_at(self.graph, r.incident_id))]
 
     def _publish(self, state: IncidentState, incident_id: str, before: int) -> None:
         """The steps after the first `before` go to the timeline topic (a failed one stays in the checkpoint)."""

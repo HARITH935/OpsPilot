@@ -241,16 +241,14 @@ def test_without_an_executor_nothing_is_carried_out(handler: Handler, fake: Fake
     assert fake.asked == []
 
 
-@pytest.mark.parametrize(("decision", "category"), [("rejected", "config_error"), ("approved", "code_bug")])
-def test_a_rejected_plan_or_a_fix_pull_request_is_never_carried_out(
-    handler: Handler, fake: FakeExecutor, decision: str, category: str
-) -> None:
+@pytest.mark.parametrize("category", ["config_error", "code_bug"])
+def test_a_rejected_plan_is_never_carried_out(handler: Handler, fake: FakeExecutor, category: str) -> None:
     told: list[str] = []
     handler.on_approved = told.append
     plan = diagnose(handler, claim(category=category)).plan
     assert plan is not None
-    handler.decide(INC, decision, plan_id(plan), "github:alice")
-    assert waiting_at(handler.graph, INC) == () and told == []  # 10.4 opens fix pull requests; nothing here acts
+    handler.decide(INC, "rejected", plan_id(plan), "github:alice")
+    assert waiting_at(handler.graph, INC) == () and told == []  # (an approved fix pull request: tests/test_fixer.py)
     assert handler.remediate(INC, check(fake), datetime.now(UTC)) is True and fake.asked == []
 
 

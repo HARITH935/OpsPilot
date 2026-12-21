@@ -39,6 +39,7 @@ from langgraph.runtime import Runtime
 
 from app.dependencies import Link, analyse
 from app.executor_client import Executor
+from app.fixer import Fixer
 from app.llm import Guarded
 from app.state import Alert, Evidence, IncidentState, LookCause, TimelineEntry
 from app.tools import ToolAnswer, Tools
@@ -112,6 +113,7 @@ class Context:
     executor: Executor | None = (
         None  # 10.3: the pod that may change the cluster; None: approved plans aren't carried out
     )
+    fixer: Fixer | None = None  # 10.4: writes an approved fix pull request's files; None: such plans go to a human
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 

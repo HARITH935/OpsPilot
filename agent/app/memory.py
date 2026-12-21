@@ -33,6 +33,7 @@ from langgraph.runtime import Runtime
 
 from app.embedding import DIMENSIONS, Embedder, embedder_from_env
 from app.investigation import Context, anchor
+from app.remediation import FIX_ACTIONS
 from app.state import Alert, Evidence, IncidentState, TimelineEntry
 from app.tracing import Tracer
 
@@ -156,6 +157,8 @@ def outcome_of(state: IncidentState) -> Outcome | None:
         return "no_action"
     if state.approval == "rejected":
         return "rejected"
+    if plan.action in FIX_ACTIONS:  # its outcome is a human's merge and a release, which the agent never sees (10.4)
+        return None
     if state.executed_at is not None and state.recovered is not None:  # carried out, and the recovery check answered
         return "recovered" if state.recovered else "not_recovered"
     return None

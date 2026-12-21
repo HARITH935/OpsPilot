@@ -164,7 +164,14 @@ class IncidentState(BaseModel):
     approval: Literal["pending", "approved", "rejected"] | None = None
     recovered: bool | None = None
     executed_at: datetime | None = None  # 10.3: when the executor carried out the approved plan; the recovery check
-    #                                     (10.5) gives the shop 10 minutes from here (ADR 0032)
+    #                                     (10.5) gives the shop 10 minutes from here (ADR 0032). A fix pull request
+    #                                     (10.4): when its sandbox run started
+    # 10.4, ADR 0033: a fix pull request is written, tested in the sandbox, and (passed) opened; one retry
+    fix_attempts: int = 0  # sandbox runs started for the plan: at most 2
+    fix_id: str = ""  # the latest run's id at the executor (12 hex digits; the plan's id on the first attempt)
+    fix_note: str = ""  # the failed attempt's edits and the sandbox's summary: what the second attempt is told
+    fix_passed: bool = False  # the latest run's tests passed (a pull request follows, if the executor may open one)
+    pull_request: str = ""  # its web address, once opened
     postmortem: str = ""  # 10.5: markdown written after the recovery check (app/postmortem.py), "" until then
     step_count: Annotated[int, add_steps] = 0
     token_usage: int = 0
