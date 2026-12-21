@@ -50,6 +50,15 @@ send "$message"
 if [[ $llm == true ]]; then last=conclude wait=420; else last=gather wait=90; fi   # 2-8 model calls, 10-30 s each
 until_true "/api/incidents/$incident" "[.timeline[] | select(.step == \"$last\")] | length == 1" "$wait" \
   || fail "incident $incident was not investigated within $wait s"
+# The run goes on after `$last` (plan, and since 11.1 the memory step): take the incident once its timeline has stopped
+# growing, or the copy below, the span count of 5. and the recorded incident.json would miss the last lines
+settled=-1
+for _ in $(seq 15); do
+  now=$(get "/api/incidents/$incident" | jq '.timeline | length')
+  [[ $now == "$settled" ]] && break
+  settled=$now
+  sleep 4
+done
 incident_json=$(get "/api/incidents/$incident")
 
 echo "The investigation, step by step:"
