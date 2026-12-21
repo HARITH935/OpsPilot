@@ -150,10 +150,12 @@ asked=$(echo "$status" | jq '[.llm // {} | .calls, .cacheHits, .failed, (.refuse
 if [[ $(echo "$status" | jq -c .tracing) == null ]]; then
   echo "no Langfuse keys (secrets LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY): the trace is not checked"
 else
-  steps=$(echo "$incident_json" | jq '.timeline | length')
-  want="{\"AGENT\":1,\"SPAN\":$steps,\"GENERATION\":$asked}"
   trace="" reason=""
   for _ in $(seq 18); do   # Langfuse stores what it receives within seconds, usually
+    # The timeline is read again every time: the memory step (11.1) can still be at work (the first embedding loads the
+    # model, a minute on a CI CPU) and adds its line, and its span, when it is done
+    steps=$(get "/api/incidents/$incident" | jq '.timeline | length')
+    want="{\"AGENT\":1,\"SPAN\":$steps,\"GENERATION\":$asked}"
     if line=$(kubectl exec --namespace opspilot-agent deploy/agent -- python -m app.tracing "$incident"); then
       got=$(echo "$line" | jq -c '.types | with_entries(.key |= ascii_upcase) | {AGENT, SPAN, GENERATION} | map_values(. // 0)')
       if [[ $got == "$want" ]]; then trace=$line; break; fi
@@ -173,6 +175,7 @@ else
 fi
 
 # ── 6. the cassette, for the replay tests ─────────────────────────────────────────────────────────────────────────
+incident_json=$(get "/api/incidents/$incident")   # the final state: it now has the memory step's line too
 mkdir -p "$out"
 if kubectl exec --namespace opspilot-agent deploy/agent -- tar -C "$record" -cf - . | tar -C "$out" -xf -; then
   echo "$message" | jq . > "$out/alert.json"
