@@ -8,8 +8,9 @@
       END ←─ (no action, or escalated) ─────────────────────────────────────────────────────────────────────┤
       END ←─ human_approval (an interrupt: waits for an admin's yes or no, 10.2) ←─ (an action) ←────────────┘
                    └─ (approved) → ‖ execute ─┬─ verify_recovery (an interrupt: the Remediator's verdict) ─┬→ postmortem
-                                               └─ (not carried out) ────────────────────────────────────────┘   → END
-      (10.3 + 10.5, app/execution.py: ‖ = the graph stops before execute; the Remediator thread continues it)
+                                     ↑         ├─ verify_fix (an interrupt: the sandbox's verdict, 10.4) ──┤   → END
+                                     └─────────┴─ (a fix that failed its tests: once more) / not carried out┘
+      (10.3–10.5, app/execution.py: ‖ = the graph stops before execute; the Remediator thread continues it)
 
 triage runs for every alert (9.1); a look, the investigation (9.3, app/investigation.py) and then the LLM's reasoning
 (9.4, app/reasoning.py), on the incident's first alert, and again when a later one brings a service no look has seen
@@ -32,8 +33,17 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from app import state as state_module
-from app.execution import after_approval, after_execute, execute, remediating, verify_recovery
+from app.execution import (
+    after_approval,
+    after_execute,
+    after_verify_fix,
+    execute,
+    remediating,
+    verify_fix,
+    verify_recovery,
+)
 from app.executor_client import Executor
+from app.fixer import Fixer
 from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
 from app.llm import Guarded
 from app.postmortem import postmortem
@@ -78,7 +88,9 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
         graph.add_node(name, traced(name, node))
     graph.add_edge(START, "triage")
     graph.add_conditional_edges(
-        "triage", _after_triage, ["dependency_analysis", "human_approval", "execute", "verify_recovery", END]
+        "triage",
+        _after_triage,
+        ["dependency_analysis", "human_approval", "execute", "verify_recovery", "verify_fix", END],
     )
     for name in SPECIALISTS:
         graph.add_edge("dependency_analysis", name)  # five edges out of one node: LangGraph runs them in parallel
@@ -95,10 +107,12 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any], tracer: Tracer | None = 
     graph.add_conditional_edges("plan", after_plan, {"human_approval": "human_approval", "end": END})
     graph.add_node("execute", traced("execute", execute))
     graph.add_node("verify_recovery", traced("verify_recovery", verify_recovery))
+    graph.add_node("verify_fix", traced("verify_fix", verify_fix))
     graph.add_node("postmortem", traced("postmortem", postmortem))
     graph.add_conditional_edges("human_approval", after_approval, {"execute": "execute", "end": END})
-    graph.add_conditional_edges("execute", after_execute, ["verify_recovery", "postmortem"])
+    graph.add_conditional_edges("execute", after_execute, ["verify_recovery", "verify_fix", "postmortem"])
     graph.add_edge("verify_recovery", "postmortem")
+    graph.add_conditional_edges("verify_fix", after_verify_fix, ["execute", "postmortem"])  # execute: the retry
     graph.add_edge("postmortem", END)
     # A stop before execute, every time: the run that brings the admin's yes ends here (the gateway gives it 3 s), and
     # the Remediator continues it by running the graph on with no new input (ADR 0032 decision 7)
@@ -194,12 +208,15 @@ def continue_execution(
     executor: Executor | None,
     tracer: Tracer | None = None,
     on_progress: Callable[[IncidentState], None] | None = None,
+    fixer: Fixer | None = None,
 ) -> IncidentState:
-    """Runs on from the stop before `execute` (no new input: None), with the executor in the context: the plan is
-    carried out and the run pauses again at `verify_recovery` (or, if it couldn't be, ends after the postmortem)."""
+    """Runs on from the stop before `execute` (no new input: None), with the executor (and, for a fix pull request,
+    the fixer) in the context: the plan is carried out and the run pauses again at `verify_recovery` or `verify_fix`
+    (or, if it couldn't be, ends after the postmortem)."""
     tracer = tracer or Tracer()
+    context = Context(executor=executor, fixer=fixer)
     with tracer.alert(incident_id, "execute", "agent", {"incident_id": incident_id}):
-        for values in graph.stream(None, config(incident_id), context=Context(executor=executor), stream_mode="values"):
+        for values in graph.stream(None, config(incident_id), context=context, stream_mode="values"):
             if on_progress is not None:
                 on_progress(IncidentState.model_validate(values))
     return current(graph, incident_id)
@@ -211,10 +228,12 @@ def resume_recovery(
     verdict: dict[str, object],
     tracer: Tracer | None = None,
     on_progress: Callable[[IncidentState], None] | None = None,
+    kind: str = "recovery",
 ) -> IncidentState:
-    """The recovery check's verdict: the paused `verify_recovery` returns it from `interrupt()`, then the postmortem."""
+    """A verdict for the step the run waits at: the recovery check's for `verify_recovery`, or (kind "fix") the
+    sandbox's for `verify_fix`. The paused step returns it from `interrupt()`, and the run goes on."""
     tracer = tracer or Tracer()
-    with tracer.alert(incident_id, "recovery", "agent", verdict):
+    with tracer.alert(incident_id, kind, "agent", verdict):
         answer = Command(resume=verdict)
         for values in graph.stream(answer, config(incident_id), context=Context(), stream_mode="values"):
             if on_progress is not None:

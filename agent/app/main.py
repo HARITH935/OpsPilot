@@ -20,6 +20,9 @@ REDIS_CONTROL_HOST, REDIS_CONTROL_PORT (6379), REDIS_CONTROL_PASSWORD   the cont
 MCP_RECORD_DIR           CI only: the tools' HTTP answers and the model's answers saved there (the replay tests)
 EXECUTOR_URL, EXECUTOR_TOKEN   the executor pod that carries out approved plans (10.3, ADR 0032); unset: nothing is
                          carried out (approved plans wait)
+FIX_SOURCE_COMMIT        the commit the executor's sandbox image was built from (10.4, ADR 0033): an approved fix pull
+                         request is written against the files at that commit (read from GITHUB_REPOSITORY); unset, or
+                         no GEMINI_API_KEY: such plans go to a human
 
 PROMETHEUS_URL, JAEGER_URL   the tool servers (9.2) and, since 12.2, the live service health in GraphQL
 
@@ -55,6 +58,7 @@ from pydantic import BaseModel
 from app.cache import Cache, CacheMetrics, cache_from_env
 from app.consumer import ConsumerLoop, Counters, DecisionRefused, Handler, kafka_consumer
 from app.executor_client import executor_from_env
+from app.fixer import fixer_from_env
 from app.graph import build_graph, config, serializer
 from app.graphql_api import graphql_router
 from app.health import HealthReader, health_from_env
@@ -134,16 +138,18 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
     cache = cache_from_env(os.environ)  # REDIS_CONTROL_HOST; the investigation never reads it, only GraphQL does
     executor = executor_from_env(os.environ)  # the executor pod (10.3), or None
     health = health_from_env(os.environ)
+    llm = llm_from_env(os.environ, ledger, tracer)
     handler = Handler(
         store=store,
         graph=graph,
         publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
         transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
         tools=tools_factory(os.environ),
-        llm=llm_from_env(os.environ, ledger, tracer),
+        llm=llm,
         tracer=tracer,
         cache=cache,
         executor=executor,
+        fixer=fixer_from_env(os.environ, llm),  # 10.4: writes approved fix pull requests, or None
     )
     consumer = kafka_consumer(settings.kafka_bootstrap_servers, settings.incidents_topic, settings.consumer_group)
     loop = ConsumerLoop(consumer, handler)
@@ -217,6 +223,7 @@ def create_app(settings: Settings | None = None, parts: Parts | None = None) -> 
             "investigations": c.investigations,
             "remediations": dict(c.remediations),
             "executor": handler.executor is not None,
+            "fixer": handler.fixer is not None,
         }
         if handler.llm is not None:
             m = handler.llm.counters
