@@ -10,6 +10,8 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
+import socket
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -498,9 +500,10 @@ def sandbox_dir(tmp_path: Path) -> Path:
 
 
 def run_sandbox(
-    base: Path, service: str, files: dict[str, str] | None, output: str, status: int
+    base: Path, service: str, files: dict[str, str] | None, output: str, status: int, api: int | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """run.sh as the Job runs it; `files` None: no list of files at all."""
+    """run.sh as the Job runs it; `files` None: no list of files at all. `api`: a port on this machine standing in
+    for the Kubernetes API's address (as a pod is told it); None: not in a cluster."""
     patch = base / "patch"
     if files is not None:
         lines = []
@@ -516,7 +519,12 @@ def run_sandbox(
         "TMPDIR": str(base / "tmp"),
         "FAKE_MAVEN_OUTPUT": str(base / "maven.out"),
         "FAKE_MAVEN_STATUS": str(status),
+        "SANDBOX_CLOSED_WAIT": "2",
     }
+    for name in ("KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"):
+        env.pop(name, None)
+    if api is not None:
+        env |= {"KUBERNETES_SERVICE_HOST": "127.0.0.1", "KUBERNETES_SERVICE_PORT": str(api)}
     return subprocess.run(["bash", str(RUN_SH), service], env=env, capture_output=True, text=True, check=False)  # noqa: S603, S607
 
 
@@ -532,6 +540,7 @@ def test_the_sandbox_script_puts_the_files_in_place_and_skips_only_the_docker_te
     summary = done.stdout.split("== sandbox summary\n", 1)[1]
     assert summary == (
         "inventory-service: 1 file(s) from the fix; 1 test class(es) that need Docker skipped (no Docker here)\n"
+        "network: not in a cluster\n"
         "Tests run: 12, Failures: 0, Errors: 0, Skipped: 0\n"
         "Tests run: 41, Failures: 0, Errors: 0, Skipped: 0\n"
         "result: passed\n"
@@ -544,6 +553,7 @@ def test_a_failing_build_ends_with_each_failure_and_its_message_once(sandbox_dir
     summary = done.stdout.split("== sandbox summary\n", 1)[1]
     assert summary == (
         "inventory-service: 1 file(s) from the fix; 1 test class(es) that need Docker skipped (no Docker here)\n"
+        "network: not in a cluster\n"
         "Tests run: 78, Failures: 2, Errors: 0, Skipped: 0\n"  # once, though Maven prints it twice
         "[ERROR] Failures:\n"
         "[ERROR]   LocalProductCacheTest.bug1EveryKeyHoldsTheTime:62\n"
@@ -592,3 +602,28 @@ def test_the_sandbox_script_never_builds_without_a_fix(sandbox_dir: Path, files:
 def test_the_sandbox_script_builds_only_a_shop_service(sandbox_dir: Path) -> None:
     done = run_sandbox(sandbox_dir, "../etc", {}, MAVEN_PASSED, 0)
     assert done.returncode == 2 and "is not one of the shop's services" in done.stdout
+
+
+@pytest.mark.skipif(shutil.which("timeout") is None, reason="no timeout command (macOS); the image and CI have it")
+def test_nothing_runs_while_the_sandboxs_network_is_open(sandbox_dir: Path) -> None:
+    """kind's policy controller lets a new pod through for its first seconds: the API's address must refuse first."""
+    with socket.socket() as listening:  # the API's address still answers: the deny-all policy isn't on the pod yet
+        listening.bind(("127.0.0.1", 0))
+        listening.listen()
+        done = run_sandbox(
+            sandbox_dir, "inventory-service", {CACHE: "x"}, MAVEN_PASSED, 0, api=listening.getsockname()[1]
+        )
+    assert done.returncode == 3
+    assert done.stdout.endswith(
+        "== sandbox summary\nthe sandbox's network was still open after 2 s: the fix wasn't run\nresult: failed\n"
+    )
+    assert "patched" not in done.stdout and "BUILD" not in done.stdout  # not one file of the fix put in place
+
+
+@pytest.mark.skipif(shutil.which("timeout") is None, reason="no timeout command (macOS); the image and CI have it")
+def test_once_the_network_is_closed_the_fix_runs(sandbox_dir: Path) -> None:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]  # closed again: nothing answers there, as for a pod the policy covers
+    done = run_sandbox(sandbox_dir, "inventory-service", {CACHE: "x"}, MAVEN_PASSED, 0, api=port)
+    assert done.returncode == 0 and "network: closed after 0 s" in done.stdout
