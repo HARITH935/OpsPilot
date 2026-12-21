@@ -72,14 +72,17 @@ class Function:
 
 @dataclass(frozen=True)
 class LlmRequest:
-    purpose: Literal["hypotheses", "verify", "probe"]
+    # fix_files, fix_edits: the fix pull request's two questions (10.4, app/fixer.py)
+    purpose: Literal["hypotheses", "verify", "probe", "fix_files", "fix_edits"]
     system: str
     prompt: str
     schema: dict[str, Any] | None = None  # the answer as JSON in this shape
     functions: tuple[Function, ...] = ()  # or: exactly one call of one of these
+    max_output: int = MAX_OUTPUT_TOKENS  # a fix's edits are longer than a diagnosis (10.4)
 
     def key(self, model: str) -> str:
-        """The cache key: everything that decides the answer."""
+        """The cache key: everything that decides the answer. Not `max_output`: it only cuts an answer short, and
+        leaving it out keeps the keys of the answers CI recorded before it existed."""
         whole = {
             "model": model,
             "system": self.system,
@@ -93,7 +96,7 @@ class LlmRequest:
         """Tokens it may cost, before asking: ~4 characters a token, plus the longest answer."""
         size = len(self.system) + len(self.prompt) + len(json.dumps(self.schema or {}))
         size += sum(len(f.description) + len(json.dumps(f.parameters)) for f in self.functions)
-        return size // 4 + MAX_OUTPUT_TOKENS
+        return size // 4 + self.max_output
 
 
 @dataclass(frozen=True)
@@ -138,7 +141,7 @@ class Gemini:
             system_instruction=request.system,
             temperature=0,
             seed=SEED,
-            max_output_tokens=MAX_OUTPUT_TOKENS,
+            max_output_tokens=request.max_output,
             thinking_config=t.ThinkingConfig(thinking_level=t.ThinkingLevel.LOW),
             # The SDK would run Python functions it is given; we never give it any, and run the probe's call ourselves
             automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True),

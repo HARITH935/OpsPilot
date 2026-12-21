@@ -70,6 +70,8 @@ PARAMS: dict[str, dict[str, object]] = {
     "NO_ACTION": {},
 }
 
+FIX_ACTIONS = ("CODE_FIX_PR", "CONFIG_FIX_PR")  # a pull request, tested in the sandbox first (10.4, ADR 0033)
+
 SHARED = ("api-gateway", "redis")  # everything goes through the gateway; redis is state: a mistake here costs more
 SURE = 0.85  # below this the diagnosis, though confident enough to act on (0.7), adds a point of risk
 WIDE = 3  # this many services in the blast radius add a point
@@ -148,7 +150,13 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
         # This plan was carried out and judged already (10.5), and a later look reaches it again: the trouble is back,
         # or never left. The same action again won't hold (a second rollback would even put the bad revision back), so
         # a human takes over instead of the incident sitting "diagnosed" (10.6, ADR 0032 addendum 3)
-        if state.executed_at is None:
+        if plan.action in FIX_ACTIONS:  # 10.4: the fix ended in a pull request, or in none
+            how = (
+                f"has its pull request already ({state.pull_request})"
+                if state.pull_request
+                else "was tried already and no pull request came of it"
+            )
+        elif state.executed_at is None:
             how = "was approved already but couldn't be carried out"
         elif state.recovered:
             how = "was carried out already and the shop recovered, but the trouble is back"
@@ -159,7 +167,15 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
     if decided:
         return _step(runtime, "plan", summary, plan=plan, approval=approval)
     # A new plan starts its own cycle (10.3): an earlier plan's action and its outcome don't stand for this one
-    return _step(runtime, "plan", summary, plan=plan, approval=approval, executed_at=None, recovered=None)
+    fresh = {
+        "executed_at": None,
+        "recovered": None,
+        "fix_attempts": 0,
+        "fix_id": "",
+        "fix_note": "",
+        "fix_passed": False,
+    }
+    return _step(runtime, "plan", summary, plan=plan, approval=approval, **fresh)
 
 
 def after_plan(state: IncidentState) -> str:

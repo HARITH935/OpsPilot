@@ -1,0 +1,74 @@
+# ADR 0033 — Phase 10 PR C: fix pull requests, tested in a sandbox that reaches nothing
+
+- **Status:** Accepted (Harith, 2026-12-20: "Pod in the cluster", "Workflow's own token", "Unit + web tests", all three
+  as recommended)
+- **Date:** 2026-12-20
+- **Builds on:** [ADR 0031](0031-plan-and-approval.md) (CODE_FIX_PR and CONFIG_FIX_PR plans), [ADR 0032](0032-executor-recovery-postmortem.md)
+  (the executor, the Remediator, the postmortem), Part B §B5.2 (executor → PR), CLAUDE.md §9 ("code fixes tested in a
+  network-restricted sandbox before a PR", "auto-merge forbidden")
+- **Changes:** CLAUDE.md §8 gets a namespace (`opspilot-sandbox`); §9's executor rights grow by creating Jobs and
+  ConfigMaps there (still no patch or delete there, no delete anywhere)
+
+## Context
+After PR A and B, an approved CODE_FIX_PR or CONFIG_FIX_PR plan ended the graph: nothing wrote the fix. C02 and C03's
+accepted remediations are fixes (C02 a code bug, C03 a missing index: a migration), and C07's diagnosis in the
+acceptance run was one too. Three questions had to be settled first: where the fix's tests run, what may open the pull
+request, and which tests a sandbox without Docker can run.
+
+## Decisions
+1. **The sandbox is a one-off Job in its own namespace, started by the executor** (Harith's choice). `opspilot-sandbox`
+   has the restricted Pod Security level and a default-deny NetworkPolicy with no allow at all: the build reaches
+   nothing, not even DNS. The policy reaches a new pod a few seconds after it starts (kind's policy controller lets a
+   pod it doesn't know yet through: CI's probe found the API's address open at its start, closed a moment later), so
+   `run.sh` first waits until the Kubernetes API's address refuses it, and runs nothing of the fix if that takes
+   over a minute (fail-closed). Each fix is a ConfigMap (the files) and a Job `fix-<id>`: no ServiceAccount token, non-root,
+   every capability dropped, 1 CPU / 1.5 Gi requested, 2.5 Gi limit, stopped after 15 min (`activeDeadlineSeconds`),
+   removed by Kubernetes an hour after it ends (`ttlSecondsAfterFinished`; the ConfigMap stays: the executor has no
+   delete verb). The executor gets a second Role, in that namespace only: create and get ConfigMaps and Jobs, list
+   pods, read pod logs. The agent's own rights don't change.
+2. **The image carries everything the build needs.** `deploy/sandbox/Dockerfile`: the JDK, the `services/` sources at
+   one commit, and a Maven repository filled at build time (`run.sh --warm` compiles every module and runs two modules'
+   tests, so Surefire's own runner is fetched too). In the Job, `run.sh` copies the fix's files over the sources (only
+   the target service's `src/main` or `src/test`; it refuses anything else), runs `./mvnw --offline -pl <service> -am
+   verify`, and prints a short summary: the test totals, each failure with its message, a compile error's file and
+   line. The image is built in CI and loaded into the kind cluster, never published.
+3. **Unit and web tests only** (Harith's choice). Tests that need Docker (Testcontainers, `@ServiceConnection`: 51
+   classes) are skipped by name; there is no Docker in a pod. So a migration is compiled into the service but never
+   run against Postgres in the sandbox (C03's fix): the pull request says which tests ran.
+4. **The pull request comes from the executor, with the workflow's own token** (Harith's choice). Only the executor
+   holds the write token (`EXECUTOR_GITHUB_TOKEN`, a Secret named in the chart); the agent never gets one. A passed fix
+   becomes a branch `opspilot/fix-<incident>` from the sandbox's commit, one commit through GitHub's Git Data API, a
+   pull request labelled `opspilot-autofix`. Never merged by anything: a human reviews it. GitHub runs no workflows on
+   a pull request opened with a workflow's token, so its text carries the sandbox's summary; CI runs once a human
+   pushes to it. The executor's egress allows DNS only when the token is set (GitHub on 443 was already allowed).
+5. **The same fix twice runs once.** The Job is named after the fix's id; asked again (a lost answer, a restarted
+   agent), the executor finds the Job and answers its state. A pull request already open on the branch is found, not
+   opened again.
+6. **The agent writes the fix with two questions to the model** (`app/fixer.py`): which files to read (at most 4, from
+   the service's file list), then the edits. The files are read whole, straight from GitHub at the sandbox's commit
+   (`FIX_SOURCE_COMMIT`), read-only: the github tool server's answers stop at 4 KB. An edit is search and replace (an
+   exact passage that occurs once, or an empty search for a new file), so the model never rewrites a whole file and
+   can't drop a line by accident. Edits that don't fit are sent back once with the reason. Every edit is checked as
+   the executor checks it again: only the target service's `src/main` or `src/test` (a config fix: `src/main/resources`),
+   at most 10 files of 100 KB.
+7. **One more attempt, told why.** `execute` writes the fix and starts the sandbox; `verify_fix` waits (an
+   `interrupt()`, as `verify_recovery`) while the Remediator asks the executor every 15 s. Failed tests on the first
+   attempt send the run back to `execute`, which writes the fix again, shown the first attempt's diff and the
+   sandbox's summary, under its own id. No answer within 20 minutes counts as failed.
+8. **The incident ends `escalated` either way.** A pull request changes nothing in the shop until a human merges and
+   releases it; without one, a human writes the fix. The postmortem names the pull request and says what the sandbox
+   did not test. A later look that reaches the same fix plan hands the incident to a human, as in ADR 0032 addendum 3.
+9. **The fix's model calls have their own budget.** Each attempt starts at 0 against the per-look budget (200 000
+   tokens), so a long investigation can't starve the fix; the day's budget, the cache and the kill switch apply as to
+   every call. At most 3 calls an attempt, 2 attempts: 6 calls for one incident. The edits' answer may be 8 192 tokens.
+
+## Consequences
+- An approved fix plan now spends Gemini quota (about 20–60k tokens an attempt, by the files' size).
+- Writing the fix holds the incident's lock for a minute or two (two or three model calls in the Remediator): its alerts
+  wait meanwhile, and an admin's answer is told "busy".
+- Proven in CI by `deploy/k3s/sandbox-check.sh` (the `k8s` job): the RBAC, a probe pod that reaches nothing from the
+  sandbox, a harmless fix that passes, a breaking one that fails naming its test, the same fix twice. With no GitHub
+  token there, the passed fix says so instead of opening a pull request.
+- Left for 10.4c: wiring the `chaos` workflow's remediate run for C02 and C03 (write permissions only there). In such a
+  run `agent-up.sh` also hands the job's token to the agent's read-only github tool server, which only sends GETs, but
+  the token could write: to be settled then.

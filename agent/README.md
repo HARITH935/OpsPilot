@@ -29,7 +29,10 @@ scale gives one pod more than the autoscaler runs, the recovery check reads the 
 REST answer names its plan's id. **The acceptance run: 2 of 3** ([results](results/remediate-2026-12-20/README.md),
 addendum 3): C01 and C05 healthy again after an approved rollback; C07 not, as the agent planned a fix PR instead of the
 scale. After it, an alarm that only repeats a fixed fault starts no look, and a look that reaches the executed plan
-again hands the incident to a human. Fix pull requests (10.4) come next.
+again hands the incident to a human. **Fix pull requests** (10.4, [ADR 0033](../docs/adr/0033-fix-pull-requests.md)):
+an approved code or config fix is written by the model as search-and-replace edits against the files at the sandbox's
+commit, tested by the executor in a sandbox Job that reaches nothing (the service's unit and web tests), written once
+more if they fail, and a passed fix becomes a pull request that only a human merges.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -49,6 +52,9 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   (diagnosed) (rules)  (interrupt: an     (Remediator   (interrupt: healthy     (template)
                         admin's answer)    thread → the  3 min, within 10)
                                            executor pod)
+                                          ‖ execute ─► verify_fix ─► postmortem          (a fix pull request, 10.4)
+                                          (the fixer     (interrupt: the sandbox's tests;
+                                           writes it)     failed once → execute again)
 
   Langfuse Cloud: one trace per incident ─ alert (root) ─ a span per node ─ its tool calls and model questions
 ```
@@ -71,13 +77,14 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
 | `app/remediation.py` | the plan (10.1): a table from the diagnosed category to one action, the risk score, the plan's id; the admin's question as a LangGraph `interrupt()` (10.2) |
-| `app/execution.py` | after an admin's yes (10.3): the graph stops before `execute` (the approve request ends there), `execute` asks the executor, `verify_recovery` waits for the recovery verdict |
-| `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
-| `app/recovery.py` | the `Remediator` thread (every 15 s: carry out waiting plans, sample waiting recoveries) and the `RecoveryCheck`: pods ready, the SLOs, consumer lag ≤ 50; healthy 3 min → resolved, not within 10 → escalated |
+| `app/execution.py` | after an admin's yes (10.3): the graph stops before `execute` (the approve request ends there), `execute` asks the executor, `verify_recovery` waits for the recovery verdict; for a fix pull request (10.4) `execute` writes the fix and starts the sandbox, `verify_fix` waits for its tests (one more attempt if they fail) |
+| `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}`, a fix to `POST /fixes` and its test run from `GET /fixes/{id}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
+| `app/fixer.py` | writes a fix (10.4): the model picks ≤ 4 files from the service's list, reads them whole from GitHub at the sandbox's commit (`FIX_SOURCE_COMMIT`), answers with search-and-replace edits; each edit checked as the executor will (the service's `src/main` / `src/test` only), sent back once if it doesn't fit |
+| `app/recovery.py` | the `Remediator` thread (every 15 s: carry out waiting plans, sample waiting recoveries, ask about waiting fixes) and the `RecoveryCheck`: pods ready, the SLOs, consumer lag ≤ 50; healthy 3 min → resolved, not within 10 → escalated; a fix's tests without an answer in 20 min count as failed |
 | `app/embedding.py` | text → 768 numbers (11.1, [ADR 0034](../docs/adr/0034-incident-memory-and-rag.md)): `BgeEmbedder` (Hugging Face `BAAI/bge-base-en-v1.5` through sentence-transformers, CPU, loaded on first use from `EMBEDDING_MODEL_DIR`, baked into the image) and a `FakeEmbedder` (hashed words) for tests and the laptop |
-| `app/memory.py` | the memory: pgvector tables `agent_incident_memory` + `agent_runbook_chunks`, cosine search (`<=>`), the rules for what is remembered (only an incident with an outcome: recovered, not recovered, rejected, no action), the runbooks cut at their `##` headings and indexed at start (only what changed), and the graph's `store_memory` step; fail-open, `MEMORY_ENABLED=false` turns it off; the same in Python for tests |
+| `app/memory.py` | the memory: pgvector tables `agent_incident_memory` + `agent_runbook_chunks`, cosine search (`<=>`), the rules for what is remembered (only an incident with an outcome: recovered, not recovered, rejected, no action; a fix pull request has none the agent sees), the runbooks cut at their `##` headings and indexed at start (only what changed), and the graph's `store_memory` step; fail-open, `MEMORY_ENABLED=false` turns it off; the same in Python for tests |
 | `app/postmortem.py` | the postmortem as markdown from the incident's fields (timeline, root cause with its evidence, impact, fix, follow-ups): no model, the same every time |
-| [`executor/`](executor/) | the executor's own small app (10.3), the agent's image started as `python -m executor.main` in its own pod: three actions on a named list of objects, a token, the same plan twice acts once; its own Kubernetes client with `patch` |
+| [`executor/`](executor/) | the executor's own small app (10.3), the agent's image started as `python -m executor.main` in its own pod: three actions on a named list of objects, a token, the same plan twice acts once; its own Kubernetes client with `patch`. Since 10.4 also `fixes.py` (a fix's files checked, then a ConfigMap and a sandbox Job in `opspilot-sandbox`, its state from the Job and the pod's log) and `github.py` (the pull request: a branch from the sandbox's commit, one commit, the label `opspilot-autofix`) |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /api/incidents/{id}/approve` and `/reject`, `POST /graphql`; starts the consumer and the Remediator; settings from the environment; JSON log lines |
 | `app/grading.py`, `grade.py` | step 9.6's grading (ADR 0027): per scenario the incident holding the detector's first alert in the fault's window, as it ended; correct = diagnosed with the ground truth's service and category, every cited id in the evidence; the table on the chaos run's summary page. Not part of the service: run from a checkout |
 | `Dockerfile`, [chart](../deploy/helm/agent/) | the image (Ubuntu, Python from uv, no pip) and its Helm chart in `opspilot-agent` |
@@ -122,6 +129,12 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
   plan's id, so a retry finds it done. A rollback replaces the whole pod template (a merge would keep a setting only
   the bad revision added), a restart is a rolling one, and a scale raises the autoscaler's floor so the HPA doesn't
   take the pod away again five minutes later.
+- **A fix is tested where it can reach nothing** (10.4, ADR 0033). The sandbox Job runs in `opspilot-sandbox`, whose
+  NetworkPolicy allows nothing at all, with no ServiceAccount token, from an image that already holds every Maven
+  dependency (`--offline`). The policy reaches a new pod a few seconds late on kind, so `run.sh` waits until the
+  Kubernetes API's address refuses it before anything of the fix runs. Only the executor holds the GitHub token that can write, and nothing merges what it opens.
+  The model never rewrites a whole file: it sends exact passages and their replacements, so an edit that doesn't fit
+  fails before anything is tested.
 - **"No LangChain"** (ADR 0024) means our code doesn't use LangChain's model or tool layers. LangGraph itself depends on
   `langchain-core` and brings `langsmith`, so both are installed; LangSmith tracing is off (`LANGSMITH_TRACING=false`).
 
@@ -163,11 +176,17 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    the demo admin standing in for the person who approves: C01 and C05 healthy again after a rollback; C07 never got
    the scale planned, so the scale is proven only by `deploy/k3s/executor-check.sh`. One sample per scenario.
    A restart of the agent starts a recovery's 3 minutes over (they are kept in memory; the 10 minutes are not).
+10. **A fix's sandbox runs no container tests** (10.4). Tests that need Docker (Testcontainers) are skipped, so a new
+    migration (C03's fix) is compiled but never run against Postgres before the pull request; the pull request says
+    so. A pull request opened with the workflow's token gets no CI until a human pushes to it. Each fix leaves its
+    ConfigMap in `opspilot-sandbox` (the executor has no delete verb; the Job and its pod go after an hour). Not yet
+    shown on a chaos scenario end to end (10.4c).
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 395 tests; the 18 on Postgres + Redis skip here
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 500 tests; the 21 on Postgres + Redis skip here, 1 without the embedding model, and 2 without a `timeout` command (macOS)
 uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
+uv run pytest -q tests/test_fixes.py tests/test_fixer.py   # fix pull requests (10.4): the executor's side, run.sh with a fake Maven; the fixer, approve → PR
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
 uv run pytest -q tests/test_memory.py   # the memory without a model or a database (11.1); with EMBEDDING_MODEL_DIR=<folder> + -m slow it loads the real model
@@ -175,12 +194,13 @@ uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)
 deploy/k3s/executor-check.sh                          # the executor: RBAC, token, a real rollback, scale and restart (10.3)
+deploy/k3s/sandbox-up.sh && SANDBOX=true deploy/k3s/agent-up.sh && deploy/k3s/sandbox-check.sh   # the fix sandbox (10.4)
 deploy/k3s/mcp-check.sh                               # + the observability stack: every tool against the real systems
 deploy/k3s/investigation-check.sh out/                # + after the load test: the agent investigates the real data
 ```
 CI: `python-agent` (ci-python.yml) runs every test, the Postgres ones against Postgres 16 in a service container;
 `images` builds and scans the image (and imports every tool server and the executor in it); `k8s` installs it on the
-three-node cluster and runs `agent-check.sh` (kill switch on), `executor-check.sh`, `mcp-check.sh` and `investigation-check.sh` (the one alert that
+three-node cluster and runs `agent-check.sh` (kill switch on), `executor-check.sh`, `sandbox-check.sh` (10.4), `mcp-check.sh` and `investigation-check.sh` (the one alert that
 reaches Gemini, with the repository secret `GEMINI_API_KEY`; with `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` it
 reads the incident's trace back from Langfuse; its artifact `investigation-recorded` is a cassette). `chaos` installs it
 in every lab cluster beside the detector (kill switch on, except in the graded run), saves its incidents with

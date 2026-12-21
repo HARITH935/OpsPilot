@@ -95,6 +95,9 @@ def incident(**fields: Any) -> IncidentState:
         ({"approval": "approved"}, None),  # approved, not carried out yet
         ({"approval": "approved", "executed_at": NOW}, None),  # carried out, the recovery check has not answered
         ({"approval": "approved", "recovered": False}, None),  # the executor refused: nothing was tried, nothing learnt
+        # a fix pull request (10.4): its outcome is a human's merge, which the agent never sees
+        ({"plan": plan("CODE_FIX_PR"), "approval": "approved", "executed_at": NOW, "recovered": False}, None),
+        ({"plan": plan("CODE_FIX_PR"), "approval": "rejected"}, "rejected"),
         ({"plan": None}, None),  # escalated: no plan
         ({"root_cause": None}, None),  # no diagnosis
     ],

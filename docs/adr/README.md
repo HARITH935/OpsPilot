@@ -37,4 +37,5 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0030](0030-an-alarm-after-healed.md) | After the second graded run: an alarm after "healed", looks a minute apart, a token budget per look | 2026-12-18 |
 | [0031](0031-plan-and-approval.md) | Phase 10: a rule-based plan, an approval the checkpoint holds, an executor of its own | 2026-12-18 |
 | [0032](0032-executor-recovery-postmortem.md) | Phase 10 PR B: the executor (scale = the HPA's floor, the agent's image), the recovery check, the postmortem | 2026-12-19 |
+| [0033](0033-fix-pull-requests.md) | Phase 10 PR C: fix pull requests, tested in a sandbox Job that reaches nothing, opened by the executor with the workflow's token, unit and web tests only | 2026-12-20 |
 | [0034](0034-incident-memory-and-rag.md) | Phase 11: incident memory and runbook RAG, local Hugging Face embeddings (bge-base → pgvector), nodes call the memory directly, only incidents with an outcome (0033 is Phase 10 PR C's) | 2026-12-20 |

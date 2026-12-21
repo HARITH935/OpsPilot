@@ -62,6 +62,21 @@ if [[ -n ${LANGFUSE_PUBLIC_KEY:-} && -n ${LANGFUSE_SECRET_KEY:-} ]]; then
   extra+=(--set langfuse.keysSecret=agent-langfuse --set "langfuse.environment=${LANGFUSE_TRACING_ENVIRONMENT:-ci}")
   if [[ -n ${LANGFUSE_BASE_URL:-} ]]; then extra+=(--set "langfuse.baseUrl=$LANGFUSE_BASE_URL"); fi
 fi
+# The sandbox for fixes (10.4, ADR 0033), if SANDBOX=true: its image from deploy/k3s/sandbox-up.sh (built from this
+# checkout and loaded into the nodes first). The executor tests fixes there; this commit is where a fix's branch starts.
+if [[ ${SANDBOX:-false} == true ]]; then
+  sandbox_image="opspilot-sandbox:dev-$(git rev-parse --short HEAD)"
+  docker image inspect "$sandbox_image" > /dev/null 2>&1 || { echo "no $sandbox_image: run deploy/k3s/sandbox-up.sh first"; exit 1; }
+  extra+=(--set "executor.sandbox.image=$sandbox_image" --set "executor.sandbox.sourceCommit=$(git rev-parse HEAD)")
+fi
+# The executor's GitHub token (10.4), if EXECUTOR_GITHUB_TOKEN is set: write access to the repo's contents and pull
+# requests, to open a tested fix's pull request. In CI only the remediate runs set it. The same pipe; only the
+# executor's pod reads this Secret (the agent's own, agent-github above, is for its read-only tools).
+if [[ -n ${EXECUTOR_GITHUB_TOKEN:-} ]]; then
+  kubectl create secret generic executor-github --namespace opspilot-agent \
+      --from-file token=<(printf '%s' "$EXECUTOR_GITHUB_TOKEN") --dry-run=client -o yaml | kubectl apply -f -
+  extra+=(--set executor.github.tokenSecret=executor-github)
+fi
 if ! helm upgrade --install --reset-values agent deploy/helm/agent --namespace opspilot-agent \
     --set image.tag="$TAG" ${extra[@]+"${extra[@]}"} --wait --timeout 5m; then
   kubectl describe pods --namespace opspilot-agent -l app.kubernetes.io/name=agent | tail -30 || true
