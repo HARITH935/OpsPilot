@@ -81,6 +81,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}`, a fix to `POST /fixes` and its test run from `GET /fixes/{id}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
 | `app/fixer.py` | writes a fix (10.4): the model picks ≤ 4 files from the service's list, reads them whole from GitHub at the sandbox's commit (`FIX_SOURCE_COMMIT`), answers with search-and-replace edits; each edit checked as the executor will (the service's `src/main` / `src/test` only), sent back once if it doesn't fit |
 | `app/recovery.py` | the `Remediator` thread (every 15 s: carry out waiting plans, sample waiting recoveries, ask about waiting fixes) and the `RecoveryCheck`: pods ready, the SLOs, consumer lag ≤ 50; healthy 3 min → resolved, not within 10 → escalated; a fix's tests without an answer in 20 min count as failed |
+| `app/embedding.py` | text → 768 numbers (11.1, [ADR 0034](../docs/adr/0034-incident-memory-and-rag.md)): `BgeEmbedder` (Hugging Face `BAAI/bge-base-en-v1.5` through sentence-transformers, CPU, loaded on first use from `EMBEDDING_MODEL_DIR`, baked into the image) and a `FakeEmbedder` (hashed words) for tests and the laptop |
+| `app/memory.py` | the memory: pgvector tables `agent_incident_memory` + `agent_runbook_chunks`, cosine search (`<=>`), the rules for what is remembered (only an incident with an outcome: recovered, not recovered, rejected, no action; a fix pull request has none the agent sees), the runbooks cut at their `##` headings and indexed at start (only what changed), and the graph's `store_memory` step; fail-open, `MEMORY_ENABLED=false` turns it off; the same in Python for tests |
 | `app/postmortem.py` | the postmortem as markdown from the incident's fields (timeline, root cause with its evidence, impact, fix, follow-ups): no model, the same every time |
 | [`executor/`](executor/) | the executor's own small app (10.3), the agent's image started as `python -m executor.main` in its own pod: three actions on a named list of objects, a token, the same plan twice acts once; its own Kubernetes client with `patch`. Since 10.4 also `fixes.py` (a fix's files checked, then a ConfigMap and a sandbox Job in `opspilot-sandbox`, its state from the Job and the pod's log) and `github.py` (the pull request: a branch from the sandbox's commit, one commit, the label `opspilot-autofix`) |
 | `app/main.py` | FastAPI: `/healthz/live`, `/healthz/ready`, `/metrics`, `/status`, `GET /api/incidents/{id}`, `POST /api/incidents/{id}/approve` and `/reject`, `POST /graphql`; starts the consumer and the Remediator; settings from the environment; JSON log lines |
@@ -182,11 +184,12 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 ## Commands
 ```bash
-uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 467 tests; the 18 on Postgres + Redis skip here, and 2 without a `timeout` command (macOS)
+uv sync && uv run pytest -q && uv run ruff check . && uv run ruff format --check .   # 500 tests; the 21 on Postgres + Redis skip here, 1 without the embedding model, and 2 without a `timeout` command (macOS)
 uv run pytest -q tests/test_executor.py tests/test_execution.py   # the executor on a fake API; approve → execute → recovery → postmortem (10.3, 10.5)
 uv run pytest -q tests/test_fixes.py tests/test_fixer.py   # fix pull requests (10.4): the executor's side, run.sh with a fake Maven; the fixer, approve → PR
 uv run pytest -q tests/test_cassettes.py tests/test_tracing.py   # whole investigations replayed; tracing, all offline
 uv run pytest -q tests/test_lab_hidden.py tests/test_grading.py  # the lab's switches hidden; the grading rules (9.6)
+uv run pytest -q tests/test_memory.py   # the memory without a model or a database (11.1); with EMBEDDING_MODEL_DIR=<folder> + -m slow it loads the real model
 uv run python grade.py --run <chaos-results folder> [--run ...] --out out/grades   # a chaos run's artifacts, graded
 uv run uvicorn app.main:app --port 9000   # needs PG* pointing at a database and a Kafka (KAFKA_BOOTSTRAP_SERVERS)
 deploy/k3s/agent-up.sh && deploy/k3s/agent-check.sh   # on a kind cluster with the shop (the k8s workflow does it)

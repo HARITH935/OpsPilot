@@ -11,7 +11,8 @@ TAG="dev-$(git rev-parse --short HEAD)"
 IMAGE="ghcr.io/harith935/opspilot-agent:$TAG"
 
 echo "::group::Build $IMAGE"
-docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "$IMAGE" agent
+# The runbooks (11.1, ADR 0034) are a named build context: the memory indexes them at start
+docker build --build-context runbooks=docs/runbooks --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "$IMAGE" agent
 docker image ls "$IMAGE"
 echo "::endgroup::"
 
