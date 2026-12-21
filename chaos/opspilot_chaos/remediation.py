@@ -12,6 +12,9 @@ so the gateway checks the ADMIN role as it would for a person:
 The runner keeps the fault in until that incident has its verdict (recovered or not), so a recovery can only come from
 what the executor did, never from the fault being taken out. A script stands in for the person, and the results say
 so: they record every answer as the stand-in's.
+
+A fix pull request (10.4, ADR 0033) has its verdict once the sandbox's tests are done: a pull request opened (recorded
+here, for a human to review; the stand-in never merges anything) or none. The shop isn't "recovered" by it either way.
 """
 
 from __future__ import annotations
@@ -43,8 +46,9 @@ class Remediation(BaseModel):
     rejected: list[str] = []  # plans turned down: "<incident>: ACTION target"
     status: str | None = None  # the incident's, once its verdict is in
     recovered: bool | None = None  # the agent's verdict: True, False, or None (none within the watch)
-    verdict: str = ""  # the agent's own words: the recovery check's, or why the plan wasn't carried out
+    verdict: str = ""  # the agent's own words: the recovery check's or the sandbox's, or why nothing was carried out
     seconds_to_verdict: float | None = None
+    pull_request: str | None = None  # a fix plan's pull request, once opened (10.4)
 
 
 class Refused(Exception):
@@ -161,8 +165,10 @@ class StandIn:
     def _finish(self, incident: dict[str, Any]) -> None:
         self.record.status = incident.get("status")
         self.record.recovered = bool(incident["recovered"])
-        words = [e["summary"] for e in incident.get("timeline", []) if e.get("step") in ("execute", "verify_recovery")]
+        steps = ("execute", "verify_recovery", "verify_fix")
+        words = [e["summary"] for e in incident.get("timeline", []) if e.get("step") in steps]
         self.record.verdict = words[-1] if words else ""
+        self.record.pull_request = incident.get("pull_request") or None
         self.record.seconds_to_verdict = self._since_the_fault()
         self._log(f"      the agent's verdict: {self.record.status}: {self.record.verdict}")
 
