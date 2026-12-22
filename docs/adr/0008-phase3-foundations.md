@@ -71,3 +71,6 @@ every PR touching an image. **Harith chose a narrow ignore over waiting** (2026-
 - Not chosen: `--ignore-unfixed` (hides every unfixed finding, for good) and the plain `.trivyignore` (no package or
   version filter). Rule for later entries: only with the distribution's own word that the installed version is not
   affected, and Harith's yes.
+- **Removed 2026-12-22, before it expired:** Trivy's data knew the fix within hours. The entry last showed as
+  "ignored" in images run 50033189033 (2026-12-17 10:36 UTC). No later scan listed it, including the six images of
+  2026-12-20. The file stays, with an empty list, because every scan names it.
