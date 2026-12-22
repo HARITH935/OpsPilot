@@ -74,8 +74,17 @@ and the leak's distinguishing shape is memory that climbs at steady traffic.
   still lets "transient" through there is checked on real data.
 - Up to 8 more Prometheus questions per look, each answered in milliseconds. The evidence grows by at most 4 lines and
   their answers, about 1–3k tokens per prompt, inside the 200 000-token look budget.
-- The recorded investigations (`tests/data/cassettes/pod-kills-healed`, `tests/data/investigation-recorded`) ask
-  questions the old recordings don't have: the k8s workflow records new ones, which replace them (as in 9.7).
+- The CI recording asks questions the old one doesn't have, so the k8s workflow recorded a new one (as in 9.7).
+  **Checked on real data (k8s run 51044470194, 2026-12-22):** Prometheus answered both questions for both alarm
+  signals (HTTP 200, every stat labelled). The gateway's 5xx share read 0 before, at most and now; order-service's
+  restarts 0 to 2.3 in the band (the pod kills), 0 now. Both were back to normal, so "transient" stayed on offer, and the
+  agent again concluded order-service, transient, 0.85, `NO_ACTION` (78,179 tokens, one probe). That recording
+  replaces `tests/data/cassettes/pod-kills-healed`. 9.3's `tests/data/investigation-recorded` stays: its round
+  trips record and replay on the spot.
+- The new recording is the first made with the memory on (11.2), so it holds three runbook sections as evidence. The
+  replay can't search (that needs the 440 MB embedding model), so `test_cassettes.py` reads which sections CI found and
+  at what distance from the incident, and the real code builds their evidence from the real runbooks. The no-model
+  replay leaves memory out, because without a model nothing is recalled.
 - `pyyaml` is named as a dependency. It was already in the agent's image (through LangChain), so nothing new ships.
 - If features.yaml changes, the agent's copy must change with it, or the agent's tests fail.
 - No guarantee of 8 of 12. The rule removes the most common wrong answer; the model still has to choose the right
