@@ -12,7 +12,7 @@ from typing import Any
 
 from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
-from test_investigation import AT, FakeTools
+from test_investigation import AT, HEALED, FakeTools
 
 from app.graph import build_graph, config, current, run_alert, serializer
 from app.investigation import Context
@@ -141,8 +141,45 @@ def test_a_supported_hypothesis_becomes_the_root_cause_with_its_citations() -> N
     assert {"order-service", "redis"} <= set(schema["root_service"]["enum"])  # redis: from the pods, not Jaeger
     gathered = [e.data_ref for e in state.evidence if not e.summary.startswith("probe ")]  # the probe came later
     assert schema["supporting"]["items"]["enum"] == gathered
-    assert "faulty_release" in schema["category"]["enum"] and len(schema["category"]["enum"]) == 11
+    # 9.9: C05's errors are still out of normal at the alarm's end, so "transient" is not among the 11 categories
+    assert "faulty_release" in schema["category"]["enum"] and len(schema["category"]["enum"]) == 10
+    assert "transient" not in schema["category"]["enum"] and '(Not offered: "transient".' in first.prompt
     assert '"changes": ["env FAULT_ERROR_RATE' in first.prompt  # the tools' answers, not only the summaries
+
+
+def test_transient_is_not_offered_while_an_alarm_signal_is_still_out() -> None:
+    """9.9 (ADR 0035): five of the third graded run's nine misses said "transient" while the fault went on. Code reads
+    the alarm's signals against their normal before it; one still out of normal and not recovering takes "transient"
+    off the schema, and an answer that names it anyway is dropped like an unknown category."""
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "transient", 0.9, "alarm signal")]},
+    )
+    state = diagnose(model)  # C05's errors: 0 % before, 12 % at the alarm's end
+
+    assert state.ongoing == ["api-gateway.error_share_5xx"]
+    asked = model.asked[0]
+    enum = asked.schema["properties"]["hypotheses"]["items"]["properties"]["category"]["enum"]  # type: ignore[index]
+    assert "transient" not in enum
+    assert "- transient:" not in asked.prompt and "api-gateway.error_share_5xx." in asked.prompt
+    assert state.hypotheses == [] and state.status == "escalated"  # the answer named it anyway: not kept
+    dropped = next(e.summary for e in state.timeline if e.step == "hypotheses")
+    assert "category 'transient' not offered: an alarmed signal is still out of normal" in dropped
+
+
+def test_transient_is_offered_once_the_alarm_signals_are_back_to_normal() -> None:
+    """The same spike, over by the alarm's end (a pod killed and replaced): "transient" may well be the answer."""
+    model = Scripted(
+        lambda r: {"hypotheses": [hypothesis(r, "order-service", "transient", 0.8, "alarm signal")]},
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, "alarm signal")]},
+        PROBE,
+        lambda r: {"reviews": [review(r, "h1", "supported", 0.85, "alarm signal")]},
+    )
+    state = diagnose(model, FakeTools(signal=HEALED))
+
+    assert state.ongoing == [] and "(Not offered" not in model.asked[0].prompt
+    assert state.root_cause is not None and state.root_cause.category == "transient"
+    signal = next(e for e in state.evidence if e.summary.startswith("alarm signal"))
+    assert signal.summary.endswith("at the alarm's end 0 %: back to normal")
 
 
 def test_invented_ids_unknown_services_and_categories_are_dropped() -> None:
@@ -295,7 +332,7 @@ def test_a_later_look_is_told_the_earlier_conclusion_and_sees_its_evidence_in_sh
     llm = Guarded(model, MemoryLedger())
     for event, minutes in (("e1", 0), ("e2", 6)):
         alert = make_alert(event, service="api-gateway", features=("error_share_5xx",), at=timedelta(minutes=minutes))
-        state = run_alert(graph, "inc-1", alert, FakeTools(), llm)
+        state = run_alert(graph, "inc-1", alert, FakeTools(signal=HEALED), llm)  # healed: "transient" is offered
 
     assert state.looks == 2 and len(model.asked) == 8 and state.status == "diagnosed"
     assert state.root_cause is not None and state.root_cause.category == "faulty_release"  # the newest look's
@@ -323,11 +360,12 @@ def look(category: str, verdict: str = "supported") -> list[Step]:
 
 
 def alarms(model: Scripted, *seconds: int, llm: Guarded | None = None) -> IncidentState:
-    """The same service alarming at these offsets (seconds after the first alert), each alert through the graph."""
+    """The same service alarming at these offsets (seconds after the first alert), each alert through the graph. Its
+    signal is back to normal at each alarm's end (9.9), so a scripted "transient" stands where these tests need it."""
     graph, llm = build_graph(InMemorySaver(serde=serializer())), llm or Guarded(model, MemoryLedger())
     for n, s in enumerate(seconds):
         alert = make_alert(f"e{n}", service="api-gateway", features=("error_share_5xx",), at=timedelta(seconds=s))
-        state = run_alert(graph, "inc-1", alert, FakeTools(), llm)
+        state = run_alert(graph, "inc-1", alert, FakeTools(signal=HEALED), llm)
     return state
 
 

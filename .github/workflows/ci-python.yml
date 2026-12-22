@@ -49,7 +49,10 @@ jobs:
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
           for project in loadgen e2e chaos ml agent; do
-            if echo "$changed" | grep -qE "^($project/|\.github/workflows/ci-python\.yml$)"; then
+            own="$project/"
+            # 9.9 (ADR 0035): the agent carries a copy of the detector's features.yaml, and a test keeps the two equal
+            [ "$project" = agent ] && own="agent/|ml/anomaly-detector/features\.yaml$"
+            if echo "$changed" | grep -qE "^($own|\.github/workflows/ci-python\.yml$)"; then
               echo "$project=true" >> "$GITHUB_OUTPUT"
             else
               echo "$project=false" >> "$GITHUB_OUTPUT"

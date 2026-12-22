@@ -9,7 +9,9 @@ and checks hypotheses from it.
   the SLO alert rules). From these the blast radius and the root candidates. The **targets**, the services the
   specialists look at, are the root candidates first, then the alerting services: at most 3.
 - **metrics:** the detector's own features (ml/anomaly-detector export.py --list) for all services at once
-  (`sum by (job)`), so each answer also shows the healthy services to compare with.
+  (`sum by (job)`), so each answer also shows the healthy services to compare with. Since 9.9 (ADR 0035,
+  app/signals.py) also each alarmed signal against its normal before the alarm: back to normal, recovering, or still
+  out of normal; the ones still out keep "transient" off the table (`ongoing`).
 - **logs / traces:** each target's errors grouped by pattern (Loki) and its failing traces (Jaeger), in two windows:
   the last 5 minutes and the 15 minutes before them (9.7). Normal background errors were blamed for faults in the
   first graded run; "new" or "×N before" on each line lets the model tell what started with the trouble.
@@ -41,6 +43,7 @@ from app.dependencies import Link, analyse
 from app.executor_client import Executor
 from app.fixer import Fixer
 from app.llm import Guarded
+from app.signals import band_end, columns_of, no_reading_line, ongoing, read
 from app.state import Alert, Evidence, IncidentState, LookCause, TimelineEntry
 from app.tools import ToolAnswer, Tools
 from mcp_servers.common import iso
@@ -240,7 +243,14 @@ def metrics_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, 
     for what, query in METRICS:
         answer = tools.call("prometheus", "query_promql", {"query": query, "at": iso(at)})
         evidence.append(evidence_of("metrics", answer, at, f"{what}: {_series_line(answer)}"))
-    return _done("metrics_agent", evidence, runtime)
+    readings = []  # 9.9: each alarmed signal before, at its farthest and at the alarm's end
+    for column in columns_of(state.alerts):
+        answers, reading = read(tools, column, at, band_end(state.alerts))
+        line = reading.line() if reading else no_reading_line(column, answers)
+        evidence.append(_joined(answers, at, line))
+        if reading:
+            readings.append(reading)
+    return {**_done("metrics_agent", evidence, runtime), "ongoing": ongoing(readings)}
 
 
 def logs_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
@@ -443,6 +453,21 @@ def evidence_of(
         data_ref=f"{source}:{digest}",
         timestamp=timestamp or anchor,
         detail=answer.text,
+    )
+
+
+def _joined(answers: list[ToolAnswer], anchor: datetime, summary: str) -> Evidence:
+    """One piece of evidence from several calls that answer one question together (9.9: a signal's two queries):
+    their exact calls and answers joined, one id to cite."""
+    query = " + ".join(a.query for a in answers)
+    digest = hashlib.sha1(f"{query}@{iso(anchor)}".encode()).hexdigest()[:8]
+    return Evidence(
+        source="metrics",
+        summary=summary,
+        query=query,
+        data_ref=f"metrics:{digest}",
+        timestamp=anchor,
+        detail="\n".join(a.text for a in answers),
     )
 
 

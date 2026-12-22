@@ -23,13 +23,16 @@ and sees their evidence as one-line summaries and its own in full. Each look has
 What code enforces, not the model: an answer's shape is a JSON schema in which root_service can only be a service
 the evidence names, category one of the chaos scenarios' categories, and a cited id one of the evidence ids
 (constrained output). Then, again in code: ids that don't exist are removed, a hypothesis left without support is
-rejected, "unsure" can't count as confident. If the model can't be asked (kill switch, budget, an error), the
-incident is escalated and the reason is on its timeline: the agent never guesses without the model.
+rejected, "unsure" can't count as confident. Since 9.9 (ADR 0035): while an alarmed signal is still out of normal
+and not recovering (app/signals.py), "transient" is not among the categories offered at all. If the model can't be
+asked (kill switch, budget, an error), the incident is escalated and the reason is on its timeline: the agent never
+guesses without the model.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from langgraph.runtime import Runtime
@@ -52,14 +55,15 @@ MAX_HYPOTHESES = 3
 CATEGORIES = {
     "config_error": "a setting has a wrong value (an environment variable, a URL, a file path, a key or secret): the "
     "code is fine, the value isn't, whether a rollout brought it or not",
-    "code_bug": "a defect in code that was already running (e.g. a memory leak, an exception on some path): the "
-    "previous version would do it too",
+    "code_bug": "a defect in code that was already running (e.g. a memory leak: memory that keeps growing at steady "
+    "traffic until the process is killed; an exception on some path): the previous version would do it too",
     "faulty_release": "a new version of the code (a new image or build) misbehaves: errors or slowness begin with its "
     "rollout, and no wrong setting explains them",
     "missing_index": "the database lacks an index a query needs: slow queries, latency growing with data",
     "misconfigured_pool": "a pool (database connections, threads) is set too small: requests wait for a connection",
     "slow_consumer": "a message consumer falls behind: Kafka lag grows",
-    "resource_saturation": "CPU or memory is exhausted: throttling, slowness, out-of-memory kills",
+    "resource_saturation": "CPU or memory is exhausted by the load: throttling, slowness, out-of-memory kills that "
+    "come with more traffic and that more replicas would relieve",
     "network_latency": "the network between components is slow: latency without errors in the services' own work",
     "dependency_down": "a dependency the shop runs (a database, a cache, the message broker) is unreachable or gone",
     "external_dependency": "an outside provider the shop calls (e.g. the payment provider) fails or is slow: the "
@@ -88,6 +92,10 @@ not why.
 - Check whether the trouble is still going on. If the metrics show the services healthy at the alert's moment (no 5xx, \
 normal latency, pods ready, no restarts in the window), a hypothesis about an ongoing fault must explain that; a \
 disruption that healed by itself (e.g. pods replaced) is "transient".
+- Evidence named "alarm signal" compares each signal the detector alarmed on with its normal range in the 10 minutes \
+before the first alarm: back to normal, recovering, or still out of normal at the alarm's end. Still out of normal \
+means the trouble is going on. A signal that keeps rising while the traffic stays about the same points at something \
+that accumulates (memory that is never freed, a growing backlog), not at more load.
 - Warnings while a process starts (connections retried during boot, probes failing until it is ready) are normal \
 unless they continue.
 - Logs and traces come in two windows: the last 5 minutes up to the alert's moment, and the 15 minutes before them. \
@@ -113,19 +121,19 @@ MEMORY_NOTE = (
 
 # ── Nodes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def hypotheses(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
-    services, ids = known_services(state), [e.data_ref for e in state.evidence]
+    services, ids, allowed = known_services(state), [e.data_ref for e in state.evidence], categories_for(state)
     prompt = (
-        f"{_header(state)}\n\nCategories:\n{_categories()}\n\n{_evidence(state)}\n\n"
+        f"{_header(state)}\n\nCategories:\n{_categories(state)}\n\n{_evidence(state)}\n\n"
         f"Form 1 to {MAX_HYPOTHESES} root-cause hypotheses, the most likely first."
     )
-    request = LlmRequest("hypotheses", SYSTEM, prompt, schema=_hypotheses_schema(services, ids))
+    request = LlmRequest("hypotheses", SYSTEM, prompt, schema=_hypotheses_schema(services, ids, list(allowed)))
     try:
         answer = _llm(runtime).ask(request, look_tokens(state))
     except LlmUnavailable as e:
         return _step(runtime, "hypotheses", f"no hypotheses: {e}", hypotheses=[])
     found, notes = [], []
     for n, raw in enumerate(_objects(answer.data, "hypotheses")[:MAX_HYPOTHESES], start=1):
-        h, note = _grounded(f"h{n}", raw, raw, services, set(ids))
+        h, note = _grounded(f"h{n}", raw, raw, services, set(ids), allowed)
         if note:
             notes.append(note)
         if h is not None:
@@ -174,7 +182,7 @@ def verifier(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
         if review.get("verdict") == "refuted":
             notes.append(f"{h.id} refuted: {clip(str(review.get('reason', '')), 160)}")
             continue
-        checked, note = _grounded(h.id, h.model_dump(), review, services, set(ids))
+        checked, note = _grounded(h.id, h.model_dump(), review, services, set(ids), categories_for(state))
         if checked is None:
             notes.append(note)
             continue
@@ -318,18 +326,32 @@ def known_services(state: IncidentState) -> list[str]:
     return sorted(name for name in names if isinstance(name, str) and name)
 
 
+def categories_for(state: IncidentState) -> dict[str, str]:
+    """The categories the model may choose: all, except "transient" while an alarmed signal is still out of normal
+    and not recovering (9.9, ADR 0035): a fault that goes on has not healed by itself."""
+    if not state.ongoing:
+        return CATEGORIES
+    return {name: meaning for name, meaning in CATEGORIES.items() if name != "transient"}
+
+
 def _grounded(
-    hid: str, base: dict[str, Any], answer: dict[str, Any], services: list[str], ids: set[str]
+    hid: str,
+    base: dict[str, Any],
+    answer: dict[str, Any],
+    services: list[str],
+    ids: set[str],
+    categories: Mapping[str, str] = CATEGORIES,
 ) -> tuple[Hypothesis | None, str]:
-    """A hypothesis from the model's answer, if it stands: cited ids that exist, a known service and category, at
-    least one piece of supporting evidence. Otherwise None and why."""
+    """A hypothesis from the model's answer, if it stands: cited ids that exist, a known service and an offered
+    category, at least one piece of supporting evidence. Otherwise None and why."""
     supporting = [i for i in _list(answer.get("supporting")) if i in ids]
     contradicting = [i for i in _list(answer.get("contradicting")) if i in ids]
     service, category = base.get("root_service"), base.get("category")
     if service not in services:
         return None, f"{hid}: unknown service {service!r}"
-    if category not in CATEGORIES:
-        return None, f"{hid}: unknown category {category!r}"
+    if category not in categories:
+        why = "not offered: an alarmed signal is still out of normal" if category in CATEGORIES else "unknown"
+        return None, f"{hid}: category {category!r} {why}"
     if not supporting:
         return None, f"{hid}: cites no evidence that exists"
     if all(i.startswith("memory:") for i in supporting):  # 11.2: background can't carry a claim by itself
@@ -350,14 +372,14 @@ def _grounded(
     return h, ""
 
 
-def _hypotheses_schema(services: list[str], ids: list[str]) -> dict[str, Any]:
+def _hypotheses_schema(services: list[str], ids: list[str], categories: list[str]) -> dict[str, Any]:
     cite = {"type": "array", "items": {"type": "string", "enum": ids}}
     hypothesis = {
         "type": "object",
         "properties": {
             "statement": {"type": "string", "description": "the root cause in one or two sentences"},
             "root_service": {"type": "string", "enum": services},
-            "category": {"type": "string", "enum": list(CATEGORIES)},
+            "category": {"type": "string", "enum": categories},
             "confidence": {"type": "number", "minimum": 0, "maximum": 1},
             "supporting": cite,
             "contradicting": cite,
@@ -448,8 +470,14 @@ def _told(state: IncidentState, summary: str) -> list[str]:
     return [*state.concluded, clip(f"look {state.looks}, at {at}: {summary}", 600)]
 
 
-def _categories() -> str:
-    return "\n".join(f"- {name}: {meaning}" for name, meaning in CATEGORIES.items())
+def _categories(state: IncidentState) -> str:
+    listed = "\n".join(f"- {name}: {meaning}" for name, meaning in categories_for(state).items())
+    if state.ongoing:  # 9.9: said plainly, with the signals, so the model knows why one is missing
+        listed += (
+            '\n(Not offered: "transient". These alarm signals are still out of normal at the alarm\'s end and not '
+            f"recovering, so the trouble is going on: {', '.join(state.ongoing)}.)"
+        )
+    return listed
 
 
 def _render(evidence: list[Evidence], details: bool) -> str:
