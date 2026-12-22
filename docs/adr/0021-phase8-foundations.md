@@ -327,3 +327,67 @@ By the rule above this is a miss, and the rule's consequences apply: no second e
   step (it has now seen the slowest machine), but its day4 number would be a training score; it needs Harith's yes
   and gets no new held-out day.
 
+
+## Addendum 9 (2026-12-22): what the normal days' alarms are, and latency judged against its own recent past (8.7)
+**Why this reopens Phase 8:** Harith, 2026-12-22: "find solution and finish the work", then "go" to a plan whose
+second step is this. Addendum 8 named the road: judge a service against the cluster's own speed, not an absolute
+latency.
+
+**What the false alarms are** (looked at after addendum 8, on the committed days with `model-v1`):
+- **The mechanism.** The daily load's CONFIRMED order-list wave (11:00–19:00, peak at 15:00, 3 in 4 requests a list;
+  `loadgen/daily.py`) is C06's load. Every list counts the ~270k CONFIRMED orders (`ORDER_HISTORY_SEED=300000` and the
+  total that a Spring Data `Page` counts). At the wave's peak the database is near its limit, and near its limit a
+  slightly slower runner makes a much slower shop.
+- **Same load, different runners.** Order-list p95 in minutes 270–300 of segment 3 was 33 / 60 / 37 / 214 ms on days
+  1–4. In the first hour of segment 4 it was 48 / 45 / 106 / 111 ms. Day4's segment-3 runner was only ~1.5× slower in
+  its quiet first hour: the gateway's CPU was 0.067 cores against 0.042–0.047 at the same 40 requests/s, and
+  inventory's p95 was 1.7 ms against 1.0–1.2.
+- **Day4's alarm steps, by the order list's p95 at the step** (any service): no lists 65 of 2,095 (3.10 %); under
+  50 ms 22 of 2,328 (0.95 %); 50–100 ms 37 of 742 (4.99 %); 100 ms or more 375 of 645 (58.14 %). So **75 % of the
+  alarm steps lie in the 11 % of the day when the list took 100 ms or more**. On the rest of the day, 124 of 5,165
+  steps alarm (2.4 %).
+- **So most of these alarms mark real slowness.** A normal day on a slower runner reached a p95 of 214 ms (275 ms in its
+  worst 10 minutes; the SLO is 300 ms). The detector is right that the shop is slow; the slowness just isn't a fault.
+  The same mechanism explains main's C06 failure of 2026-12-21 ("overloaded before the fault").
+- **Why more data or a higher line can't fix an absolute latency.** In the graded run, C03 (a dropped index) raised the
+  order list's p95 from 1.6 ms to ~21 ms (`C03.json`). That is less than a normal afternoon on a slow runner, but
+  ×13 against its own recent past.
+
+**The idea:** judge the latency-like features against their own recent past instead of on a fixed scale.
+- **The formula.** `value_t = log((x_t + k) / (base_t + k))`, where `base_t` is the median of x's positive values in
+  the 120 steps (30 min) before t, or 0 when fewer than 20 of them are positive.
+- **Which features, and k.** k is 5 ms for the HTTP latencies (`latency_p95_s`, `latency_p99_s`, `order_list_p95_s`),
+  0.5 s for `saga_p95_s` and 1 ms for `db_wait_s`. All other features stay as they are.
+- **Positive values only,** because 0 there means "nothing happened": no request, the gap between waves, or the lab's
+  idle time between scenarios.
+- **Why k.** It softens small numbers, so a quiet hour's 2 → 4 ms doesn't count as ×2.
+- **A step without 30 minutes of history has no value** (a gap). In training that is each segment's first 30 minutes;
+  serving would fetch 30 more minutes of history.
+
+**A pilot, declared.** Scratchpad copies of the four days, transformed this way, with each segment's first 30 minutes
+cut (a raw copy was cut the same way). order-service and api-gateway were trained on days 1–3 with the unchanged recipe
+and scored on day4:
+
+| features | api-gateway | order-service | either |
+|---|---|---|---|
+| unchanged | 8.20 % | 9.25 % | 10.52 % |
+| judged against their recent past | 0.40 % | 1.27 % | 1.63 % |
+
+Day4 had already been looked at, and this was 2 of 4 services. The pilot only decided that the test below is worth
+running.
+
+**The rule (fixed here, before the run):**
+- **The test: leave one day out over days 1–4.** Train on three days, score the fourth, each day once, all four
+  services.
+- **What stays fixed:** the recipe, the epoch cap, patience and seed, the line (99.5th percentile), the newest minute and
+  3 in a row. The transform and its constants stay exactly as above.
+- **Both recipes run on the same cut days,** so their numbers compare.
+- **Pass:** with the new features, the any-service false-alarm rate is **under 5 % on every held-out day** (the worst
+  fold, not the average).
+- Nothing above changes once a fold has been seen. Whatever the result, it is reported next to addenda 5 and 8.
+- **What a pass would not show.** The design was made after looking at all four days and one pilot fold, so these
+  numbers are informed by the design. The unbiased tests are a fresh normal day (day5) and the 12 scenarios graded
+  again (detection ≥ 10 of 12 by ADR 0023's rules). Both are CI runs, and a `model-v2` would change the detector that
+  serving uses, so each waits for Harith's yes.
+- **If it fails,** the road left is the normal day itself: a peak that leaves the database headroom, or an order list
+  that doesn't count 270k rows. That needs new normal days, which is Harith's call.
