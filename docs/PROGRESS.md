@@ -3,7 +3,7 @@
 > Live checklist. Update after every step.
 > Legend: `[x]` done · `[ ]` todo · `[~]` in progress
 
-**Current phase:** 11 — Incident Memory & RAG (Phase 10 closed 2026-12-21, both acceptance items missed: see its acceptance) (Phase 5 re-scoped: no cloud VM, published from CI + GitHub Pages after Phase 12 — [ADR 0016](adr/0016-publish-without-a-cloud-vm.md)) (Phase 0 complete 2026-10-30 · Phase 1 complete 2026-11-01 · Phase 2 complete 2026-11-04 · Phase 3 complete 2026-11-09 · Phase 4 complete 2026-11-13 · Phase 6 complete 2026-12-08 · Phase 7 complete 2026-12-10 · Phase 8 closed 2026-12-14, one target missed · Phase 9 closed 2026-12-19, its target missed · Phase 10 closed 2026-12-21, its acceptance missed)
+**Current phase:** 11 — Incident Memory & RAG (Phase 10 closed 2026-12-21, both acceptance items missed: see its acceptance; Phase 9 reopened 2026-12-22 for 9.9, the fix of its most common wrong answer) (Phase 5 re-scoped: no cloud VM, published from CI + GitHub Pages after Phase 12 — [ADR 0016](adr/0016-publish-without-a-cloud-vm.md)) (Phase 0 complete 2026-10-30 · Phase 1 complete 2026-11-01 · Phase 2 complete 2026-11-04 · Phase 3 complete 2026-11-09 · Phase 4 complete 2026-11-13 · Phase 6 complete 2026-12-08 · Phase 7 complete 2026-12-10 · Phase 8 closed 2026-12-14, one target missed · Phase 9 closed 2026-12-19, its target missed · Phase 10 closed 2026-12-21, its acceptance missed)
 
 ---
 
@@ -203,6 +203,9 @@
   - [x] 9.8a The fixes ([ADR 0030](adr/0030-an-alarm-after-healed.md)): the token budget per look (200 000, ≤ 600 000 an incident); an alarm after a "transient" conclusion starts a look, told why; no look within 60 s of the last (the alarms wait for the next); why each look began on the timeline
   - [x] 9.8b The third graded run ([50260201359](https://github.com/HARITH935/OpsPilot/actions/runs/50260201359), dispatched when the PR was green, Harith's "start when green"): **3 of 12 correct** (C01, C05, C10), right service 7 of 12; results beside runs 1 and 2 ([chaos-2026-12-18](../agent/results/chaos-2026-12-18/README.md))
   - [x] 9.8c The 60 s wait withdrawn after the third run (it cost C03 its root service), decisions 1 and 2 kept; Phase 9 closed with its target missed ([ADR 0030](adr/0030-an-alarm-after-healed.md) addendum 2)
+- [ ] 9.9 **Phase 9 reopened** (Harith, 2026-12-22: "find solution and finish the work", then "go"; [ADR 0035](adr/0035-still-out-of-normal.md)): "transient" was the most common wrong answer (5 of run 3's 9 misses) and cost 10.4c both fix PRs, while the faults were still going on
+  - [~] 9.9a The code: each alarmed signal against its normal before the alarm (`app/signals.py`: the detector's own PromQL, two queries at the alarm's moment: back to normal, recovering, or still out of normal, rising or falling) as evidence; "transient" not offered while one is still out (start-up signals excepted); code_bug vs resource_saturation told apart by the leak's shape; the CI recordings re-recorded
+  - [ ] 9.9b One graded run on the same rules (ADR 0027), then one remediate run on C02, C03, C07 — Gemini quota: ask first
 - **Acceptance:** [ ] correct root cause with cited evidence on ≥ 8/12 scenarios (first graded run: **2 of 12, missed**; second, after 9.7: **3 of 12, missed**; third, after 9.8: **3 of 12, missed**)
 
 ## Phase 10 — Autonomous Remediation
