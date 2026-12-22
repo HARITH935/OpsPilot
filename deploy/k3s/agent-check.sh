@@ -41,7 +41,7 @@ until_true "/api/incidents/$incident" ".severity == \"SEV1\" and ($rounds) == 1"
 get "/api/incidents/$incident" | jq -c '{severity, affected_services, root_candidates, blast_radius, investigated,
   timeline: [.timeline[] | "\(.step): \(.summary[:160])"]}'
 get "/api/incidents/$incident" | jq -e --arg status "$status" '
-    ([.evidence[].source] | unique) == ["changes", "k8s", "logs", "metrics", "traces"]
+    ([.evidence[].source] | unique | map(select(. != "memory"))) == ["changes", "k8s", "logs", "metrics", "traces"]
     and (["changes_agent", "dependency_analysis", "gather", "k8s_agent", "logs_agent", "metrics_agent",
       "traces_agent", "triage"] - [.timeline[].step]) == []
     and .status == $status and (.root_candidates | length) >= 1' > /dev/null \

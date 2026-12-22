@@ -66,9 +66,17 @@ echo "$incident_json" | jq -r '.timeline[] | "  \(.step): \(.summary[:400])"'
 echo "$incident_json" | jq -c '{root_candidates, blast_radius, investigated, status, token_usage, probes}'
 
 # ── 1. finished, every tool answering ─────────────────────────────────────────────────────────────────────────────
-sources=$(echo "$incident_json" | jq -c '[.evidence[].source] | unique')
+# The five tool servers' sources; "memory" (11.2) is the runbooks and earlier incidents, not a tool: checked on its own below
+sources=$(echo "$incident_json" | jq -c '[.evidence[].source] | unique | map(select(. != "memory"))')
 if [[ $sources == '["changes","k8s","logs","metrics","traces"]' ]]; then ok "evidence from every source: $sources"
 else bad "evidence from $sources, want changes, k8s, logs, metrics, traces"; fi
+# 11.2: on the way to the model the agent recalls runbook sections (step recall_memory): they are in the evidence, with
+# their text and the query used, as ids the model could cite. Without a model the look ends before it.
+if [[ $llm == true ]]; then
+  if echo "$incident_json" | jq -e '[.evidence[] | select(.source == "memory" and (.data_ref | test("^memory:C[0-9]+:")) and (.query | length > 0))] | length >= 1' > /dev/null
+  then ok "runbook sections recalled as evidence: $(echo "$incident_json" | jq -r '[.evidence[] | select(.source == "memory") | .data_ref] | join(", ")')"
+  else bad "no runbook section among the evidence (memory: $(echo "$incident_json" | jq -c '[.timeline[] | select(.step == "recall_memory") | .summary]'))"; fi
+fi
 missing=$(echo "$incident_json" | jq -r '[.evidence[] | select(.summary | startswith("no answer")) | .query] | join("; ")')
 if [[ -z $missing ]]; then ok "every tool answered ($(echo "$incident_json" | jq '.evidence | length') pieces of evidence)"
 else bad "no answer from: $missing"; fi
