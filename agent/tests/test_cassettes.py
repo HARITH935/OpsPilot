@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from test_reasoning import Scripted, hypothesis, review
 
 from app.graph import build_graph, current, run_alert, serializer
 from app.llm import Guarded, LlmRecorder, MemoryLedger, Model, ReplayModel
+from app.memory import IncidentHit, Memory, RunbookHit, chunks_of, runbook_evidence
 from app.state import Alert, IncidentState
 from app.tools import McpTools
 from mcp_servers.common import REDACTED_EMAIL, Exchange, Replay
@@ -32,7 +34,43 @@ DATA = Path(__file__).parent / "data"
 CASSETTES = sorted(p for p in (DATA / "cassettes").glob("*") if p.is_dir()) if (DATA / "cassettes").is_dir() else []
 
 
-def replay(folder: Path, model: Model | None, record: Path | None = None) -> tuple[IncidentState, dict[str, Replay]]:
+RUNBOOKS = Path(__file__).parents[2] / "docs" / "runbooks"  # what the agent's image copies to RUNBOOKS_DIR
+
+
+class RecordedMemory(Memory):
+    """What CI's memory found (11.2), read back from the incident CI ended with: which runbook sections, at which
+    distance. Finding them needs the embedding model (a 440 MB download), so it is replayed like a tool's answer; the
+    evidence is still made by the real code from the real runbooks, so a runbook changed since the recording shows
+    up as a difference, as a changed answer does."""
+
+    def __init__(self, hits: list[RunbookHit]) -> None:  # no model, no store: nothing is searched
+        self._hits = hits
+
+    def runbook_sections(self, text: str, k: int = 3) -> list[RunbookHit]:
+        return self._hits[:k]
+
+    def similar_incidents(self, text: str, k: int = 3) -> list[IncidentHit]:
+        return []
+
+
+def recorded_memory(incident: dict[str, Any]) -> RecordedMemory | None:
+    """The runbook sections in CI's evidence, in the order found; None when CI's agent recalled nothing."""
+    found = [e for e in incident["evidence"] if e["source"] == "memory"]
+    if not found:
+        return None
+    at = datetime.now(UTC)
+    by_ref = {runbook_evidence(RunbookHit(c, 0.0), "", at).data_ref: c for c in chunks_of(RUNBOOKS)}
+    hits = []
+    for e in found:
+        if e["data_ref"] not in by_ref:  # an earlier incident, or a section no runbook has any more
+            raise AssertionError(f"recalled {e['data_ref']}: not a runbook section here; not replayable")
+        hits.append(RunbookHit(by_ref[e["data_ref"]], float(e["query"].rsplit(" ", 1)[-1])))
+    return RecordedMemory(hits)
+
+
+def replay(
+    folder: Path, model: Model | None, record: Path | None = None, memory: Memory | None = None
+) -> tuple[IncidentState, dict[str, Replay]]:
     """The folder's alert through the real graph, the tools answering from the folder's recordings."""
     alert = Alert.model_validate_json((folder / "alert.json").read_text(encoding="utf-8"))
     http = {}
@@ -41,7 +79,7 @@ def replay(folder: Path, model: Model | None, record: Path | None = None) -> tup
         volatile = getattr(module, "VOLATILE", ())
         http[name] = Replay.from_file(file, volatile) if file.exists() else Replay([], volatile)
     servers = {name: module.build(http[name], clock=http[name].now) for name, module in MODULES.items()}
-    graph = build_graph(InMemorySaver(serde=serializer()))
+    graph = build_graph(InMemorySaver(serde=serializer()), memory=memory)
     incident_id = alert.payload.incident_id
     llm = None
     if model is not None:
@@ -117,7 +155,7 @@ def test_a_changed_prompt_is_not_recorded(tmp_path: Path, monkeypatch: pytest.Mo
 def test_a_cassette_replays_to_the_incident_ci_reached(folder: Path) -> None:
     ci = json.loads((folder / "incident.json").read_text(encoding="utf-8"))
     model = ReplayModel.from_file(folder / "gemini.jsonl")
-    state, http = replay(folder, model)
+    state, http = replay(folder, model, memory=recorded_memory(ci))
 
     details = all("detail" in e for e in ci["evidence"])  # recorded before 12.2b: with the raw answers
     assert summary(state, details) == summary(ci, details)

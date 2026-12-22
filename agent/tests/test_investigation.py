@@ -44,12 +44,26 @@ def series(**values: float) -> dict[str, Any]:
     return {"series": [{"labels": {"job": job.replace("_", "-")}, "last": v} for job, v in values.items()]}
 
 
+# 9.9: an alarmed signal's reading (app/signals.py), C05's shape: the gateway's 5xx share was 0 before, is 12 % now
+STILL_OUT = {"low": 0.0, "high": 0.002, "now": 0.12, "max": 0.13, "min": 0.0, "slope": 0.0}
+HEALED = {**STILL_OUT, "now": 0.0}  # the same spike, over by the alarm's end: "transient" stays offered
+
+
+def stats(**values: float) -> dict[str, Any]:
+    return {"series": [{"labels": {"stat": name}, "last": v} for name, v in values.items()]}
+
+
 class FakeTools:
     """Answers like the real servers' structured answers; records every call. Thread-safe: specialists run at once."""
 
-    def __init__(self, fail: set[tuple[str, str]] = frozenset()) -> None:  # type: ignore[assignment]
+    def __init__(
+        self,
+        fail: set[tuple[str, str]] = frozenset(),  # type: ignore[assignment]
+        signal: dict[str, float] = STILL_OUT,
+    ) -> None:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self._fail = fail
+        self._signal = signal
         self._lock = threading.Lock()
 
     def call(self, server: str, tool: str, args: Mapping[str, Any]) -> ToolAnswer:
@@ -77,6 +91,8 @@ class FakeTools:
                 return series(api_gateway=0.12, order_service=0.30, inventory_service=0.0, payment_service=0.0)
             case "prometheus", "query_promql" if args["query"] == SLO_LATENCY:
                 return series(api_gateway=0.21, order_service=0.18, inventory_service=0.02, payment_service=0.03)
+            case "prometheus", "query_promql" if '"stat"' in args["query"]:  # 9.9: an alarmed signal's reading
+                return stats(**self._signal)
             case "prometheus", "query_promql":
                 return series(order_service=1.0, api_gateway=2.0)
             case "loki", "top_errors" if args["service"] == "order-service":
@@ -166,10 +182,17 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     assert pods.summary.startswith("1 of 2 pods not well (1 finished run-once pods left out): order-service-7d9-x1")
     alert = next(e for e in state.evidence if e.data_ref.startswith("alert:"))
     assert "api-gateway.error_share_5xx 100× its normal error" in alert.summary
+    signal = next(e for e in state.evidence if e.summary.startswith("alarm signal"))  # 9.9
+    assert signal.summary == (
+        "alarm signal api-gateway.error_share_5xx: normal 0 % to 0.2 % in the 10 min before the first alarm; "
+        "farthest since then 13 %; at the alarm's end 12 %: still out of normal, not recovering"
+    )
+    assert state.ongoing == ["api-gateway.error_share_5xx"]  # so "transient" won't be offered
 
     asked = {(s, t) for s, t, _ in tools.calls}
     assert ("kubernetes", "get_logs") in asked  # order-service restarted: its log before the restart
-    assert sum(1 for s, t, _ in tools.calls if (s, t) == ("prometheus", "query_promql")) == 2 + len(METRICS)
+    # 2 for the dependency analysis, the metrics, and (9.9) one reading per alarmed signal
+    assert sum(1 for s, t, _ in tools.calls if (s, t) == ("prometheus", "query_promql")) == 2 + len(METRICS) + 2
     assert all(a.get("at", AT) == AT for _, _, a in tools.calls)
     ends = {(t, a["minutes"], a["end"]) for _, t, a in tools.calls if t in ("top_errors", "find_error_traces")}
     assert ends == {

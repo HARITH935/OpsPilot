@@ -71,3 +71,11 @@ every PR touching an image. **Harith chose a narrow ignore over waiting** (2026-
 - Not chosen: `--ignore-unfixed` (hides every unfixed finding, for good) and the plain `.trivyignore` (no package or
   version filter). Rule for later entries: only with the distribution's own word that the installed version is not
   affected, and Harith's yes.
+- **Removed 2026-12-22, before it expired:** Trivy's data knew the fix within hours. The entry last showed as
+  "ignored" in images run 50033189033 (2026-12-17 10:36 UTC). No later scan listed it, including the six images of
+  2026-12-20. The file stays, with an empty list, because every scan names it.
+- **A real finding is fixed, not ignored (2026-12-22).** Re-scanning every image for that removal found
+  CVE-2026-118028 (CRITICAL) in the embedded Tomcat 11.0.27 of all four Java services. Unlike the CVE above, it was
+  really there, and 11.0.29 fixes it. `services/pom.xml` pins `tomcat.version` to 11.0.30, the version Spring Boot
+  4.1.4 picks. Only Tomcat is pinned: moving Spring Boot itself would also move about 40 libraries, Spring Security
+  among them, a change to ask about first. Remove the pin with the next Spring Boot upgrade.

@@ -39,3 +39,4 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0032](0032-executor-recovery-postmortem.md) | Phase 10 PR B: the executor (scale = the HPA's floor, the agent's image), the recovery check, the postmortem | 2026-12-19 |
 | [0033](0033-fix-pull-requests.md) | Phase 10 PR C: fix pull requests, tested in a sandbox Job that reaches nothing, opened by the executor with the workflow's token, unit and web tests only | 2026-12-20 |
 | [0034](0034-incident-memory-and-rag.md) | Phase 11: incident memory and runbook RAG, local Hugging Face embeddings (bge-base → pgvector), nodes call the memory directly, only incidents with an outcome (0033 is Phase 10 PR C's) | 2026-12-20 |
+| [0035](0035-still-out-of-normal.md) | Phase 9 reopened (9.9): each alarm signal against its normal before the alarm; "transient" not offered while one is still out of normal | 2026-12-22 |
