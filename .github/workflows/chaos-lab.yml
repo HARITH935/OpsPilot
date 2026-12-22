@@ -25,6 +25,10 @@ on:
         description: "Phase 10's acceptance: the stand-in for the admin, the sandbox, the token that can write"
         type: boolean
         default: false
+      memory:
+        description: '"false": the agent without its incident memory (11.3); anything else: with it'
+        type: string
+        default: "true"
 
 jobs:
   lab:
@@ -113,6 +117,7 @@ jobs:
           SANDBOX: ${{ inputs.remediate }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AGENT_LLM_OFF: ${{ inputs.grade != 'true' && !inputs.remediate }}
+          AGENT_MEMORY: ${{ inputs.memory }}
           LANGFUSE_PUBLIC_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_PUBLIC_KEY || '' }}
           LANGFUSE_SECRET_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_SECRET_KEY || '' }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
