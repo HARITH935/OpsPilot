@@ -35,6 +35,19 @@ An empty cell in the export means "no data at that moment" (no request in the la
 with **no data at all** in the whole range means a wrong query or something not scraped: the export fails (exit 1)
 so it's found before a 24 h collection, not after.
 
+**Judged against their own recent past (step 8.7, [ADR 0021](../../docs/adr/0021-phase8-foundations.md) addendum 9).**
+The latency-like features are not read on a fixed scale:
+- **The features:** `latency_p95_s`, `latency_p99_s`, `order_list_p95_s`, `saga_p95_s` and `db_wait_s`.
+- **The formula:** each becomes `log((x + k) / (base + k))`. `base` is the median of its positive values in the 30
+  minutes before, and `k` is 5 ms, 0.5 s or 1 ms (`relative:` in the file).
+- **Why:** a slow CI machine's busy afternoon then reads ~0, while C03's jump from 1.6 to 21 ms in a minute stands out,
+  although 21 ms is less than a slow afternoon.
+- **Where it happens:** in one function, `dataset.judged_against_recent`, which training, `evaluate.py` and serving
+  share. A segment's first 30 minutes are only history, and serving fetches them in addition.
+- **The file goes with the models.** `train.py` saves the `features.yaml` it trained with next to the models, and
+  `evaluate.py` and `release.py` use that copy. So a model is never scored on numbers made by a newer rule.
+  `model-v1`'s file has no `relative:` section, so it runs exactly as before.
+
 ## Run it
 ```bash
 uv sync
