@@ -137,9 +137,13 @@ if [[ $llm == true ]]; then
     if echo "$incident_json" | jq -e '[.timeline[].step] | index("verifier")' > /dev/null
     then ok "reviewed: $(echo "$incident_json" | jq -r '[.timeline[] | select(.step == "verifier")][-1].summary[:400]')"
     else bad "no verifier step"; fi
-    # 9.7: every look checks once before it concludes, a real tool call the model picked
+    # 9.7: every look checks once before it concludes, a real tool call the model picked. Except when the review
+    # refuted every hypothesis: with none left, after_verifier goes straight to conclude (the model's answer varies,
+    # so this run can legitimately end that way; found by PR #146's k8s run, an escalation with 0 probes)
     if echo "$incident_json" | jq -e '[.timeline[].step] | index("probe")' > /dev/null
     then ok "probed: $(echo "$incident_json" | jq -r '[.timeline[] | select(.step == "probe")][0].summary[:300]')"
+    elif echo "$incident_json" | jq -e '(.hypotheses | length) == 0' > /dev/null
+    then ok "no probe needed: the review left no hypothesis (nothing to check)"
     else bad "no probe step"; fi
     if echo "$incident_json" | jq -e '.status == "diagnosed" or .status == "escalated"' > /dev/null
     then ok "concluded ($(echo "$incident_json" | jq -r .status)): $(echo "$incident_json" | jq -r '.timeline[-1].summary[:400]')"
