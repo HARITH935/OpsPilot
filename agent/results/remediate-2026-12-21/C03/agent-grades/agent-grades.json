@@ -1,0 +1,108 @@
+{
+  "grades": [
+    {
+      "id": "C03",
+      "root_service": "order-service",
+      "category": "missing_index",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "order-service",
+      "alert_seconds": 70.2,
+      "incident": "0b4467b2-3dd7-424e-9462-69bcad39fb79",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 729.9,
+      "tokens": 182219,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "0b4467b2-3dd7-424e-9462-69bcad39fb79",
+      "first_alert": "2026-12-21T15:57:02.158248Z",
+      "services": [
+        "order-service",
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C03",
+      "tokens": 182219,
+      "probes": 3
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "2b52e5fa-4042-4e8d-bc5c-741444003475",
+      "first_alert": "2026-12-21T16:22:17.138721Z",
+      "services": [
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C03",
+      "tokens": 38168,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "dea50577-b280-4807-89d5-16d137b32b0c",
+      "first_alert": "2026-12-21T16:28:02.149467Z",
+      "services": [
+        "order-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C03",
+      "tokens": 64315,
+      "probes": 1
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 0,
+    "tokens": 284702,
+    "model_calls": 19,
+    "citations": 32,
+    "citations_found": 32
+  }
+}

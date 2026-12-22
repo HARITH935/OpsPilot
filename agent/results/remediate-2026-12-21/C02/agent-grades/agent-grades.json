@@ -1,0 +1,166 @@
+{
+  "grades": [
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "category": "code_bug",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "escalated",
+      "alert_service": "inventory-service",
+      "alert_seconds": 73.2,
+      "incident": "d4f20b5e-011b-4c8c-ad15-0e36ecca021a",
+      "opened_before": false,
+      "status": "escalated",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.69,
+        "guess": true,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 439.9,
+      "tokens": 10552,
+      "probes": 1
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "a18eac18-35a6-44b7-a407-eb1408b01da8",
+      "first_alert": "2026-12-21T15:52:02.264006Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 44299,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "d4f20b5e-011b-4c8c-ad15-0e36ecca021a",
+      "first_alert": "2026-12-21T15:59:32.222627Z",
+      "services": [
+        "inventory-service"
+      ],
+      "status": "escalated",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.69,
+        "guess": true,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 10552,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "178981d6-36cd-4b03-8e69-9e5479966904",
+      "first_alert": "2026-12-21T16:04:47.240017Z",
+      "services": [
+        "order-service",
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "resource_saturation",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 109259,
+      "probes": 2
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "e3505818-f8ee-4f16-93c2-ed6ff3235c51",
+      "first_alert": "2026-12-21T16:18:32.239227Z",
+      "services": [
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "resource_saturation",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 42899,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "f0aa24ca-5696-4738-b4f9-a1e1deb000e9",
+      "first_alert": "2026-12-21T16:24:32.293562Z",
+      "services": [
+        "order-service",
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "resource_saturation",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 76146,
+      "probes": 2
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "79ba8149-5ade-4b5e-bedf-d5afa7cbcb9d",
+      "first_alert": "2026-12-21T16:32:47.236865Z",
+      "services": [
+        "api-gateway",
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "dependency_down",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 117171,
+      "probes": 2
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 0,
+    "escalated": 1,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": null,
+    "incidents": 6,
+    "false_alarm_incidents": 1,
+    "tokens": 400326,
+    "model_calls": 33,
+    "citations": 34,
+    "citations_found": 34
+  }
+}
