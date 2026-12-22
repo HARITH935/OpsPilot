@@ -27,6 +27,11 @@
              Remove both once kafka-clients ships these versions or newer itself. -->
         <snappy-java.version>1.1.10.9</snappy-java.version>
         <lz4-java.version>1.11.4</lz4-java.version>
+        <!-- Security fix for the embedded Tomcat that Spring Boot 4.1.2 picks (11.0.27), found by Trivy on 2026-12-22:
+             CVE-2026-118028 (CRITICAL, RewriteValve rules), fixed in 11.0.29. 11.0.30 is what Spring Boot 4.1.4 picks.
+             Pinned alone, instead of moving Spring Boot itself, so that nothing else (Spring Security above all) changes
+             with it. Remove this line once Spring Boot is 4.1.4 or newer. -->
+        <tomcat.version>11.0.30</tomcat.version>
     </properties>
 
     <!-- Versions only (nothing is added to a module until it lists the dependency itself) -->
