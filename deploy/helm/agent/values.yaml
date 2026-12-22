@@ -48,6 +48,11 @@ llm:
   lookTokens: 200000                # per look (ADR 0030), ≤ 3 looks an incident: ~25 pieces of evidence read ~4 times
   dailyTokens: 3000000              # per day (UTC), all incidents together
 
+# Incident memory (Phase 11, ADR 0034): the runbooks and earlier incidents recalled as background evidence. On by default.
+# false = no recall and nothing stored: 11.3 runs each scenario with it on and off to measure whether it helps.
+memory:
+  enabled: true
+
 # Tracing to Langfuse Cloud (9.5): every incident one trace. Without the Secret nothing is traced or sent.
 langfuse:
   keysSecret: ""                    # e.g. agent-langfuse, with the keys public-key and secret-key

@@ -1,6 +1,7 @@
+import { DecisionPanel, LiveDecision } from '../components/DecisionPanel'
 import { Provenance } from '../components/Provenance'
 import { SeverityBadge, StatusText } from '../components/IncidentBadges'
-import { capabilities } from '../lib/auth'
+import { decisionMode } from '../lib/decision'
 import {
   alternatives,
   confidencePercent,
@@ -117,10 +118,11 @@ function Truth({ incident }: { incident: Incident }) {
   )
 }
 
-// Approve / Reject are the only commands; nothing can plan a remediation before Phase 10, so they are off, and the page
-// says why instead of hiding them
-function Decision({ incident, viewer }: { incident: Incident; viewer: Viewer }) {
-  const mayApprove = capabilities(viewer).approve
+// Approve / Reject are the only commands (Phase 10.2). A recording has nothing real to answer, so there they stay off
+// and say why; a live incident reads its plan's state from the agent and offers them to an admin only
+const noAnswer = (): void => undefined // a panel without a live plan has no button that can be pressed
+
+function Decision({ incident, viewer, live }: { incident: Incident; viewer: Viewer; live: boolean }) {
   return (
     <section aria-label="Remediation" className={card}>
       <h2 className={heading}>Remediation</h2>
@@ -132,28 +134,18 @@ function Decision({ incident, viewer }: { incident: Incident; viewer: Viewer }) 
           <p className="mt-1 text-slate-300">{incident.plan.rationale}</p>
         </div>
       ) : (
-        <p className="mt-2 text-sm text-slate-300">No remediation plan: the agent does not plan fixes yet (Phase 10).</p>
+        <p className="mt-2 text-sm text-slate-300">No remediation plan for this incident (yet).</p>
       )}
-      <div className="mt-3 flex items-center gap-3">
-        <button type="button" disabled className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-500">
-          Approve
-        </button>
-        <button type="button" disabled className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-500">
-          Reject
-        </button>
-        <span className="text-xs text-slate-500">
-          {incident.plan === null
-            ? 'Nothing to approve yet.'
-            : mayApprove
-              ? 'Approving arrives with Phase 10.'
-              : 'Only an admin can approve, after logging in.'}
-        </span>
-      </div>
+      {live && incident.plan ? (
+        <LiveDecision incidentId={incident.id} plan={incident.plan} viewer={viewer} />
+      ) : (
+        <DecisionPanel mode={decisionMode({ plan: incident.plan, live, state: { status: 'loading' }, viewer })} busy={null} result={null} onDecide={noAnswer} />
+      )}
     </section>
   )
 }
 
-function Body({ incident, viewer }: { incident: Incident; viewer: Viewer }) {
+function Body({ incident, viewer, live }: { incident: Incident; viewer: Viewer; live: boolean }) {
   const others = alternatives(incident)
   return (
     <>
@@ -209,7 +201,7 @@ function Body({ incident, viewer }: { incident: Incident; viewer: Viewer }) {
         )}
       </section>
 
-      <Decision incident={incident} viewer={viewer} />
+      <Decision incident={incident} viewer={viewer} live={live} />
 
       <section aria-label="Evidence">
         <h2 className={heading}>Evidence ({incident.evidence.length})</h2>
@@ -271,7 +263,7 @@ export function IncidentDetail({ source, viewer }: { source: IncidentViewSource;
         {state.status === 'ready' && (
           <>
             <Provenance provenance={state.data.provenance} />
-            <Body incident={state.data.incident} viewer={viewer} />
+            <Body incident={state.data.incident} viewer={viewer} live={state.data.provenance.kind === 'live'} />
           </>
         )}
       </div>

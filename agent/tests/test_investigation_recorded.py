@@ -97,7 +97,8 @@ def test_without_the_model_the_same_alert_gathers_the_same_evidence(
         answer = (lambda e: e["detail"]) if detailed else (lambda e: "")
         return {(e["source"], e["query"], e["summary"], e["data_ref"], answer(e)) for e in evidence}
 
-    gathered = [e for e in ci["evidence"] if not e["summary"].startswith("probe ")]  # the probes were the model's
+    # The probes were the model's; what memory recalled (11.2) is found only on the way to a model: test_cassettes.py
+    gathered = [e for e in ci["evidence"] if not e["summary"].startswith("probe ") and e["source"] != "memory"]
     assert pieces([e.model_dump(mode="json") for e in state.evidence]) == pieces(gathered)
     assert not [e.query for e in state.evidence if e.summary.startswith("no answer")]
 

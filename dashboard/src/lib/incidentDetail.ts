@@ -63,7 +63,7 @@ function parseTimeline(data: unknown): TimelineEntry {
   return { at: data.at, step: data.step, summary: data.summary }
 }
 
-function parsePlan(data: unknown): RemediationPlan | null {
+export function parsePlan(data: unknown): RemediationPlan | null {
   if (data === null || data === undefined) return null
   if (!isObject(data) || typeof data.action !== 'string' || typeof data.target !== 'string' || typeof data.rationale !== 'string') {
     throw new Error('plan: needs action, target and rationale')
