@@ -1,4 +1,4 @@
-import type { IncidentList, IncidentStatus, IncidentSummary, RecordedTruth, Severity } from '../types/incidents'
+import type { IncidentList, IncidentStatus, IncidentSummary, RecordedRun, RecordedTruth, Severity } from '../types/incidents'
 import { isObject, parseProvenance, postGraphql } from './healthSource'
 
 // Where the Incidents list gets its rows: the agent's GraphQL through the gateway (live) or a recording (the Pages
@@ -28,6 +28,15 @@ function parseSeverity(value: unknown): Severity | null {
   return severity
 }
 
+function parseRun(value: unknown): RecordedRun | null {
+  if (!isObject(value)) return null
+  const { kind, name, url, commit } = value
+  if ((kind !== 'graded' && kind !== 'remediation') || typeof name !== 'string' || typeof url !== 'string' || typeof commit !== 'string') {
+    throw new Error('incident: a recorded run needs kind (graded / remediation), name, url and commit')
+  }
+  return { kind, name, url, commit }
+}
+
 function parseTruth(value: unknown): RecordedTruth | undefined {
   if (!isObject(value)) return undefined
   if (typeof value.cluster !== 'string') throw new Error('incident: a recorded truth needs its cluster')
@@ -41,6 +50,7 @@ function parseTruth(value: unknown): RecordedTruth | undefined {
     agentCategory: stringOrNull(value.agentCategory),
     graded: value.graded === true,
     outcome: stringOrNull(value.outcome),
+    run: parseRun(value.run),
   }
 }
 

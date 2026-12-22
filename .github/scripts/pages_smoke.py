@@ -10,7 +10,8 @@ against the real URL. It checks what ADR 0016's acceptance promises about the pu
 - the page and the files it loads (script, stylesheet) answer 200;
 - the four recordings answer, are JSON, and each one says it is a recording and names the CI run and commit it came
   from, as a link to github.com;
-- every recorded incident carries its label (which scenario was injected, what the grader said);
+- every recorded incident carries its label (which scenario was injected, what the grader said) and a link to the
+  CI run it was recorded in (the graded run, or the remediation run);
 - the Chaos Lab lists only scenarios whose `public` is a real boolean true/false (a visitor can never be offered a
   non-public one: the dashboard filters on it, this checks the data it filters).
 
@@ -75,8 +76,15 @@ def check_content(name: str, data: object) -> list[str]:
             problems.append("incidents: the list is empty")
         else:
             for item in incidents:
-                if not isinstance(item, dict) or not isinstance(item.get("recorded"), dict):
-                    problems.append(f"incidents: {item.get('id') if isinstance(item, dict) else item!r} has no recorded label")
+                label = item.get("recorded") if isinstance(item, dict) else None
+                name_of = item.get("id") if isinstance(item, dict) else item
+                if not isinstance(label, dict):
+                    problems.append(f"incidents: {name_of!r} has no recorded label")
+                    continue
+                # each incident links to the CI run it was recorded in (the graded run, or the remediation run)
+                run = label.get("run")
+                if not isinstance(run, dict) or not isinstance(run.get("url"), str) or not RUN_URL.match(run["url"]):
+                    problems.append(f"incidents: {name_of!r} does not link to the CI run it was recorded in")
     if name == "scenarios":
         cards = data.get("scenarios")
         if not isinstance(cards, list) or not cards:

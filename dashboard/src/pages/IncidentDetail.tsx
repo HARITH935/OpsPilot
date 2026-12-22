@@ -4,6 +4,7 @@ import { SeverityBadge, StatusText } from '../components/IncidentBadges'
 import { decisionMode } from '../lib/decision'
 import {
   alternatives,
+  incidentProvenance,
   confidencePercent,
   groupBySource,
   resolveCitations,
@@ -114,6 +115,15 @@ function Truth({ incident }: { incident: Incident }) {
           {truth.graded && truth.outcome ? ` The grader scored it: ${truth.outcome}.` : ' The grader scored another incident of this scenario.'}
         </p>
       )}
+      {truth.run && (
+        <p className="mt-2 text-xs text-amber-200/80">
+          Recorded in the {truth.run.name} (commit {truth.run.commit}):{' '}
+          <a href={truth.run.url} className="underline decoration-dotted hover:text-white" target="_blank" rel="noreferrer">
+            the CI run that produced it
+          </a>
+          .
+        </p>
+      )}
     </section>
   )
 }
@@ -139,7 +149,18 @@ function Decision({ incident, viewer, live }: { incident: Incident; viewer: View
       {live && incident.plan ? (
         <LiveDecision incidentId={incident.id} plan={incident.plan} viewer={viewer} />
       ) : (
-        <DecisionPanel mode={decisionMode({ plan: incident.plan, live, state: { status: 'loading' }, viewer })} busy={null} result={null} onDecide={noAnswer} />
+        <DecisionPanel
+          mode={decisionMode({
+            plan: incident.plan,
+            live,
+            state: { status: 'loading' },
+            viewer,
+            recorded: { approval: incident.approval, recovered: incident.recovered },
+          })}
+          busy={null}
+          result={null}
+          onDecide={noAnswer}
+        />
       )}
     </section>
   )
@@ -203,6 +224,14 @@ function Body({ incident, viewer, live }: { incident: Incident; viewer: Viewer; 
 
       <Decision incident={incident} viewer={viewer} live={live} />
 
+      {incident.postmortem && (
+        <section aria-label="Postmortem" className={card}>
+          <h2 className={heading}>Postmortem</h2>
+          <p className="mt-1 text-xs text-slate-400">Written by the agent once the recovery check had its verdict; plain text of its markdown.</p>
+          <pre className="mt-3 whitespace-pre-wrap break-words font-mono text-xs text-slate-200">{incident.postmortem}</pre>
+        </section>
+      )}
+
       <section aria-label="Evidence">
         <h2 className={heading}>Evidence ({incident.evidence.length})</h2>
         {incident.evidence.length === 0 ? (
@@ -262,7 +291,7 @@ export function IncidentDetail({ source, viewer }: { source: IncidentViewSource;
         )}
         {state.status === 'ready' && (
           <>
-            <Provenance provenance={state.data.provenance} />
+            <Provenance provenance={incidentProvenance(state.data.provenance, state.data.incident)} />
             <Body incident={state.data.incident} viewer={viewer} live={state.data.provenance.kind === 'live'} />
           </>
         )}
