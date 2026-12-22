@@ -37,6 +37,10 @@ on:
         description: "Phase 10's acceptance (10.6, 10.4c; Gemini on): one cluster per scenario below, the plan answered as the demo admin, each fault held until the agent's verdict (~1 h)"
         type: boolean
         default: false
+      memory:
+        description: "With grade or remediate: the agent's incident memory (11.3). Untick for the 'without' half of the comparison"
+        type: boolean
+        default: true
       remediate_scenarios:
         description: "With remediate: the scenarios (10.6: C01 C05 C07; 10.4c's fix pull requests: C02 C03)"
         type: string
@@ -124,6 +128,7 @@ jobs:
       groups: ${{ needs.changes.outputs.groups || '[{"name":"chaos","scenarios":""}]' }}
       scenarios: ${{ needs.changes.outputs.scenarios }}
       grade: ${{ needs.changes.outputs.grade || 'false' }}
+      memory: ${{ format('{0}', inputs.memory) == 'false' && 'false' || 'true' }}   # a pull request has no input: on
     secrets: inherit   # GEMINI_API_KEY and Langfuse's keys (used only when grading)
 
   # The remediate button (10.6, 10.4c): the same lab, with a token that may also push a branch and open a pull request.
@@ -138,6 +143,7 @@ jobs:
     with:
       groups: ${{ needs.changes.outputs.groups }}
       remediate: true
+      memory: ${{ format('{0}', inputs.memory) == 'false' && 'false' || 'true' }}
     secrets: inherit   # GEMINI_API_KEY and Langfuse's keys
 
   # Step 8.5 (ADR 0023): the four clusters' results → the model against the three SLO rules, as a table on the run's
