@@ -238,8 +238,10 @@ class Watcher:
         end = (int(self.clock()) - self.delay) // self.step * self.step
         consecutive = max(m.detector.consecutive for m in self.release.services.values())
         # Enough rows for: catch_up steps to look at, each with the alarm one step before it, each alarm with its
-        # `consecutive` scores, each score with a full window behind it
-        start = end - (WINDOW - 1 + consecutive + self.catch_up) * self.step
+        # `consecutive` scores, each score with a full window behind it, and (with a `relative` rule, 8.7) each row
+        # of those windows with its recent past
+        history = self.release.features.history_steps
+        start = end - (WINDOW - 1 + consecutive + self.catch_up + history) * self.step
         began = time.monotonic()
         try:
             table = collect(self.prometheus, self.release.features, start, end)
@@ -251,7 +253,8 @@ class Watcher:
         values = np.array(
             [[np.nan if v is None else v for v in column] for column in table.columns.values()], dtype=np.float64
         ).T
-        live = dataset.Segment(name="live", times=np.array(table.times), columns=list(table.columns), values=values)
+        fetched = dataset.Segment(name="live", times=np.array(table.times), columns=list(table.columns), values=values)
+        live = dataset.judged_against_recent(fetched, self.release.features)  # as in training: the history drops off
         new = []
         for service, served in self.release.services.items():
             new += self._look(service, served, live)

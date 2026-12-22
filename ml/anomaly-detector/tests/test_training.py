@@ -52,8 +52,11 @@ def test_the_saved_model_is_the_best_epochs_and_scores_like_it(day: Path, traine
     result, out = trained
     model, scaler, detector = load_model(out / SERVICE)
     segments, _ = load_segments(day, 15)
-    # scored the way serving will: with the same empty-cell rule, or the scaling wouldn't match
-    prepared = dataset.prepare(segments, result.columns, zero_when_empty=feature_file.load().zero_when_empty)
+    # scored the way serving will: judged against the recent past (8.7) and with the same empty-cell rule, or the
+    # scaling wouldn't match
+    features = feature_file.load()
+    judged = [dataset.judged_against_recent(s, features) for s in segments]
+    prepared = dataset.prepare(judged, result.columns, zero_when_empty=features.zero_when_empty)
     assert scaler == prepared.scaler
     # the loaded weights give exactly the validation loss of the best epoch
     val = torch.from_numpy(prepared.val)
@@ -204,3 +207,14 @@ def test_a_detector_for_other_columns_is_refused(trained: tuple[Trained, Path], 
     (folder / "detector.json").write_text(renamed.model_dump_json())
     with pytest.raises(dataset.DatasetError, match="disagree on the columns"):
         load_model(folder)
+
+
+def test_the_command_leaves_the_features_it_trained_with_next_to_the_models(day: Path, tmp_path: Path) -> None:
+    # A `relative` rule (8.7) changes the numbers: evaluate.py and release.py must use the file the models saw
+    argv = ["--data", str(day), "--out", str(tmp_path), "--service", SERVICE, "--epochs", "1"]
+    assert train_cli.main(argv) == 0
+    assert (tmp_path / "features.yaml").read_bytes() == feature_file.FILE.read_bytes()
+    (tmp_path / "features.yaml").write_text("step_seconds: 15\n")  # models of other features in the folder
+    with pytest.raises(SystemExit) as exit_:
+        train_cli.main(argv)
+    assert exit_.value.code == 2

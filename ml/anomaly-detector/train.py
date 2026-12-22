@@ -49,6 +49,14 @@ def main(argv: list[str] | None = None) -> int:
     unknown = sorted(set(args.service or []) - set(features.services))
     if unknown:
         parser.error(f"unknown service {unknown[0]!r}; there are {', '.join(features.services)}")
+    # The models only make sense with the file they were trained on (a `relative` rule changes the numbers, 8.7): it
+    # goes next to them, and evaluate.py and release.py take it from there, not from the repo's copy of the day
+    trained_with = feature_file.FILE.read_bytes()
+    saved = args.out / "features.yaml"
+    if saved.is_file() and saved.read_bytes() != trained_with:
+        parser.error(f"{saved} is another features.yaml: models of different features can't share a folder")
+    args.out.mkdir(parents=True, exist_ok=True)
+    saved.write_bytes(trained_with)
 
     try:
         segments, paths = load_segments(args.data, features.step_seconds)

@@ -14,6 +14,7 @@ from opspilot_detector.dataset import (
     Scaler,
     Segment,
     columns_of,
+    judged_against_recent,
     load,
     prepare,
     read_empty_as_zero,
@@ -22,7 +23,7 @@ from opspilot_detector.dataset import (
     windows,
 )
 from opspilot_detector.export import Table
-from opspilot_detector.features import Feature, Features
+from opspilot_detector.features import Feature, Features, Relative
 from opspilot_detector.model import train
 
 START = 1_765_360_800  # on the 15 s grid
@@ -290,3 +291,68 @@ def test_scaled_windows_mark_the_steps_without_a_complete_window(tmp_path: Path)
     cut, complete = scaled_windows(seg, saved, zero_when_empty={"svc.latency"})
     assert len(complete) == 61 and complete.sum() == len(cut) == 61 - 40  # windows 21-60 touch row 60
     assert not complete[21:61].any() and complete[:21].all()
+
+
+# --- judged against the recent past (8.7, ADR 0021 addendum 9) ---
+def judging(history: int = 4, active: int = 2, k: float = 0.5) -> Features:
+    items = (
+        Feature("svc", "latency", "q1", zero_when_empty=True),
+        Feature("svc", "heap", "q2"),
+    )
+    return Features(15, items, Relative(history, active, {"svc.latency": k}))
+
+
+def judged(latency: list[float], features: Features | None = None) -> Segment:
+    rows = len(latency)
+    values = np.array([latency, [100.0 + i for i in range(rows)]], dtype=np.float64).T
+    seg = Segment("s", np.arange(rows) * 15 + START, ["svc.latency", "svc.heap"], values)
+    return judged_against_recent(seg, features or judging())
+
+
+def test_without_a_rule_a_segment_is_judged_as_it_is(tmp_path: Path) -> None:
+    seg = segment(tmp_path, "a", 10)
+    assert judged_against_recent(seg, Features(15, ())) is seg  # model-v1's features.yaml has no rule
+
+
+def test_the_history_rows_drop_off_and_other_columns_stay(tmp_path: Path) -> None:
+    out = judged([1.0] * 10)
+    assert len(out.times) == 6 and out.times[0] == START + 4 * 15  # the first 4 rows were only history
+    assert out.values[:, 1].tolist() == [104.0 + i for i in range(6)]  # heap: as Prometheus gave it
+
+
+def test_a_steady_value_reads_0_and_a_jump_its_log_ratio() -> None:
+    out = judged([1.0, 1.0, 1.0, 1.0, 1.0, 3.0])
+    assert out.values[0, 0] == 0.0  # 1 s against a past of 1 s: nothing new
+    assert out.values[1, 0] == pytest.approx(np.log((3.0 + 0.5) / (1.0 + 0.5)))  # k softens: 3 s is ×2.33, not ×3
+
+
+def test_the_past_is_its_median_so_one_spike_in_it_changes_nothing() -> None:
+    out = judged([1.0, 9.0, 1.0, 1.0, 1.0])
+    assert out.values[0, 0] == 0.0  # median of 1, 9, 1, 1 is 1
+
+
+def test_only_moments_with_something_happening_make_the_past() -> None:
+    # 0 and empty mean "no request" (zero_when_empty): idle time, or between the lab's scenarios, isn't "fast"
+    out = judged([0.0, float("nan"), 2.0, 2.0, 2.0])
+    assert out.values[0, 0] == 0.0  # past = the two 2s
+    assert judged([0.0, 0.0, 0.0, 2.0, 2.0]).values[0, 0] == pytest.approx(np.log(2.5 / 0.5))  # 1 active < 2: base 0
+    assert judged([0.0, 0.0, 2.0, 2.0, float("nan")]).values[0, 0] == pytest.approx(np.log(0.5 / 2.5))  # now: 0
+
+
+def test_a_slow_afternoon_reads_small_and_a_sudden_fault_large() -> None:
+    # The finding behind 8.7: 214 ms is a normal peak on a slow machine, 21 ms a dropped index at quiet hours (C03)
+    features = judging(history=120, active=20, k=0.005)
+    slow_afternoon = judged(list(np.linspace(0.150, 0.214, 121)), features).values[0, 0]
+    fault_at_night = judged([0.0016] * 120 + [0.021], features).values[0, 0]
+    assert slow_afternoon < 0.25 < 1.0 < fault_at_night
+
+
+def test_a_column_the_rule_names_must_be_there() -> None:
+    seg = Segment("s", np.arange(5) * 15 + START, ["svc.heap"], np.zeros((5, 1)))
+    with pytest.raises(DatasetError, match="no column 'svc.latency'"):
+        judged_against_recent(seg, judging())
+
+
+def test_a_segment_shorter_than_its_history_has_no_rows_left() -> None:
+    out = judged([1.0, 1.0, 1.0])
+    assert len(out.times) == 0 and out.values.shape == (0, 2)
