@@ -391,3 +391,25 @@ running.
   serving uses, so each waits for Harith's yes.
 - **If it fails,** the road left is the normal day itself: a peak that leaves the database headroom, or an order list
   that doesn't count 270k rows. That needs new normal days, which is Harith's call.
+
+**Result (2026-12-22): passed.** The relative recipe's any-service false-alarm rate on each held-out day:
+
+| held-out day | day1 | day2 | day3 | day4 |
+|---|---|---|---|---|
+| any service | 0.67 % | 0.92 % | 1.61 % | 2.55 % |
+
+The worst fold is 2.55 % against a limit under 5 %, and the mean is 1.44 %. Per service and the absolute recipe on
+the same cut days: [results/relative-lodo-2026-12-22](../../ml/anomaly-detector/results/relative-lodo-2026-12-22/README.md).
+
+**The day5 rule (Harith's "ok" of 2026-12-22, fixed here and pushed before the run starts):**
+- **The day:** `normal-traffic` dispatched with day `day5` and 5 hours per segment, on main. The load is unchanged since
+  day4 (`loadgen/`, `values-chaos.yaml`, the workflow and the export have no commit since day4's `b8fd78d`). The
+  shop is main's, with three service commits since day4, among them the Tomcat pin of ADR 0008 addendum 1.
+- **The candidate:** the relative recipe trained on days 1–4, all four services. Everything fixed above stays fixed.
+  It is trained while day5 runs, before day5's data is looked at, and not changed after.
+- **Pass:** the candidate's any-service false-alarm rate on day5 is **under 5 %**. One day, no second day, no tuning.
+  `model-v1` on day5, scored as published, is reported beside it.
+- **If it passes,** the candidate's bytes become `model-v2` (release, serving's pin, own PR). The 12 scenarios are then
+  graded again with it: detection ≥ 10 of 12 by ADR 0023's rules, in the next graded run, after Gemini's daily reset.
+- **If it fails,** it is reported, `model-v2` is not released, and the road above (the normal day itself) is Harith's
+  call. Either way day5's data is committed beside days 1–4.
