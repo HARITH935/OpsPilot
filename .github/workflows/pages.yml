@@ -1,0 +1,94 @@
+# The public Command Center on GitHub Pages (Phase 5.4 + 5.5, ADR 0016): the dashboard built with VITE_REPLAY=true, so it
+# replays incidents recorded from real CI runs (each labelled as a recording, with the run it came from) and calls no
+# gateway. There is no cloud VM: this static page is the public artefact.
+#
+# - Pull request: build the Pages variant, serve it under /OpsPilot/ on the runner and run the smoke check against it
+#   (a sub-path is what breaks absolute asset links). Nothing is deployed.
+# - Push to main (and "Run workflow"): the same, then upload + deploy, then the smoke check again against the live URL.
+#
+# One-time setup, a repository setting that is not code: Settings -> Pages -> Build and deployment -> Source: GitHub
+# Actions. Without it, "configure-pages" below fails and says so.
+name: pages
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dashboard/**'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/pages_smoke.py'
+  push:
+    branches: [main]
+    paths:
+      - 'dashboard/**'
+      - '.github/workflows/pages.yml'
+      - '.github/scripts/pages_smoke.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # a deploy is never cut short
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build the Pages variant
+        working-directory: dashboard
+        run: |
+          npm ci
+          VITE_REPLAY=true npm run build
+      - name: Serve it under /OpsPilot/ and smoke-check it
+        run: |
+          mkdir -p site
+          cp -R dashboard/dist site/OpsPilot
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory site > /dev/null 2>&1 &
+          curl --silent --fail --retry 20 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8000/OpsPilot/
+          python3 .github/scripts/pages_smoke.py http://127.0.0.1:8000/OpsPilot/
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          path: dashboard/dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write       # publish to Pages
+      id-token: write    # prove to Pages that this workflow is the one publishing
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # The page a visitor gets, not the build the runner made: it waits (retries) for the deploy to reach the CDN
+  smoke-live:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: Smoke-check the live page
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: python3 .github/scripts/pages_smoke.py "$PAGE_URL"
