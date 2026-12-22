@@ -1,14 +1,9 @@
 # Findings the image scan (.github/scripts/build-images.sh) lets pass. Each entry: one CVE, only for the exact package
 # versions named, with its reason and an expiry date after which Trivy reports the finding again. Trivy 0.76 reads the
 # YAML form only when it is named (--ignorefile); --show-suppressed prints what it let pass in the scan's log.
-vulnerabilities:
-  # Fixed in exactly this version: Ubuntu's changelog of shadow 1:4.13+dfsg1-4ubuntu3.4 (noble-security, USN-9867-1)
-  # carries the CVE's patches, and Ubuntu's tracker lists noble as fixed in it. Trivy's Ubuntu data (from
-  # aquasecurity/vuln-list) still said "needed" on 2026-12-17, so every image on Ubuntu 24.04 failed the scan.
-  # Harith's decision, 2026-12-17. Remove the entry once Trivy knows the fix; if forgotten, it expires.
-  - id: CVE-2026-150246
-    purls:  # Trivy's form: the epoch as a qualifier; no arch (amd64 and arm64 alike); another version still fails
-      - pkg:deb/ubuntu/login@4.13%2Bdfsg1-4ubuntu3.4?distro=ubuntu-24.04&epoch=1
-      - pkg:deb/ubuntu/passwd@4.13%2Bdfsg1-4ubuntu3.4?distro=ubuntu-24.04&epoch=1
-    statement: fixed in this version (Ubuntu USN-9867-1); Trivy's Ubuntu data had not caught up
-    expired_at: 2026-12-24
+#
+# Empty since 2026-12-22. The one entry so far (CVE-2026-150246 in Ubuntu's login / passwd 1:4.13+dfsg1-4ubuntu3.4,
+# 2026-12-17, Harith's decision) was there only until Trivy's Ubuntu data knew the fix. It last showed as "ignored" in a
+# scan on 2026-12-17 10:36 UTC (images run 50033189033). From that afternoon on, no scan listed it, the six images of
+# 2026-12-20 included.
+vulnerabilities: []
