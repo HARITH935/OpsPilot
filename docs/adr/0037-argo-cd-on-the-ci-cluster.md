@@ -81,3 +81,17 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
 - **5.1b** The `opspilot` Application and AppProject; the workflow deploys the apps through it; fact 3 settled; the helm-test
   replacement.
 - **5.1c** The self-heal check and the revision check; the acceptance box ticked only with a green run on `main`.
+
+## Addendum: what 5.1a decided (2026-12-23)
+- **Core install, no UI.** Only the application controller, the repo server and Redis run (`server`, `dex`, `notifications`
+  off; the ApplicationSet controller has no off switch in chart 10.20.6, so it is installed with 0 replicas). Everything
+  is done through Kubernetes objects. Nothing listens for a person, so there is no login to guard on a throw-away cluster.
+- **Pinned.** Chart `argo-cd` 10.20.6 (released 2026-12-08, over two weeks old), Argo CD v3.6.4 and Redis 8.6.4-alpine,
+  both images by `sha256` digest (the multi-architecture index).
+- **The namespace is applied by `argocd-up.sh`, not `kind-up.sh`,** so the chaos lab and normal-traffic clusters never get it.
+- **Its network rules are looser than the shop's in one place:** egress is closed except DNS, its own pods, and TCP 443 and
+  6443 to any address. GitHub's addresses change and the API server's differs per cluster, so the ports are pinned, not
+  the address. `argocd-check.sh` proves that plain HTTP (port 80) to github.com is refused and HTTPS works.
+- **The named risk is checked from the start:** the same script asks the repo server for the run's own ref
+  (`refs/pull/N/merge` on a PR). Whether Argo can then *render and sync* that commit is 5.1b.
+
