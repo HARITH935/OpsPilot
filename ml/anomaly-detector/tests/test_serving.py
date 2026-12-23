@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 import torch
 import uvicorn
+from days import HISTORY
 
 import serve
 from opspilot_detector import dataset
@@ -40,8 +41,10 @@ from opspilot_detector.serving import (
 
 STEP = 15
 FAULTY = "inventory-service"
-FAULTS = ((100, 110), (200, 215))  # rows of the made-up segment (250 rows) where inventory's numbers go wild
-FIRST = WINDOW - 1 + 3 + CATCH_UP  # the first row a poll can look at with all its history inside the segment
+# Rows of the made-up segment (HISTORY + 250 rows) where inventory's numbers go wild: after the rows that are only
+# history (8.7), as before
+FAULTS = ((HISTORY + 100, HISTORY + 110), (HISTORY + 200, HISTORY + 215))
+FIRST = HISTORY + WINDOW - 1 + 3 + CATCH_UP  # the first row a poll can look at with all its history inside the segment
 
 
 class SegmentPrometheus:
@@ -125,6 +128,7 @@ def poll_at(watcher: Watcher, clock: Clock, step_time: int) -> list[Envelope]:
 def offline(release: Release, segment: dataset.Segment, service: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """evaluate.py's recipe on the whole segment at once: each window's newest step, score and alarm."""
     served = release.services[service]
+    segment = dataset.judged_against_recent(segment, release.features)  # as evaluate.py does first
     cut, complete = dataset.scaled_windows(segment, served.scaler, release.features.zero_when_empty)
     scores = np.full(len(complete), np.nan)
     found = feature_errors(served.model, torch.from_numpy(cut), newest=served.detector.newest_steps).numpy()

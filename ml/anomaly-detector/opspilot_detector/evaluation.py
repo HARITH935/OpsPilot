@@ -69,6 +69,8 @@ def services_in(models: Path) -> list[str]:
 
 def evaluate(segments: list[dataset.Segment], models: Path, features: Features, data: str = "") -> DayReport:
     services = services_in(models)
+    # With a `relative` rule each segment's first history_steps rows are its history only: neither scored nor counted
+    segments = [dataset.judged_against_recent(s, features) for s in segments]
     reports = []
     any_on = {seg.name: np.zeros(max(len(seg.times) - WINDOW + 1, 0), dtype=bool) for seg in segments}
     for service in services:

@@ -29,7 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="also write the full report as JSON here")
     args = parser.parse_args(argv)
 
-    features = feature_file.load()
+    # The features the models were trained on: train.py and a release keep them next to the models (8.7: a `relative`
+    # rule changes the numbers, so the repo's file of today could score a model on numbers it never saw)
+    own = args.models / "features.yaml"
+    features_file = own if own.is_file() else feature_file.FILE
+    features = feature_file.load(features_file)
     try:
         segments, _ = load_segments(args.data, features.step_seconds)
         report = evaluate(segments, args.models, features, data=str(args.data))
@@ -39,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
 
     hours = report.steps * features.step_seconds / 3600
     print(f"{len(segments)} segments from {args.data}: {report.steps} steps ({hours:.1f} h), models from {args.models}")
+    print(f"features: {features_file}")
     print(
         f"{'service':18} {'scored':>7} {'over line':>10} {'alarm on':>9} {'alarms':>7} {'longest':>8}  false-alarm rate"
     )

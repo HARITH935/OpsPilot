@@ -156,3 +156,12 @@ def test_the_command_refuses_with_a_reason(models: Path, tmp_path: Path, capsys:
     assert release_cli.main([*argv, "--data", str(tmp_path / "empty")]) == 2  # no segments there
     assert "no *.csv.gz" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_the_release_carries_the_features_the_models_were_trained_on(models: Path, day: Path, tmp_path: Path) -> None:
+    # train.py leaves the file it trained with next to the models (8.7): that one is released, not today's repo copy
+    copy = copy_of(models, tmp_path)
+    trained_with = feature_file.FILE.read_bytes() + b"# the copy train.py left\n"
+    (copy / "features.yaml").write_bytes(trained_with)
+    archive, _ = build(copy, [day], "model-v1", tmp_path / "out")
+    assert read(archive, "model-v1/features.yaml") == trained_with

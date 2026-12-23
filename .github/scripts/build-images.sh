@@ -110,9 +110,9 @@ if $DETECTOR_TOO; then
   # The image's model (from the GitHub Release, checksum-pinned) checked file by file and loaded, the way the pod
   # will at start: proves the serving code imports with only the "serve" packages and every model fits its columns
   loaded=$(docker run --rm --read-only --entrypoint python "scan/$DETECTOR:$TAG" -c \
-    "from pathlib import Path; from opspilot_detector.serving import load_release; r = load_release(Path('/models/model-v1')); print(r.version, *r.services)" 2>&1 || true)
+    "from pathlib import Path; from opspilot_detector.serving import load_release; r = load_release(Path('/models/model-v2')); print(r.version, *r.services)" 2>&1 || true)
   echo "$loaded"
-  if [ "$loaded" != "model-v1 api-gateway inventory-service order-service payment-service" ]; then
+  if [ "$loaded" != "model-v2 api-gateway inventory-service order-service payment-service" ]; then
     echo "::error::anomaly-detector: the release did not load in the image"
     failed+=("anomaly-detector (models)")
   fi

@@ -327,3 +327,127 @@ By the rule above this is a miss, and the rule's consequences apply: no second e
   step (it has now seen the slowest machine), but its day4 number would be a training score; it needs Harith's yes
   and gets no new held-out day.
 
+
+## Addendum 9 (2026-12-22): what the normal days' alarms are, and latency judged against its own recent past (8.7)
+**Why this reopens Phase 8:** Harith, 2026-12-22: "find solution and finish the work", then "go" to a plan whose
+second step is this. Addendum 8 named the road: judge a service against the cluster's own speed, not an absolute
+latency.
+
+**What the false alarms are** (looked at after addendum 8, on the committed days with `model-v1`):
+- **The mechanism.** The daily load's CONFIRMED order-list wave (11:00–19:00, peak at 15:00, 3 in 4 requests a list;
+  `loadgen/daily.py`) is C06's load. Every list counts the ~270k CONFIRMED orders (`ORDER_HISTORY_SEED=300000` and the
+  total that a Spring Data `Page` counts). At the wave's peak the database is near its limit, and near its limit a
+  slightly slower runner makes a much slower shop.
+- **Same load, different runners.** Order-list p95 in minutes 270–300 of segment 3 was 33 / 60 / 37 / 214 ms on days
+  1–4. In the first hour of segment 4 it was 48 / 45 / 106 / 111 ms. Day4's segment-3 runner was only ~1.5× slower in
+  its quiet first hour: the gateway's CPU was 0.067 cores against 0.042–0.047 at the same 40 requests/s, and
+  inventory's p95 was 1.7 ms against 1.0–1.2.
+- **Day4's alarm steps, by the order list's p95 at the step** (any service): no lists 65 of 2,095 (3.10 %); under
+  50 ms 22 of 2,328 (0.95 %); 50–100 ms 37 of 742 (4.99 %); 100 ms or more 375 of 645 (58.14 %). So **75 % of the
+  alarm steps lie in the 11 % of the day when the list took 100 ms or more**. On the rest of the day, 124 of 5,165
+  steps alarm (2.4 %).
+- **So most of these alarms mark real slowness.** A normal day on a slower runner reached a p95 of 214 ms (275 ms in its
+  worst 10 minutes; the SLO is 300 ms). The detector is right that the shop is slow; the slowness just isn't a fault.
+  The same mechanism explains main's C06 failure of 2026-12-21 ("overloaded before the fault").
+- **Why more data or a higher line can't fix an absolute latency.** In the graded run, C03 (a dropped index) raised the
+  order list's p95 from 1.6 ms to ~21 ms (`C03.json`). That is less than a normal afternoon on a slow runner, but
+  ×13 against its own recent past.
+
+**The idea:** judge the latency-like features against their own recent past instead of on a fixed scale.
+- **The formula.** `value_t = log((x_t + k) / (base_t + k))`, where `base_t` is the median of x's positive values in
+  the 120 steps (30 min) before t, or 0 when fewer than 20 of them are positive.
+- **Which features, and k.** k is 5 ms for the HTTP latencies (`latency_p95_s`, `latency_p99_s`, `order_list_p95_s`),
+  0.5 s for `saga_p95_s` and 1 ms for `db_wait_s`. All other features stay as they are.
+- **Positive values only,** because 0 there means "nothing happened": no request, the gap between waves, or the lab's
+  idle time between scenarios.
+- **Why k.** It softens small numbers, so a quiet hour's 2 → 4 ms doesn't count as ×2.
+- **A step without 30 minutes of history has no value** (a gap). In training that is each segment's first 30 minutes;
+  serving would fetch 30 more minutes of history.
+
+**A pilot, declared.** Scratchpad copies of the four days, transformed this way, with each segment's first 30 minutes
+cut (a raw copy was cut the same way). order-service and api-gateway were trained on days 1–3 with the unchanged recipe
+and scored on day4:
+
+| features | api-gateway | order-service | either |
+|---|---|---|---|
+| unchanged | 8.20 % | 9.25 % | 10.52 % |
+| judged against their recent past | 0.40 % | 1.27 % | 1.63 % |
+
+Day4 had already been looked at, and this was 2 of 4 services. The pilot only decided that the test below is worth
+running.
+
+**The rule (fixed here, before the run):**
+- **The test: leave one day out over days 1–4.** Train on three days, score the fourth, each day once, all four
+  services.
+- **What stays fixed:** the recipe, the epoch cap, patience and seed, the line (99.5th percentile), the newest minute and
+  3 in a row. The transform and its constants stay exactly as above.
+- **Both recipes run on the same cut days,** so their numbers compare.
+- **Pass:** with the new features, the any-service false-alarm rate is **under 5 % on every held-out day** (the worst
+  fold, not the average).
+- Nothing above changes once a fold has been seen. Whatever the result, it is reported next to addenda 5 and 8.
+- **What a pass would not show.** The design was made after looking at all four days and one pilot fold, so these
+  numbers are informed by the design. The unbiased tests are a fresh normal day (day5) and the 12 scenarios graded
+  again (detection ≥ 10 of 12 by ADR 0023's rules). Both are CI runs, and a `model-v2` would change the detector that
+  serving uses, so each waits for Harith's yes.
+- **If it fails,** the road left is the normal day itself: a peak that leaves the database headroom, or an order list
+  that doesn't count 270k rows. That needs new normal days, which is Harith's call.
+
+**Result (2026-12-22): passed.** The relative recipe's any-service false-alarm rate on each held-out day:
+
+| held-out day | day1 | day2 | day3 | day4 |
+|---|---|---|---|---|
+| any service | 0.67 % | 0.92 % | 1.61 % | 2.55 % |
+
+The worst fold is 2.55 % against a limit under 5 %, and the mean is 1.44 %. Per service and the absolute recipe on
+the same cut days: [results/relative-lodo-2026-12-22](../../ml/anomaly-detector/results/relative-lodo-2026-12-22/README.md).
+
+**The day5 rule (Harith's "ok" of 2026-12-22, fixed here and pushed before the run starts):**
+- **The day:** `normal-traffic` dispatched with day `day5` and 5 hours per segment, on main. The load is unchanged since
+  day4 (`loadgen/`, `values-chaos.yaml`, the workflow and the export have no commit since day4's `b8fd78d`). The
+  shop is main's, with three service commits since day4, among them the Tomcat pin of ADR 0008 addendum 1.
+- **The candidate:** the relative recipe trained on days 1–4, all four services. Everything fixed above stays fixed.
+  It is trained while day5 runs, before day5's data is looked at, and not changed after.
+- **Pass:** the candidate's any-service false-alarm rate on day5 is **under 5 %**. One day, no second day, no tuning.
+  `model-v1` on day5, scored as published, is reported beside it.
+- **If it passes,** the candidate's bytes become `model-v2` (release, serving's pin, own PR). The 12 scenarios are then
+  graded again with it: detection ≥ 10 of 12 by ADR 0023's rules, in the next graded run, after Gemini's daily reset.
+- **If it fails,** it is reported, `model-v2` is not released, and the road above (the normal day itself) is Harith's
+  call. Either way day5's data is committed beside days 1–4.
+
+**How the regrade runs (2026-12-23, recorded before day5's data was downloaded; the criterion is unchanged).**
+- **What was noticed.** The lab starts its shoppers for each scenario and stops them after it (`chaos/opspilot_chaos/traffic.py`).
+  So at a cluster's first warm-up, a latency has no positive value in the 30 minutes before. `base` is then 0 for
+  about 5 minutes (until 20 positive steps exist), and an ordinary 20 ms reads `log(25/5) ≈ 1.6`. The normal days
+  never held this case, because their traffic never stops. Expected effect: an alarm early in each cluster's first
+  warm-up, 12 minutes before its first fault. Later scenarios have the previous one's traffic as history.
+- **Not tuned away.** Changing the transform now would void the test above. The regrade measures the effect, and the
+  report states it.
+- **So the regrade runs on its own,** with `grade` ticked and the new `llm` box unticked. The agent's kill switch stays
+  on, so the run spends no Gemini quota. It is dispatched from the `model-v2` branch before that branch merges.
+  Detection ≥ 10 of 12 by ADR 0023's rules decides whether it merges.
+- **The agent's next graded run keeps `model-v1`,** the detector of its runs 1–3, so it measures 9.9 alone. Gemini's
+  quota stays the same as planned: one graded run with the model on.
+
+**Day5 result (2026-12-23): passed.** The candidate was trained from `b89be41` before day5 was downloaded (dataset
+`4fe22910be50`). On day5 its any-service false-alarm rate is **1.57 %** (api-gateway 0.38, inventory 0.77, order 0.10,
+payment 0.36 %). `model-v1`, scored as published, gets 7.23 %. Day5's segment 3 was slow like day4's (gateway p95
+median 0.032 s), so the day held the case that made `model-v1` fail. The candidate's bytes are `model-v2`
+(`model-v2.tar`, sha256 `a8620dd7…5641`). It replaces `model-v1` in serving only if the detector-only regrade
+detects ≥ 10 of 12 ([results](../../ml/anomaly-detector/results/model-v2-day5-2026-12-23/README.md)).
+
+**Regrade result (2026-12-23): 12 of 12, passed.** `chaos` 51324848977 on `5d1a0eb`, `llm` off (the agent's counters:
+0 calls, 0 tokens). `model-v2` detected all 12 (median 76.8 s; first alarm on the root service 6 of 11; `model-v1` on
+the same lab the same day: 12, 71.7 s, 7 of 11), so it replaces `model-v1` in serving with PR #158. Looked at after
+grading, the grades left as graded:
+- **8 scenarios had an alarm in the 5 minutes before the fault** (`model-v1`: 3–5 in six runs). 4 are the clusters'
+  first scenarios, the case foreseen above, but **its timing was foreseen wrong:** the detector can't score before its
+  window is full, so the alarm came at the first moment it could (10 min 41 s–10 min 55 s in, ~70 s before the fault),
+  not 12 minutes before. 3 are the inventory warm-up pattern `model-v1` has too (C06, C08, C09); 1 is new (C11,
+  api-gateway p99). The saved events keep only the top three signals, so the relative latencies are the likely cause,
+  not a proven one (`model-v2` also trained on one more day).
+- **An early alarm can hide a later right one:** an alarm that stays on sends no new event (C08: the first event in the
+  fault was api-gateway's at 238 s).
+- **Not changed after seeing this.** On normal, continuous traffic (day5) `model-v2` is the quieter model (1.57 % vs
+  7.23 %). The lab's cold start every scenario is where it is noisier; shoppers that keep running between scenarios,
+  or a longer warm-up, would remove that without fitting the exam: a lab change for a later step
+  ([results](../../ml/anomaly-detector/results/model-v2-chaos-2026-12-23/README.md)).

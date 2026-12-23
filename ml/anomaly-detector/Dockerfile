@@ -31,10 +31,10 @@ RUN uv sync --locked --no-default-groups --group serve --python 3.11.18
 # ── 2. model: the release, refused unless it is exactly the file that was published ────────────────────────────────
 # --checksum: the build stops if GitHub hands out any other file (ADR 0021 addendum 6; the pin is in the README).
 FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS model
-ADD --checksum=sha256:8a78d188b64e9f31628185ce79ee1c9e0b57a64d4456c526a0a3afee636d3a65 \
-    https://github.com/HARITH935/OpsPilot/releases/download/model-v1/model-v1.tar /tmp/model-v1.tar
+ADD --checksum=sha256:a8620dd72a361d57095ae80d3b5a2eeda8a2e83fff13ee9390476e7cc9595641 \
+    https://github.com/HARITH935/OpsPilot/releases/download/model-v2/model-v2.tar /tmp/model-v2.tar
 RUN mkdir /models \
- && tar -xf /tmp/model-v1.tar -C /models --no-same-owner \
+ && tar -xf /tmp/model-v2.tar -C /models --no-same-owner \
  && chmod -R a+rX,go-w /models
 
 # ── 3. run: what actually ships ─────────────────────────────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ COPY serve.py ./
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    MODEL_DIR=/models/model-v1
+    MODEL_DIR=/models/model-v2
 # PYTHONUNBUFFERED: each log line out at once, not when a buffer fills. PYTHONDONTWRITEBYTECODE: our two modules
 # aren't cached as .pyc (they can't be: read-only filesystem).
 # A number, not a name: Kubernetes (runAsNonRoot) can only check that a numeric user isn't root (0)

@@ -89,3 +89,14 @@ and the leak's distinguishing shape is memory that climbs at steady traffic.
 - If features.yaml changes, the agent's copy must change with it, or the agent's tests fail.
 - No guarantee of 8 of 12. The rule removes the most common wrong answer; the model still has to choose the right
   category among the rest.
+
+## Addendum 1 — what it did on the scenarios (2026-12-23)
+- **Graded, all 12:** 3 of 12 correct (target ≥ 8), the same as runs 2 and 3: **missed.** "Transient" was taken off the list in
+  3 of 17 incidents, and wrong "transient" answers fell from 4 to 2, but other wrong categories took their place
+  ([results](../../agent/results/chaos-2026-12-23/README.md)). A run the day before was spoiled by Gemini's daily quota
+  ([results](../../agent/results/chaos-2026-12-22/README.md)).
+- **Remediate, C02, C03, C07:** 1 of 3 diagnosed correctly (C02), no fix pull request
+  ([results](../../agent/results/remediate-2026-12-23/README.md)).
+- **A limit found:** the rule asks only about signals that alarmed. In C03 those were the new pod's start-up signals. They
+  went back to normal while the order list was still slow, so "transient" stayed on offer.
+- The rule stays: it does what it was built for. It is not what stands between 3 and 8 of 12.

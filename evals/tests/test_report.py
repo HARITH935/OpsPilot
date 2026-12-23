@@ -49,3 +49,12 @@ def test_every_run_is_listed_with_its_commit(results):
     runs = load_all(results)
     text = render(aggregate(runs), runs)
     assert "actions/runs/777" in text and "deadbee" in text
+
+
+def test_degraded_runs_get_their_own_section_apart_from_the_headline(results):
+    make_run(results, "1", incidents_with_429=4)
+    runs = load_all(results)
+    text = render(aggregate(runs), runs)
+    assert "## Degraded runs (kept, not in the headline)" in text
+    assert text.index("## Benchmark") < text.index("## Degraded runs")
+    assert "No benchmark run has been made yet." in text  # the only run is degraded: the headline stays empty

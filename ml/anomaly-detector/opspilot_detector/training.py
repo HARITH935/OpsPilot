@@ -117,7 +117,8 @@ def train_service(
     from mlflow.entities import Metric, Param
 
     columns = dataset.service_columns(features, service)
-    prepared = dataset.prepare(segments, columns, zero_when_empty=features.zero_when_empty)
+    judged = [dataset.judged_against_recent(s, features) for s in segments]  # as evaluate.py and serving see them
+    prepared = dataset.prepare(judged, columns, zero_when_empty=features.zero_when_empty)
     client, experiment_id = tracking(out)
     run = client.create_run(experiment_id, run_name=service, tags={"service": service})
     run_id = run.info.run_id

@@ -1,0 +1,153 @@
+{
+  "grades": [
+    {
+      "id": "C01",
+      "root_service": "payment-service",
+      "category": "config_error",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "correct",
+      "alert_service": "payment-service",
+      "alert_seconds": 84.3,
+      "incident": "73d4df56-5ff9-4a60-b80e-5ad56e423aad",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 104.8,
+      "tokens": 65149,
+      "probes": 1
+    },
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "category": "code_bug",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "escalated",
+      "alert_service": "inventory-service",
+      "alert_seconds": 82.3,
+      "incident": "23318e6c-f11f-4645-9af5-048afc84f88a",
+      "opened_before": false,
+      "status": "escalated",
+      "answer": null,
+      "right_service": false,
+      "seconds_to_conclusion": 488.6,
+      "tokens": 31523,
+      "probes": 1
+    },
+    {
+      "id": "C03",
+      "root_service": "order-service",
+      "category": "missing_index",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "escalated",
+      "alert_service": "order-service",
+      "alert_seconds": 60.4,
+      "incident": "40bdb2ca-db4f-4adb-a589-84ece3fd132f",
+      "opened_before": true,
+      "status": "escalated",
+      "answer": null,
+      "right_service": false,
+      "seconds_to_conclusion": 608.7,
+      "tokens": 0,
+      "probes": 0
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "73d4df56-5ff9-4a60-b80e-5ad56e423aad",
+      "first_alert": "2026-12-22T13:58:17.300347Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C01",
+      "tokens": 65149,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "396aab82-7f61-4ac3-8c12-01d5b4b461dd",
+      "first_alert": "2026-12-22T14:05:02.299990Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "escalated",
+      "answer": {
+        "service": "payment-service",
+        "category": "config_error",
+        "confidence": 0.69,
+        "guess": true,
+        "grounded": true
+      },
+      "scenario": "C01",
+      "tokens": 46688,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "23318e6c-f11f-4645-9af5-048afc84f88a",
+      "first_alert": "2026-12-22T14:18:47.287916Z",
+      "services": [
+        "inventory-service",
+        "order-service",
+        "payment-service"
+      ],
+      "status": "escalated",
+      "answer": null,
+      "scenario": "C02",
+      "tokens": 31523,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "40bdb2ca-db4f-4adb-a589-84ece3fd132f",
+      "first_alert": "2026-12-22T14:40:32.373000Z",
+      "services": [
+        "inventory-service",
+        "order-service",
+        "api-gateway"
+      ],
+      "status": "escalated",
+      "answer": null,
+      "scenario": "C03",
+      "tokens": 0,
+      "probes": 0
+    }
+  ],
+  "summary": {
+    "graded": 3,
+    "correct": 1,
+    "target": 8,
+    "alerted": 3,
+    "investigated": 3,
+    "diagnosed": 1,
+    "escalated": 2,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": 104.8,
+    "incidents": 4,
+    "false_alarm_incidents": 0,
+    "tokens": 143360,
+    "model_calls": 9,
+    "citations": 15,
+    "citations_found": 15
+  }
+}

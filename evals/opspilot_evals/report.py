@@ -113,6 +113,17 @@ def render(aggregate: dict[str, Any], runs: list[Run]) -> str:
             " comparison includes that effect (ADR 0034 addendum 1).",
             "",
         ]
+    degraded = aggregate.get("degraded") or {}
+    if degraded:
+        out += [
+            "## Degraded runs (kept, not in the headline)",
+            "",
+            "Gemini answered 429 (the free quota ran out) in at least one incident of each: the agent was cut off, so"
+            " these numbers measure the quota as much as the agent. ADR 0036 addendum 1.",
+            "",
+        ]
+        for config, stats in degraded.items():
+            out += _headline(config, stats)
     if pilot:
         out += [
             "## Pilot runs (not the benchmark)",
