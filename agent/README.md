@@ -18,6 +18,8 @@ that names the strongest alternative and a probe in every look, categories that 
 run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.md); known gap 7). Then (9.8,
 [ADR 0030](../docs/adr/0030-an-alarm-after-healed.md)): an alarm after a "transient" conclusion starts a look, the token
 budget per look. **The third graded run: 3 of 12, missed a third time** ([results](results/chaos-2026-12-18/README.md)).
+Then (9.9, ADR 0035) "transient" only once the alarm's signals are back to normal: **3 of 12 again**
+([results](results/chaos-2026-12-23/README.md)).
 **Phase 9 closed (2026-12-19) with its target missed three times, reported** (ADR 0030 addendum 2).
 
 **Phase 10 (acting on a diagnosis):** a plan from rules with a risk score anyone can redo, and an admin's yes or no
