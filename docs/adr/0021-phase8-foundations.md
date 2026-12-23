@@ -434,3 +434,20 @@ payment 0.36 %). `model-v1`, scored as published, gets 7.23 %. Day5's segment 3 
 median 0.032 s), so the day held the case that made `model-v1` fail. The candidate's bytes are `model-v2`
 (`model-v2.tar`, sha256 `a8620dd7…5641`). It replaces `model-v1` in serving only if the detector-only regrade
 detects ≥ 10 of 12 ([results](../../ml/anomaly-detector/results/model-v2-day5-2026-12-23/README.md)).
+
+**Regrade result (2026-12-23): 12 of 12, passed.** `chaos` 51324848977 on `5d1a0eb`, `llm` off (the agent's counters:
+0 calls, 0 tokens). `model-v2` detected all 12 (median 76.8 s; first alarm on the root service 6 of 11; `model-v1` on
+the same lab the same day: 12, 71.7 s, 7 of 11), so it replaces `model-v1` in serving with PR #158. Looked at after
+grading, the grades left as graded:
+- **8 scenarios had an alarm in the 5 minutes before the fault** (`model-v1`: 3–5 in six runs). 4 are the clusters'
+  first scenarios, the case foreseen above, but **its timing was foreseen wrong:** the detector can't score before its
+  window is full, so the alarm came at the first moment it could (10 min 41 s–10 min 55 s in, ~70 s before the fault),
+  not 12 minutes before. 3 are the inventory warm-up pattern `model-v1` has too (C06, C08, C09); 1 is new (C11,
+  api-gateway p99). The saved events keep only the top three signals, so the relative latencies are the likely cause,
+  not a proven one (`model-v2` also trained on one more day).
+- **An early alarm can hide a later right one:** an alarm that stays on sends no new event (C08: the first event in the
+  fault was api-gateway's at 238 s).
+- **Not changed after seeing this.** On normal, continuous traffic (day5) `model-v2` is the quieter model (1.57 % vs
+  7.23 %). The lab's cold start every scenario is where it is noisier; shoppers that keep running between scenarios,
+  or a longer warm-up, would remove that without fitting the exam: a lab change for a later step
+  ([results](../../ml/anomaly-detector/results/model-v2-chaos-2026-12-23/README.md)).

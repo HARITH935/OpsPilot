@@ -298,6 +298,7 @@ Serving (8.4) downloaded it with this sha256 as its pin (the `Dockerfile`) until
 | alarm lines | api-gateway 0.01530, order-service 0.03363, inventory-service 0.01677, payment-service 0.02830 (best epochs 21 / 17 / 69 / 33) |
 | where | the GitHub Release `model-v2` of this repo, tagged on the 8.7 branch (`ebb6c0d`) |
 | false alarms | leave one day out over days 1–4: worst 2.55 % ([results](results/relative-lodo-2026-12-22/README.md)); the fresh day5: **1.57 %** against `model-v1`'s 7.23 % ([results](results/model-v2-day5-2026-12-23/README.md)) |
+| chaos scenarios | **12 of 12** detected, median 76.8 s, detector only, no Gemini (2026-12-23); an alarm in the 5 min before 8 faults, more than `model-v1`'s 3–5, mostly the lab's cold start ([results](results/model-v2-chaos-2026-12-23/README.md)) |
 
 Checked before release: `shasum -c` OK, the unpacked release scores day5 exactly like the trained folder (1.57 %), and `load_release` reads it with 120 steps of history. Serving pins it in the `Dockerfile` (step 8.7b).
 
