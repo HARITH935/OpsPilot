@@ -79,3 +79,8 @@ every PR touching an image. **Harith chose a narrow ignore over waiting** (2026-
   really there, and 11.0.29 fixes it. `services/pom.xml` pins `tomcat.version` to 11.0.30, the version Spring Boot
   4.1.4 picks. Only Tomcat is pinned: moving Spring Boot itself would also move about 40 libraries, Spring Security
   among them, a change to ask about first. Remove the pin with the next Spring Boot upgrade.
+- **Spring Boot 4.1.2 → 4.1.4 (2026-12-23), the Tomcat pin removed.** The scan of PR #158's api-gateway image found
+  CVE-2026-59414 (CRITICAL) in `spring-boot-security` 4.1.2: a possible authorization bypass when two path
+  normalizations disagree. 4.1.3 fixes it. **Harith said yes** to moving Spring Boot itself (2026-12-23), in its own PR.
+  4.1.4 brings Spring Security 7.1.4 and Tomcat 11.0.30, so the `tomcat.version` pin above is gone. The `snappy-java`
+  and `lz4-java` pins stay: Spring Boot 4.1.4 still uses Kafka client 4.2.2, which the pins were added for.
