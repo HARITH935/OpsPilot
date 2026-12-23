@@ -9,7 +9,7 @@ from opspilot_evals import orchestrate
 class FakeGh:
     """Stands in for the `gh` command: records every call, answers from a table, writes downloaded artifacts."""
 
-    def __init__(self, info=None, names=None, runs=None):
+    def __init__(self, info=None, names=None, runs=None, incident_timeline=None):
         self.calls: list[list[str]] = []
         self.info = info or {
             "status": "completed",
@@ -19,6 +19,7 @@ class FakeGh:
         }
         self.names = names or ["grades", "chaos-results-C01-C03"]
         self.runs = runs or []
+        self.incident_timeline = incident_timeline or []
 
     def __call__(self, args: list[str]) -> str:
         self.calls.append(args)
@@ -43,6 +44,7 @@ class FakeGh:
                     json.dumps(
                         {
                             "incident_id": "inc-1",
+                            "timeline": self.incident_timeline,
                             "hypotheses": [{"root_service": "s", "category": "c", "confidence": 0.5}],
                         }
                     )
@@ -105,12 +107,21 @@ def test_collect_refuses_an_unfinished_run(results, status):
         orchestrate.collect("555", "memory-on", "benchmark", results, gh=gh)
 
 
-def test_collect_refuses_a_failed_run(results):
+def test_collect_accepts_a_run_that_failed_a_lab_check_when_grading_ran(results):
+    """A lab check that fails (the fault never showed) fails the run, but the grader ran and marked the scenario."""
     gh = FakeGh(
         info={"status": "completed", "conclusion": "failure", "headSha": "x", "createdAt": "2026-12-25T00:00:00Z"}
     )
-    with pytest.raises(ValueError, match="only a finished"):
-        orchestrate.collect("555", "memory-on", "benchmark", results, gh=gh)
+    folder = orchestrate.collect("555", "memory-on", "benchmark", results, gh=gh)
+    assert json.loads((folder / "meta.json").read_text())["conclusion"] == "failure"
+
+
+def test_collect_counts_the_incidents_where_gemini_said_429(results):
+    gh = FakeGh(incident_timeline=[{"step": "hypotheses", "summary": "no hypotheses: Gemini answered 429: quota"}])
+    folder = orchestrate.collect("555", "memory-on", "benchmark", results, gh=gh)
+    assert json.loads((folder / "meta.json").read_text())["incidents_with_429"] == 1
+    clean = orchestrate.collect("556", "memory-on", "benchmark", results, gh=FakeGh())
+    assert json.loads((clean / "meta.json").read_text())["incidents_with_429"] == 0
 
 
 def test_collect_refuses_a_run_without_grades(results):

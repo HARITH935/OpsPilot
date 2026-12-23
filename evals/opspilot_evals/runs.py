@@ -30,6 +30,7 @@ class Run:
     detector: dict[str, Any]  # grades.json
     agent: dict[str, Any]  # agent-grades.json
     hypotheses: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # scenario -> hypotheses
+    incidents_with_429: int = 0  # incidents in which Gemini answered 429 (the free quota ran out): ADR 0036 addendum 1
 
     @property
     def scenarios(self) -> list[str]:
@@ -63,6 +64,9 @@ def load_run(folder: Path) -> Run:
         raise ValueError(f"{folder / 'agent-grades.json'}: needs a 'summary'")
     hypotheses_path = folder / "hypotheses.json"
     hypotheses = _read(hypotheses_path) if hypotheses_path.exists() else {}
+    quota = meta.get("incidents_with_429", 0)
+    if not isinstance(quota, int) or isinstance(quota, bool) or quota < 0:
+        raise ValueError(f"{folder / 'meta.json'}: incidents_with_429 must be a whole number, 0 or more")
     return Run(
         run_id=meta["run_id"],
         config=meta["config"],
@@ -73,6 +77,7 @@ def load_run(folder: Path) -> Run:
         detector=detector,
         agent=agent,
         hypotheses=hypotheses,
+        incidents_with_429=quota,
     )
 
 
@@ -103,6 +108,11 @@ def hypotheses_from_incidents(agent_grades: dict[str, Any], incidents: dict[str,
             for h in (incident.get("hypotheses") or [])
         ]
     return out
+
+
+def incidents_with_429(incidents: dict[str, dict[str, Any]]) -> int:
+    """How many incidents had the model refuse for quota: its timeline says "Gemini answered 429"."""
+    return sum("Gemini answered 429" in json.dumps(i.get("timeline") or []) for i in incidents.values())
 
 
 def read_incidents(artifact_dirs: list[Path]) -> dict[str, dict[str, Any]]:

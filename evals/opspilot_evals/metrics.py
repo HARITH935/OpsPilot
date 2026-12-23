@@ -9,6 +9,10 @@ Definitions, fixed before any benchmark run:
 - a run in which the model made no call at all (a 429 from Gemini, the kill switch) says nothing about the agent: it
   counts for the detector and is left out of the agent's numbers, and is listed as a warning, never silently dropped.
 - only kind "benchmark" runs are headline numbers; "pilot" runs are shown apart.
+
+Amended after the first benchmark run (ADR 0036 addendum 1; the run showed the first rule measured the quota):
+- a benchmark run in which any incident got a Gemini 429 is "degraded": kept and shown, left out of the headline.
+- a scenario whose lab check failed (the fault never showed) is not an agent or detector test: it is not counted.
 """
 
 from __future__ import annotations
@@ -26,6 +30,15 @@ DETECTOR_TARGET = 10  # of 12 scenarios detected (Phase 8)
 def _interval(k: int, n: int) -> dict[str, Any]:
     low, high = wilson(k, n)
     return {"k": k, "n": n, "rate": (k / n) if n else None, "low": low, "high": high}
+
+
+def _counted(grade: dict[str, Any]) -> bool:
+    """Graded, and the lab really injected the fault (lab_passed False = the signal never showed: nothing to test)."""
+    return grade.get("graded", True) and grade.get("lab_passed") is not False
+
+
+def effective_kind(run: Run) -> str:
+    return "degraded" if run.kind == "benchmark" and run.incidents_with_429 > 0 else run.kind
 
 
 def model_was_used(run: Run) -> bool:
@@ -50,9 +63,9 @@ def _agent(runs: list[Run]) -> dict[str, Any]:
     for run in runs:
         correct_here = 0
         for grade in run.agent["grades"]:
-            if not grade.get("graded", True):
+            row = per[grade["id"]]  # the row exists even when nothing is counted: "no data" must show, not vanish
+            if not _counted(grade):
                 continue
-            row = per[grade["id"]]
             row["n"] += 1
             ok = grade.get("outcome") == "correct"
             row["correct"] += ok
@@ -98,9 +111,9 @@ def _detector(runs: list[Run]) -> dict[str, Any]:
     for run in runs:
         ml_here = 0
         for grade in run.detector["grades"]:
-            if not grade.get("graded", True):
-                continue
             row = per[grade["id"]]
+            if not _counted(grade):
+                continue
             row["n"] += 1
             model, rules = grade.get("model") or {}, grade.get("rules") or {}
             row["ml"] += bool(model.get("detected"))
@@ -181,8 +194,8 @@ def aggregate(runs: list[Run], price_per_mtok: float | None = None) -> dict[str,
     """Everything RESULTS.md shows. Benchmark runs and pilot runs are kept apart; only benchmarks are the headline."""
     groups: dict[tuple[str, str], list[Run]] = defaultdict(list)
     for run in runs:
-        groups[(run.kind, run.config)].append(run)
-    out: dict[str, Any] = {"benchmark": {}, "pilot": {}, "warnings": [], "memory_ablation": None}
+        groups[(effective_kind(run), run.config)].append(run)
+    out: dict[str, Any] = {"benchmark": {}, "degraded": {}, "pilot": {}, "warnings": [], "memory_ablation": None}
     for (kind, config), group in sorted(groups.items()):
         out[kind][config] = config_stats(group, price_per_mtok)
     warnings: list[str] = out["warnings"]
@@ -190,6 +203,12 @@ def aggregate(runs: list[Run], price_per_mtok: float | None = None) -> dict[str,
         if not model_was_used(run):
             warnings.append(
                 f"run {run.run_id} ({run.kind}, {run.config}): the model made no call; left out of the agent's numbers"
+            )
+    for run in runs:
+        if effective_kind(run) == "degraded":
+            warnings.append(
+                f"run {run.run_id} ({run.config}): Gemini answered 429 in {run.incidents_with_429} incident(s): "
+                "kept, shown apart, left out of the headline; that setting needs another run"
             )
     for config, stats in out["benchmark"].items():
         if len(stats["commits"]) > 1:
@@ -211,5 +230,5 @@ def aggregate(runs: list[Run], price_per_mtok: float | None = None) -> dict[str,
             ),
         }
     if not bench:
-        warnings.append("no benchmark run yet: every number below is from pilot runs")
+        warnings.append("no benchmark run yet (a clean one): every number below is from degraded or pilot runs")
     return out

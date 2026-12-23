@@ -18,11 +18,23 @@ def make_run(
     scenarios: tuple[str, ...] = ("C01", "C02", "C03"),
     tokens: int = 3000,
     date: str = "2026-12-24",
+    lab_failed: tuple[str, ...] = (),
+    incidents_with_429: int = 0,
 ) -> Path:
     folder = root / "runs" / f"{config}-{run_id}"
     folder.mkdir(parents=True)
     (folder / "meta.json").write_text(
-        json.dumps({"run_id": run_id, "config": config, "kind": kind, "commit": commit, "date": date, "note": ""})
+        json.dumps(
+            {
+                "run_id": run_id,
+                "config": config,
+                "kind": kind,
+                "commit": commit,
+                "date": date,
+                "note": "",
+                "incidents_with_429": incidents_with_429,
+            }
+        )
     )
     agent_grades = []
     for i, sid in enumerate(scenarios):
@@ -33,6 +45,7 @@ def make_run(
                 "root_service": f"svc-{sid}",
                 "category": "config_error",
                 "graded": True,
+                "lab_passed": sid not in lab_failed,
                 "outcome": "correct" if ok else "wrong",
                 "right_service": ok,
                 "status": "diagnosed",
@@ -66,6 +79,7 @@ def make_run(
                     {
                         "id": sid,
                         "graded": True,
+                        "lab_passed": sid not in lab_failed,
                         "model": {"detected": sid in detected, "seconds": 70.0, "right_service": sid in detected},
                         "rules": {"detected": sid in rules, "seconds": 300.0, "right_service": sid in rules},
                     }

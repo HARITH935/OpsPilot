@@ -5,11 +5,34 @@
 
 ## Read this first
 
-- no benchmark run yet: every number below is from pilot runs
+- run 51344678868 (memory-on): Gemini answered 429 in 6 incident(s): kept, shown apart, left out of the headline; that setting needs another run
+- no benchmark run yet (a clean one): every number below is from degraded or pilot runs
 
 ## Benchmark
 
 No benchmark run has been made yet.
+
+## Degraded runs (kept, not in the headline)
+
+Gemini answered 429 (the free quota ran out) in at least one incident of each: the agent was cut off, so these numbers measure the quota as much as the agent. ADR 0036 addendum 1.
+
+### memory-on: 1 run(s), 1 with the model, commit(s) fb319aa
+
+| Measure | Result | Target |
+|---|---|---|
+| Agent correct per run (of 12) | 3.0 (one run: no spread to show); per run [3] | at least 8 |
+| Runs that met the target | 0 of 1 | all |
+| Agent correct, all answers pooled | 3/11 = 27 % (10–57 %) | - |
+| Agent: truth among the first 3 hypotheses | 3/11 = 27 % (10–57 %) | - |
+| Agent: right root service (any category) | 5/11 = 45 % (21–72 %) | - |
+| Median fault → correct conclusion | 162 s | - |
+| Detector (ML) detected | 11/11 = 100 % (74–100 %); per run [11] | at least 10 per run |
+| Static SLO rules detected | 2/11 = 18 % (5–48 %) | the baseline |
+| Median fault → alarm: ML / static rules | 66 s / 511 s | - |
+| Alarms before the fault was injected | 3 | - |
+| Evidence grounding (cited ids that exist) | 117/117 = 100 % (97–100 %) | all |
+| Tokens per incident | 109656 (17 incidents, 97 model calls, 2 false-alarm incidents) | - |
+| Cost | 1,864,156 tokens on the free tier: nothing paid (no price was given) | - |
 
 ## Pilot runs (not the benchmark)
 
@@ -57,3 +80,4 @@ Made before the design was fixed, on whatever commit was current. Shown for the 
 |---|---|---|---|---|---|
 | [51033116582](https://github.com/HARITH935/OpsPilot/actions/runs/51033116582) | pilot | on | f8c0564 | 2026-12-22 | pilot: 11.3's runs (ADR 0034 addendum 2), on the first commit of the memory switch, before the probe-check fix; dispatched from a branch, the design of ADR 0036 did not exist yet |
 | [51033212265](https://github.com/HARITH935/OpsPilot/actions/runs/51033212265) | pilot | off | f8c0564 | 2026-12-22 | pilot: 11.3's runs (ADR 0034 addendum 2), on the first commit of the memory switch, before the probe-check fix; dispatched from a branch, the design of ADR 0036 did not exist yet |
+| [51344678868](https://github.com/HARITH935/OpsPilot/actions/runs/51344678868) | benchmark | on | fb319aa | 2026-12-23 | benchmark batch 1 on bench/13-frozen (fb319aa): the free Gemini quota was already used by two graded runs that day; C07's lab check failed (the fault never showed) |
