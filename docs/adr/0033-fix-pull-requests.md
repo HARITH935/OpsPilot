@@ -92,3 +92,17 @@ Harith: "go" to wiring C02 and C03 into the remediate run, then "Agent too" for 
 4. **The sandbox's image is built only in remediate runs** (`sandbox-up.sh` before `agent-up.sh`, `SANDBOX=true`).
 5. **A fix's verdict is its pull request.** The stand-in records it (`pull_request` in the scenario's result), and
    the run's summary links it. The stand-in never merges anything.
+
+## Addendum 2 — the first fix written for a real incident, and a test that pins the bug (2026-12-23)
+Run [51331581808](https://github.com/HARITH935/OpsPilot/actions/runs/51331581808) (C02, C03, C07;
+[results](../../agent/results/remediate-2026-12-23/README.md)). C02 was diagnosed correctly, its plan approved, and the
+fixer wrote two fixes. The sandbox failed both on the same test, so no pull request was opened: **0 of 2 again.**
+
+1. **The loop works up to the verdict:** a fix from the model, its tests with the network closed, one more attempt told
+   why, then a stop and a human. Opening the pull request from an incident is still not shown.
+2. **C02 is not a fair test as it stands.** `ProductServiceTest` requires the leaky cache to stay broken, so a fix that
+   makes the cache work must change that test too. The agent may do so and didn't. In the other direction, comments in
+   `LocalProductCache.java` name the two bugs, which gives the answer away.
+3. **Nothing was changed after seeing this.** Taking the names out of the comments and keeping the tests that pin a
+   chaos fault out of the verdict would change the exam in both directions. It needs Harith's decision, and any new
+   run spends Gemini quota.

@@ -1,0 +1,24 @@
+{
+  "id": "C07",
+  "root_service": "inventory-service",
+  "category": "slow_consumer",
+  "passed": false,
+  "started_at": "2026-12-22T13:42:24+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 0.0,
+  "injected_at": "2026-12-22T13:54:24+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "inventory-service": 2
+  },
+  "signal_value": 11.0,
+  "seconds_to_signal": null,
+  "signal_during": [],
+  "reverted_at": "2026-12-22T13:59:25+00:00",
+  "seconds_to_recover": 46.1,
+  "order_after": "CONFIRMED",
+  "errors": [
+    "signal never above 20.0 within 300 s (last: 11.0)"
+  ],
+  "remediation": null
+}

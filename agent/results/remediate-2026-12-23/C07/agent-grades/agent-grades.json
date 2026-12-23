@@ -1,0 +1,110 @@
+{
+  "grades": [
+    {
+      "id": "C07",
+      "root_service": "inventory-service",
+      "category": "slow_consumer",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "order-service",
+      "alert_seconds": 141.3,
+      "incident": "914274b0-1c59-486b-bfe9-dff1f6d0bae4",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": null,
+      "tokens": 285406,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "44b1c338-ed15-4afb-9a08-3c559926801e",
+      "first_alert": "2026-12-23T12:44:17.530413Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 232348,
+      "probes": 3
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "914274b0-1c59-486b-bfe9-dff1f6d0bae4",
+      "first_alert": "2026-12-23T12:50:02.317798Z",
+      "services": [
+        "order-service",
+        "inventory-service",
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C07",
+      "tokens": 285406,
+      "probes": 3
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "94c7b5c1-877e-4b88-ba74-33da0d179823",
+      "first_alert": "2026-12-23T13:27:32.307369Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C07",
+      "tokens": 196132,
+      "probes": 3
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 1,
+    "tokens": 713886,
+    "model_calls": 34,
+    "citations": 21,
+    "citations_found": 21
+  }
+}
