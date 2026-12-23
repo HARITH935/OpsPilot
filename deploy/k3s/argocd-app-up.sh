@@ -2,7 +2,8 @@
 # Hands the shop's apps chart to Argo CD (step 5.1b, ADR 0037) and waits until Argo has deployed it: this replaces
 # `helm upgrade --install opspilot` in shop-up.sh when SHOP_VIA_ARGOCD=true (only the k8s workflow sets it).
 # Needs deploy/k3s/argocd-up.sh, the data layer and the Secrets (shop-up.sh does those first).
-#   ARGOCD_REVISION  the Git ref Argo deploys; default HEAD. In the workflow: the run's own ref, refs/pull/N/merge.
+#   ARGOCD_REVISION  what Argo deploys: a Git ref or a commit SHA; default HEAD. In the workflow: the run's own commit
+#                    (GITHUB_SHA: the merge commit on a pull request), so "the commit under test" is exact even if main moves.
 # Argo fetches it from GitHub, not from this checkout: the commit has to be pushed (on a PR it always is).
 set -euo pipefail
 cd "$(dirname "$0")/../.."

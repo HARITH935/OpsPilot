@@ -109,3 +109,20 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
   revert what the executor does on purpose (rollbacks, scaling, ADR 0032) and the replica counts the HPAs set. 5.1c must
   decide what Argo ignores (`ignoreDifferences`) before it is switched on, and test that the executor's rollback survives it.
 
+## Addendum: what 5.1c does (2026-12-23)
+- **The commit under test is pinned exactly.** The workflow gives Argo `GITHUB_SHA` (on a PR, the merge commit), not the
+  moving ref `refs/pull/N/merge`, so a push to `main` while a run is going cannot change what Argo deploys.
+  `argocd-heal-check.sh` compares the revision Argo reports with it.
+- **Self-heal ships OFF in Git and is switched on only inside one test.** Decision 3 said "automated sync with prune and
+  self-heal". The executor (ADR 0032) deliberately changes the live Deployments (rollback, restart, scale), and the checks
+  that prove it (`executor-check.sh`) would be undone by Argo within seconds. So `deploy/argocd/opspilot.yaml` has
+  `selfHeal: false`; `argocd-heal-check.sh` runs right after the shop is up, before anything changes it by hand, turns
+  self-heal on for the test and off again (also on failure).
+- **The test has a control.** `api-gateway` (1 replica in Git, no HPA) is scaled to 2 by hand with self-heal off: it must
+  stay at 2 and Argo must report `OutOfSync`. Only then is self-heal switched on, and the Deployment must be back at 1
+  within a minute. Without the control, "it went back" could have another cause.
+- **Open question, not decided here:** should Argo self-heal in a real deployment next to the executor? The two disagree
+  by design: the executor's rollback is a change Git does not know about, and self-heal reverts it. The honest options are
+  (a) leave self-heal off for Deployments' pod templates (`ignoreDifferences`) and keep it for the rest, or (b) make the
+  executor's rollback a Git change (a revert PR), which is slower and is Phase 10's design to change. Neither is built.
+
