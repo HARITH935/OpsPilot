@@ -1,0 +1,266 @@
+{
+  "grades": [
+    {
+      "id": "C01",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 83.1,
+        "by": "payment-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 66.1,
+        "by": "inventory-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": true,
+        "seconds": 668.0,
+        "by": "SagaSlowerThanSLO",
+        "right_service": false,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C03",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 64.2,
+        "by": "order-service",
+        "right_service": true,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C04",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 65.2,
+        "by": "order-service",
+        "right_service": false,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C05",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 92.2,
+        "by": "api-gateway",
+        "right_service": false,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": true,
+        "seconds": 354.0,
+        "by": "ErrorRateAboveSLO (order-service)",
+        "right_service": true,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C06",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 15.5,
+        "by": "payment-service",
+        "right_service": false,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C07",
+      "root_service": "inventory-service",
+      "lab_passed": false,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 420.3,
+        "by": "payment-service",
+        "right_service": false,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C08",
+      "root_service": "inventory-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 62.3,
+        "by": "inventory-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C09",
+      "root_service": "redis",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 55.2,
+        "by": "api-gateway",
+        "right_service": null,
+        "noisy_before": true
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C10",
+      "root_service": "api-gateway",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 90.3,
+        "by": "api-gateway",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C11",
+      "root_service": "order-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 68.2,
+        "by": "api-gateway",
+        "right_service": false,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    },
+    {
+      "id": "C12",
+      "root_service": "payment-service",
+      "lab_passed": true,
+      "graded": true,
+      "model": {
+        "detected": true,
+        "seconds": 72.3,
+        "by": "payment-service",
+        "right_service": true,
+        "noisy_before": false
+      },
+      "rules": {
+        "detected": false,
+        "seconds": null,
+        "by": null,
+        "right_service": null,
+        "noisy_before": false
+      }
+    }
+  ],
+  "model": {
+    "graded": 12,
+    "detected": 12,
+    "median_seconds": 67.15,
+    "right_service": 6,
+    "root_is_a_service": 11,
+    "noisy_before": 4
+  },
+  "rules": {
+    "graded": 12,
+    "detected": 2,
+    "median_seconds": 511.0,
+    "right_service": 1,
+    "root_is_a_service": 11,
+    "noisy_before": 0
+  },
+  "services": [
+    "api-gateway",
+    "order-service",
+    "inventory-service",
+    "payment-service"
+  ]
+}

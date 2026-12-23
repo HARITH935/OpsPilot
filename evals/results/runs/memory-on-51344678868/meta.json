@@ -1,0 +1,10 @@
+{
+ "run_id": "51344678868",
+ "config": "memory-on",
+ "kind": "benchmark",
+ "commit": "fb319aafbd52f6e351c8cf83e542580b3166fc6b",
+ "date": "2026-12-23",
+ "note": "benchmark batch 1 on bench/13-frozen (fb319aa): the free Gemini quota was already used by two graded runs that day; C07's lab check failed (the fault never showed)",
+ "conclusion": "failure",
+ "incidents_with_429": 6
+}

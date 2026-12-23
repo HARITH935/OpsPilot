@@ -16,7 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from opspilot_evals import metrics, report
-from opspilot_evals.runs import CONFIGS, KINDS, hypotheses_from_incidents, load_all, read_incidents
+from opspilot_evals.runs import (
+    CONFIGS,
+    KINDS,
+    hypotheses_from_incidents,
+    incidents_with_429,
+    load_all,
+    read_incidents,
+)
 
 Gh = Callable[[list[str]], str]  # takes the arguments after `gh`, returns what it printed; raises on failure
 
@@ -74,17 +81,18 @@ def dispatch(config: str, ref: str, go: bool, gh: Gh = real_gh) -> str:
 
 
 def collect(run_id: str, config: str, kind: str, results_dir: Path, note: str = "", gh: Gh = real_gh) -> Path:
-    """Store a finished graded run. Refuses a run that is not completed and successful, and one already stored."""
+    """Store a finished graded run. Refuses a run still going and one already stored. A run whose conclusion is
+    "failure" is accepted when its grading ran (the `grades` artifact exists): a lab check that fails (the fault never
+    showed) fails that cluster's step but not the grading, which marks the scenario `lab_passed: false` (ADR 0036
+    addendum 1)."""
     if config not in CONFIGS or kind not in KINDS:
         raise ValueError(f"config must be one of {CONFIGS} and kind one of {KINDS}")
     folder = results_dir / "runs" / f"{config}-{run_id}"
     if any((results_dir / "runs").glob(f"*-{run_id}")):
         raise ValueError(f"run {run_id} is already stored")
     info = json.loads(gh(["run", "view", run_id, "--json", "status,conclusion,headSha,createdAt"]))
-    if info["status"] != "completed" or info["conclusion"] != "success":
-        raise ValueError(
-            f"run {run_id} is {info['status']}/{info['conclusion']}: only a finished, successful run is stored"
-        )
+    if info["status"] != "completed":
+        raise ValueError(f"run {run_id} is {info['status']}: only a finished run is stored")
     names = gh(["api", f"repos/:owner/:repo/actions/runs/{run_id}/artifacts", "--jq", ".artifacts[].name"]).split()
     if "grades" not in names:
         raise ValueError(f"run {run_id} has no 'grades' artifact (was it dispatched with grade=true?)")
@@ -100,6 +108,7 @@ def collect(run_id: str, config: str, kind: str, results_dir: Path, note: str = 
         for name in ("grades.json", "agent-grades.json"):
             shutil.copy(work / "grades" / name, folder / name)
         hypotheses = hypotheses_from_incidents(agent, incidents)
+        quota_incidents = incidents_with_429(incidents)
         (folder / "hypotheses.json").write_text(json.dumps(hypotheses, indent=1) + "\n")
     meta = {
         "run_id": run_id,
@@ -108,6 +117,8 @@ def collect(run_id: str, config: str, kind: str, results_dir: Path, note: str = 
         "commit": info["headSha"],
         "date": info["createdAt"][:10],
         "note": note,
+        "conclusion": info["conclusion"],
+        "incidents_with_429": quota_incidents,
     }
     (folder / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     return folder
