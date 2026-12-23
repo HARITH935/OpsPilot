@@ -1,0 +1,83 @@
+{
+  "grades": [
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "category": "code_bug",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "correct",
+      "alert_service": "order-service",
+      "alert_seconds": 445.2,
+      "incident": "42783632-f164-4ffb-9a7c-42ab2085952b",
+      "opened_before": false,
+      "status": "escalated",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 1017.1,
+      "tokens": 352115,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "70fe52a1-4294-4e9c-b93a-873886bd8e83",
+      "first_alert": "2026-12-23T12:43:02.161272Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "escalated",
+      "answer": null,
+      "scenario": null,
+      "tokens": 63543,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "42783632-f164-4ffb-9a7c-42ab2085952b",
+      "first_alert": "2026-12-23T12:58:47.162892Z",
+      "services": [
+        "order-service",
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "escalated",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 352115,
+      "probes": 3
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 1,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": 1017.1,
+    "incidents": 2,
+    "false_alarm_incidents": 1,
+    "tokens": 415658,
+    "model_calls": 20,
+    "citations": 8,
+    "citations_found": 8
+  }
+}
