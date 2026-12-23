@@ -34,3 +34,10 @@ protected by sealing throwaway values, and the real ones are already in the righ
 - **The smaller alternative, if wanted later:** install the controller in CI, generate the sealing key inside the run, seal
   one value with `kubeseal`, apply it and check the controller makes the Secret. It shows the mechanism, not secrecy, and
   would be described that way. It needs the controller approved as a new tool.
+
+## Addendum: 5.3, the in-cluster Locust Deployment, is not built either (2026-12-23)
+Same reason: there is no cluster that lives between runs (ADR 0016). The traffic with a daily pattern exists and has been
+used: `loadgen/daily.py` run by `normal-traffic.yml` from the runner against the CI cluster (Phase 8's data). A Deployment
+inside the cluster would add a workload to every `k8s` run for traffic nobody watches, and a normal-traffic baseline no
+check reads. Closed on Harith's "ok" to the recommendation; reopening it is cheap if a persistent cluster ever exists.
+
