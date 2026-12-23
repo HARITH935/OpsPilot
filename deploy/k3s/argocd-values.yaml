@@ -1,0 +1,60 @@
+# Settings for Argo CD (Helm chart 10.20.6, Argo CD v3.6.4), installed by deploy/k3s/argocd-up.sh into the argocd
+# namespace (step 5.1a, ADR 0037).
+#
+# Argo CD watches a Git repository and makes the cluster look like it. Its parts, and which of them we run:
+#   application-controller  compares what is in Git with what is in the cluster and fixes the difference   (yes)
+#   repo-server             clones the repository and turns the Helm chart into plain Kubernetes objects   (yes)
+#   redis                   a cache for the two above, nothing we keep                                     (yes)
+#   server                  the web UI and the API for the `argocd` command                                (NO)
+#   dex, notifications                                                                                     (NO)
+#   applicationSet-controller  makes many Applications from a template; this chart version has no off switch,
+#                           so it is installed with 0 replicas: the objects exist, no pod runs               (NO)
+# Without the server this is Argo CD's "core" install: everything is done through Kubernetes objects (an `Application`
+# is just a YAML file), and nothing listens for a person. On a throwaway CI cluster (ADR 0016) there is no one to log in
+# and no password to guard, which is also why this is a security win, not only a saving: there is no login to attack.
+
+crds:
+  keep: false   # the cluster only lives inside one CI run, nothing to keep when the release goes
+
+global:
+  # The images, pinned by digest (the tag alone can be re-pointed; the sha256 can't): Argo CD's v3.6.4 (the chart's
+  # appVersion) and the Redis it uses. Both are the multi-architecture index digests.
+  image:
+    repository: quay.io/argoproj/argocd
+    tag: "v3.6.4@sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121"
+  networkPolicy:
+    create: true   # the allows between Argo's own pods; the namespace's closed-by-default rules are in deploy/argocd/namespace.yaml
+  # Pod Security "restricted" (ADR 0015): the chart's defaults already set runAsNonRoot, seccomp RuntimeDefault, no
+  # privilege escalation, drop ALL and a read-only root filesystem on every container (checked with helm template);
+  # only the limits below are ours.
+
+server: {enabled: false}
+dex: {enabled: false}
+notifications: {enabled: false}
+applicationSet: {replicas: 0}
+
+controller:
+  # Memory is what Argo's controller grows with: it caches every object it watches. This cluster has ~100, so 512 Mi is
+  # a wide margin; CPU is only requested, not limited, so a burst while syncing is not throttled.
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+repoServer:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}   # `helm template` of our charts runs inside it
+
+redis:
+  image:
+    repository: ecr-public.aws.com/docker/library/redis
+    tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+redisSecretInit:
+  # A Job that makes Redis' password once, as a Secret (so Redis is not open to every pod in the namespace)
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}

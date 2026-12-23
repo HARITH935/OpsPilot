@@ -41,6 +41,10 @@ on:
         description: "With grade or remediate: the agent's incident memory (11.3). Untick for the 'without' half of the comparison"
         type: boolean
         default: true
+      llm:
+        description: "With grade: the agent's model (Gemini). Untick to grade only the detector, spending no Gemini quota (8.7)"
+        type: boolean
+        default: true
       remediate_scenarios:
         description: "With remediate: the scenarios (10.6: C01 C05 C07; 10.4c's fix pull requests: C02 C03)"
         type: string
@@ -129,6 +133,7 @@ jobs:
       scenarios: ${{ needs.changes.outputs.scenarios }}
       grade: ${{ needs.changes.outputs.grade || 'false' }}
       memory: ${{ format('{0}', inputs.memory) == 'false' && 'false' || 'true' }}   # a pull request has no input: on
+      llm: ${{ format('{0}', inputs.llm) == 'false' && 'false' || 'true' }}   # "false" keeps the kill switch on
     secrets: inherit   # GEMINI_API_KEY and Langfuse's keys (used only when grading)
 
   # The remediate button (10.6, 10.4c): the same lab, with a token that may also push a branch and open a pull request.

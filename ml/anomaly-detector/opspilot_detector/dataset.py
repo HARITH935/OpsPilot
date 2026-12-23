@@ -87,6 +87,35 @@ def read_empty_as_zero(rows: np.ndarray, columns: list[str], zero_when_empty: Co
     return out
 
 
+def judged_against_recent(segment: Segment, features: Features) -> Segment:
+    """The segment with features.yaml's `relative` columns judged against their own recent past (step 8.7, ADR 0021
+    addendum 9), and its first `history_steps` rows dropped: they are only the history of the rows after them.
+
+    A latency of 200 ms is normal on a slow machine at the daily peak and a fault at night; against the same feature's
+    last 30 minutes, the slow machine's afternoon is ~0 and a sudden fault stands out. log((x + k) / (base + k)): base
+    is the median of the positive values before (0 = nothing happened: no request, idle between the lab's scenarios),
+    k softens small numbers (a quiet hour's 2 → 4 ms is not "twice as slow"). Training, evaluate.py and serving all
+    come through here, so they compute the same numbers. Without a rule: the segment itself.
+    """
+    rule = features.relative
+    if rule is None:
+        return segment
+    back, values = rule.history_steps, segment.values.copy()
+    for column, k in rule.softening.items():
+        if column not in segment.columns:
+            raise DatasetError(f"{segment.name} has no column {column!r}: exported with another features.yaml?")
+        index = segment.columns.index(column)
+        x = np.nan_to_num(values[:, index], nan=0.0)  # these are all zero_when_empty (features.load checks)
+        out = np.full(len(x), np.nan)
+        for t in range(back, len(x)):
+            past = x[t - back : t]
+            past = past[past > 0]
+            base = float(np.median(past)) if len(past) >= rule.min_active else 0.0
+            out[t] = np.log((x[t] + k) / (base + k))
+        values[:, index] = out
+    return Segment(name=segment.name, times=segment.times[back:], columns=segment.columns, values=values[back:])
+
+
 class Scaler(BaseModel):
     """Min-max scaling: each feature's training minimum becomes 0, its maximum 1.
 

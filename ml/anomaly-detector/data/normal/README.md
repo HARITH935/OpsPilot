@@ -16,6 +16,7 @@ The files are committed exactly as the workflow made them (its artifacts last on
 | day2 | [48959339629](https://github.com/HARITH935/OpsPilot/actions/runs/48959339629) (2026-12-12) | `83af8cd` / `sha-fed36ac` | the same | the false-alarm rate in 8.3b; from 8.3c training + validation (ADR 0021 addendum 4) |
 | day3 | [48996394932](https://github.com/HARITH935/OpsPilot/actions/runs/48996394932) (2026-12-12) | `d72cae2` / `sha-fed36ac` | the same | the held-out day of 8.3c; then, with day1 and day2, training for the release (ADR 0021 addendum 5) |
 | day4 | [49288140336](https://github.com/HARITH935/OpsPilot/actions/runs/49288140336) (2026-12-14) | `b8fd78d` / `sha-fed36ac` | the same | the held-out day of 8.6: `model-v1`'s false-alarm rate, **8.59 %, target missed** (ADR 0021 addendum 8) |
+| day5 | [51102720159](https://github.com/HARITH935/OpsPilot/actions/runs/51102720159) (2026-12-22) | `77064cd` / `sha-7d129e8` | the same | the fresh day of 8.7b, rule fixed before the run: `model-v2`'s false-alarm rate **1.57 %** (target met); `model-v1` 7.23 % (ADR 0021 addendum 9) |
 
 ## day1, looked at before use
 - **Clean:** in all 5 segments no 5xx, no 4xx other than 429, no open circuit breaker, no restart, no cancelled order,
@@ -87,3 +88,13 @@ The files are committed exactly as the workflow made them (its artifacts last on
 - **Segment 3 was the slowest of all 20 segments so far:** gateway p95 median / 95th 0.034 / 0.174 s and order
   0.052 / 0.213 s, against 0.017-0.026 / 0.033-0.072 s (gateway) for segment 3 on days 1-3; the earlier worst was
   day3's segment 4 at 0.051 / 0.097 s. Where the false alarms are: see ADR 0021 addendum 8.
+
+## day5, looked at before use (after the candidate was trained)
+- **A newer shop:** images `sha-7d129e8` (days 1–4: `sha-fed36ac`), main at `77064cd`. The load (`loadgen/`,
+  `values-chaos.yaml`), the workflow and the export are unchanged since day4.
+- **Clean in the recording:** in all 5 segments no 5xx, no restart, no open circuit breaker. The one non-zero error
+  column is the gateway's Redis errors, at most 0.018/s in segment 2. The export exited 0 everywhere.
+- **Locust exited 1 in segment 4,** as in days 3 and 4 (the warm-up to the day's peak on a cold cluster).
+- **Segment 3 was slow, as day4's was:** gateway p95 median / 95th 0.032 / 0.159 s and order 0.048 / 0.192 s (day4's
+  segment 3: 0.034 / 0.174 and 0.052 / 0.213 s). So the fresh day held the kind of afternoon that made `model-v1`
+  alarm, and it did again (7.23 %).

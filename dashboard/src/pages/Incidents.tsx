@@ -18,6 +18,7 @@ function Recorded({ incident }: { incident: IncidentSummary }) {
     <p className="mt-1 text-xs text-slate-500">
       Scenario {truth.scenario} {truth.scenarioName}: really {truth.truthService} / {truth.truthCategory}. Agent said {said}.
       {truth.graded && truth.outcome && <span className="text-slate-300"> Graded: {truth.outcome}.</span>}
+      {truth.run?.kind === 'remediation' && <span className="text-slate-400"> · remediation run</span>}
     </p>
   )
 }

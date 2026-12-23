@@ -1,0 +1,46 @@
+# HELP anomaly_detector_score The newest window's score (its newest minute's reconstruction error); NaN after a gap
+# TYPE anomaly_detector_score gauge
+anomaly_detector_score{service="api-gateway"} 0.04952579364180565
+anomaly_detector_score{service="inventory-service"} NaN
+anomaly_detector_score{service="order-service"} 0.06590218842029572
+anomaly_detector_score{service="payment-service"} 0.10795460641384125
+# HELP anomaly_detector_threshold The service's alarm line
+# TYPE anomaly_detector_threshold gauge
+anomaly_detector_threshold{service="api-gateway"} 0.015302021987736225
+anomaly_detector_threshold{service="inventory-service"} 0.01676851511001587
+anomaly_detector_threshold{service="order-service"} 0.0336344875395298
+anomaly_detector_threshold{service="payment-service"} 0.028303079307079315
+# HELP anomaly_detector_alarm 1 while the service's alarm is on (3 scores in a row over the line)
+# TYPE anomaly_detector_alarm gauge
+anomaly_detector_alarm{service="api-gateway"} 1.0
+anomaly_detector_alarm{service="inventory-service"} 0.0
+anomaly_detector_alarm{service="order-service"} 1.0
+anomaly_detector_alarm{service="payment-service"} 1.0
+# HELP anomaly_detector_alarms_total AnomalyDetected events delivered to Kafka
+# TYPE anomaly_detector_alarms_total counter
+anomaly_detector_alarms_total{service="api-gateway"} 8.0
+anomaly_detector_alarms_total{service="inventory-service"} 2.0
+anomaly_detector_alarms_total{service="order-service"} 2.0
+anomaly_detector_alarms_total{service="payment-service"} 3.0
+# HELP anomaly_detector_polls_total Polls of Prometheus, by result
+# TYPE anomaly_detector_polls_total counter
+anomaly_detector_polls_total{result="ok"} 274.0
+anomaly_detector_polls_total{result="failed"} 0.0
+# HELP anomaly_detector_last_poll_ok_seconds Unix time of the last successful poll
+# TYPE anomaly_detector_last_poll_ok_seconds gauge
+anomaly_detector_last_poll_ok_seconds 1798031282.2094066
+# HELP anomaly_detector_last_poll_duration_seconds How long the last successful poll took (fetch, score, deliver)
+# TYPE anomaly_detector_last_poll_duration_seconds gauge
+anomaly_detector_last_poll_duration_seconds 0.23391048599933129
+# HELP anomaly_detector_publish_failures_total Failed deliveries to Kafka
+# TYPE anomaly_detector_publish_failures_total counter
+anomaly_detector_publish_failures_total 0.0
+# HELP anomaly_detector_pending_events Events waiting to be delivered
+# TYPE anomaly_detector_pending_events gauge
+anomaly_detector_pending_events 0.0
+# HELP anomaly_detector_dropped_events_total Events given up on (too many waiting)
+# TYPE anomaly_detector_dropped_events_total counter
+anomaly_detector_dropped_events_total 0.0
+# HELP anomaly_detector_model_info The model version in use
+# TYPE anomaly_detector_model_info gauge
+anomaly_detector_model_info{version="model-v2"} 1.0

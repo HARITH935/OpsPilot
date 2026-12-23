@@ -108,3 +108,18 @@ found = **RAG**.
    recall scenario 1's. For a graded run or the with/without comparison that is a confound to design for (memory off for
    the grading, a fresh database per run, or the comparison itself). Until 11.3 decides, any `grade` or `remediate` run
    needs Harith's go anyway; **the memory is on by default in the image**, so say it in the request.
+
+## Addendum 2 (2026-12-22, step 11.3): with and without memory, on the cluster
+Two graded `chaos` runs on one commit, one switch apart (`MEMORY_ENABLED`; `agent/results/memory-2026-12-22/`), Harith's go
+for the Gemini quota. **Both 3 of 12 correct, the same three scenarios (C01, C05, C10).** Median fault → conclusion of the
+correct ones 164.6 s with memory, 193.3 s without; per scenario, the same within a run's variation. Memory cost ~18 % more tokens
+per incident (118 k vs 101 k). The switch worked (41 recalls and 26 stores with, 0 and 0 without; 27 of the 41 recalls found an
+earlier incident, never the incident's own).
+1. **The acceptance item "repeat incidents are diagnosed measurably faster" is not shown, and this run could not show it:** each
+   scenario runs once per cluster in a fresh memory, so true repeats are rare and uncontrolled. A fair test is Phase 13's
+   "every scenario × 5 runs" with the memory ablation. Reported, not tuned (as Phases 8, 9, 10).
+2. **The other item is met:** runbook sections appear as cited `memory` evidence in every investigation of the with-memory run.
+3. **The memory stays on by default.** It does no harm to correctness on this evidence and costs ~18 % tokens; its value is
+   unproven, not disproven. Phase 13 decides with 5 runs per scenario, a fresh database per run (the confound of addendum 1).
+4. **A risk seen, not measured:** many stored incidents carry a wrong "transient" answer, and later incidents recall them.
+   Phase 13 should compare answers to recalled wrong ones.

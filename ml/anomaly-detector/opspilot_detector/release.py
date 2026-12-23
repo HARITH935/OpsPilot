@@ -56,11 +56,16 @@ def build(
     data: Sequence[Path],
     version: str,
     out: Path,
-    features_file: Path = feature_file.FILE,
+    features_file: Path | None = None,
 ) -> tuple[Path, Manifest]:
-    """Check the models, then write <out>/<version>.tar. Returns the archive and its manifest."""
+    """Check the models, then write <out>/<version>.tar. Returns the archive and its manifest.
+
+    `features_file`: by default the one train.py left next to the models (the file they were trained on), else the
+    repo's."""
     if not VERSION.fullmatch(version):
         raise ReleaseError(f"version {version!r}: expected model-v1, model-v2, ...")
+    if features_file is None:
+        features_file = models / "features.yaml" if (models / "features.yaml").is_file() else feature_file.FILE
     features = feature_file.load(features_file)
     wanted = sorted(features.services)
     found = sorted(p.parent.name for p in models.glob("*/detector.json"))

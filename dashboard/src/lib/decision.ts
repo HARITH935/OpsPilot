@@ -2,12 +2,13 @@ import { capabilities, xsrfToken } from './auth'
 import { parsePlan } from './incidentDetail'
 import type { Loadable, Source } from './useSource'
 import type { Viewer } from '../types/auth'
-import type { RemediationPlan } from '../types/incidents'
+import type { Approval, RemediationPlan } from '../types/incidents'
+
+export type { Approval }
 
 // Answering the plan an incident waits on (Phase 10.2, ADR 0031). The agent's REST API has the two things GraphQL does
 // not: the plan's id and whether it is still waiting for an answer.
 
-export type Approval = 'pending' | 'approved' | 'rejected'
 export type Verb = 'approve' | 'reject'
 
 const APPROVALS: readonly Approval[] = ['pending', 'approved', 'rejected']
@@ -114,7 +115,9 @@ function sortKeys(value: unknown): unknown {
 // What the panel shows. One value, decided here, so every case is a tested function and the component only draws it.
 export type DecisionMode =
   | { kind: 'no-plan' }
-  | { kind: 'recording' } // the Pages build, or the live read failed over to the recording: nothing real to answer
+  // the Pages build, or the live read failed over to the recording: nothing real to answer; what the recording kept
+  // (the admin's answer, whether the shop recovered) is shown as history
+  | { kind: 'recording'; approval: Approval | null; recovered: boolean | null }
   | { kind: 'loading' }
   | { kind: 'unreadable'; message: string }
   | { kind: 'no-answer-needed' } // a plan with no action (NO_ACTION)
@@ -123,10 +126,16 @@ export type DecisionMode =
   | { kind: 'plan-moved' } // the plan on the page and the plan the agent holds differ: wait for the next read
   | { kind: 'ready'; planId: string }
 
-export function decisionMode(input: { plan: RemediationPlan | null; live: boolean; state: Loadable<PlanState>; viewer: Viewer }): DecisionMode {
+export function decisionMode(input: {
+  plan: RemediationPlan | null
+  live: boolean
+  state: Loadable<PlanState>
+  viewer: Viewer
+  recorded?: { approval: Approval | null; recovered: boolean | null } // what a recording kept; unused when live
+}): DecisionMode {
   const { plan, live, state, viewer } = input
   if (plan === null) return { kind: 'no-plan' }
-  if (!live) return { kind: 'recording' }
+  if (!live) return { kind: 'recording', approval: input.recorded?.approval ?? null, recovered: input.recorded?.recovered ?? null }
   if (state.status === 'loading') return { kind: 'loading' }
   if (state.status === 'error') return { kind: 'unreadable', message: state.message }
   const { planId, approval, plan: held } = state.data
