@@ -413,3 +413,17 @@ the same cut days: [results/relative-lodo-2026-12-22](../../ml/anomaly-detector/
   graded again with it: detection ≥ 10 of 12 by ADR 0023's rules, in the next graded run, after Gemini's daily reset.
 - **If it fails,** it is reported, `model-v2` is not released, and the road above (the normal day itself) is Harith's
   call. Either way day5's data is committed beside days 1–4.
+
+**How the regrade runs (2026-12-23, recorded before day5's data was downloaded; the criterion is unchanged).**
+- **What was noticed.** The lab starts its shoppers for each scenario and stops them after it (`chaos/opspilot_chaos/traffic.py`).
+  So at a cluster's first warm-up, a latency has no positive value in the 30 minutes before. `base` is then 0 for
+  about 5 minutes (until 20 positive steps exist), and an ordinary 20 ms reads `log(25/5) ≈ 1.6`. The normal days
+  never held this case, because their traffic never stops. Expected effect: an alarm early in each cluster's first
+  warm-up, 12 minutes before its first fault. Later scenarios have the previous one's traffic as history.
+- **Not tuned away.** Changing the transform now would void the test above. The regrade measures the effect, and the
+  report states it.
+- **So the regrade runs on its own,** with `grade` ticked and the new `llm` box unticked. The agent's kill switch stays
+  on, so the run spends no Gemini quota. It is dispatched from the `model-v2` branch before that branch merges.
+  Detection ≥ 10 of 12 by ADR 0023's rules decides whether it merges.
+- **The agent's next graded run keeps `model-v1`,** the detector of its runs 1–3, so it measures 9.9 alone. Gemini's
+  quota stays the same as planned: one graded run with the model on.
