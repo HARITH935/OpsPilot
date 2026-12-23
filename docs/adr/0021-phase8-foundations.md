@@ -427,3 +427,10 @@ the same cut days: [results/relative-lodo-2026-12-22](../../ml/anomaly-detector/
   Detection ≥ 10 of 12 by ADR 0023's rules decides whether it merges.
 - **The agent's next graded run keeps `model-v1`,** the detector of its runs 1–3, so it measures 9.9 alone. Gemini's
   quota stays the same as planned: one graded run with the model on.
+
+**Day5 result (2026-12-23): passed.** The candidate was trained from `b89be41` before day5 was downloaded (dataset
+`4fe22910be50`). On day5 its any-service false-alarm rate is **1.57 %** (api-gateway 0.38, inventory 0.77, order 0.10,
+payment 0.36 %). `model-v1`, scored as published, gets 7.23 %. Day5's segment 3 was slow like day4's (gateway p95
+median 0.032 s), so the day held the case that made `model-v1` fail. The candidate's bytes are `model-v2`
+(`model-v2.tar`, sha256 `a8620dd7…5641`). It replaces `model-v1` in serving only if the detector-only regrade
+detects ≥ 10 of 12 ([results](../../ml/anomaly-detector/results/model-v2-day5-2026-12-23/README.md)).
