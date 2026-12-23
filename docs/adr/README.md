@@ -40,3 +40,5 @@ Each records the context, the decision, the alternatives considered and the cons
 | [0033](0033-fix-pull-requests.md) | Phase 10 PR C: fix pull requests, tested in a sandbox Job that reaches nothing, opened by the executor with the workflow's token, unit and web tests only | 2026-12-20 |
 | [0034](0034-incident-memory-and-rag.md) | Phase 11: incident memory and runbook RAG, local Hugging Face embeddings (bge-base → pgvector), nodes call the memory directly, only incidents with an outcome (0033 is Phase 10 PR C's) | 2026-12-20 |
 | [0035](0035-still-out-of-normal.md) | Phase 9 reopened (9.9): each alarm signal against its normal before the alarm; "transient" not offered while one is still out of normal | 2026-12-22 |
+| [0036](0036-the-evaluation.md) | Phase 13: how the benchmark is made: one frozen commit, 5 graded runs per setting, intervals not p-values, the 429 rule, what is not measured | 2026-12-23 |
+| [0037](0037-argo-cd-on-the-ci-cluster.md) | Phase 5.1: Argo CD on the CI cluster for the apps chart only, in `k8s.yml` only, the image tag bumped in the PR (no bot yet) | 2026-12-23 |

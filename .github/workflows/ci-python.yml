@@ -1,4 +1,4 @@
-# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/, ml/anomaly-detector/ and agent/,
+# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/, ml/anomaly-detector/, agent/ and evals/,
 # lint and format check for e2e/.
 # Runs on every pull request to main and every push to main. A PR can only be merged when this passes
 # (branch protection, required checks "python-loadgen", "python-e2e" and "python-chaos").
@@ -30,6 +30,7 @@ jobs:
       chaos: ${{ steps.diff.outputs.chaos }}
       ml: ${{ steps.diff.outputs.ml }}
       agent: ${{ steps.diff.outputs.agent }}
+      evals: ${{ steps.diff.outputs.evals }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,11 +45,12 @@ jobs:
             echo "chaos=true" >> "$GITHUB_OUTPUT"
             echo "ml=true" >> "$GITHUB_OUTPUT"
             echo "agent=true" >> "$GITHUB_OUTPUT"
+            echo "evals=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          for project in loadgen e2e chaos ml agent; do
+          for project in loadgen e2e chaos ml agent evals; do
             own="$project/"
             # 9.9 (ADR 0035): the agent carries a copy of the detector's features.yaml, and a test keeps the two equal
             [ "$project" = agent ] && own="agent/|ml/anomaly-detector/features\.yaml$"
@@ -122,6 +124,29 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python run.py --dry-run --all   # every scenario file loads and passes the fence
+
+  # Phase 13's evaluation harness (ADR 0036): the statistics, the metrics, the report, the orchestration against a fake `gh`.
+  # Pure Python, no cluster, no network, no quota.
+  python-evals:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.evals != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: evals
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: evals/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run python run_all.py plan --runs 5   # the plan prints and calls nothing
 
   # The anomaly detector (Phase 8, ADR 0021): features.yaml loads, the export against a stand-in Prometheus. That the
   # queries find real data on the cluster is the normal-traffic workflow's job (8.1b).

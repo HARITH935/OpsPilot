@@ -194,7 +194,10 @@ if kubectl exec --namespace opspilot-agent deploy/agent -- tar -C "$record" -cf 
   echo "$incident_json" | jq . > "$out/incident.json"
   ok "recorded: $(ls "$out" | tr '\n' ' ')($(du -sh "$out" | cut -f1))"
   if [[ $llm == true ]]; then
-    lines=$(cat "$out/gemini.jsonl" 2>/dev/null | wc -l | tr -d ' ')
+    # No file at all when the model gave no answer (a 429, a kill switch): that is 0 lines, not a failure of the
+    # script. `cat missing | wc -l` under `pipefail` used to end the whole check silently (PR #150's k8s run)
+    lines=0
+    if [[ -f $out/gemini.jsonl ]]; then lines=$(wc -l < "$out/gemini.jsonl" | tr -d ' '); fi
     if (( lines == answered && lines > 0 )); then ok "the model's $lines answers recorded: the whole investigation replays"
     elif [[ $made =~ (Gemini\ answered\ (429|500|503)|no\ answer\ from\ Gemini) ]]; then echo "::warning::Gemini was busy: $lines answers recorded"
     else bad "$lines of the model's $answered answers recorded"; fi

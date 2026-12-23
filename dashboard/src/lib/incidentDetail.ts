@@ -1,4 +1,5 @@
 import type {
+  Approval,
   Evidence,
   EvidenceSource,
   Hypothesis,
@@ -7,6 +8,7 @@ import type {
   RemediationPlan,
   TimelineEntry,
 } from '../types/incidents'
+import type { Provenance } from '../types/health'
 import { isObject, parseProvenance, postGraphql } from './healthSource'
 import { parseSummary } from './incidents'
 
@@ -63,6 +65,16 @@ function parseTimeline(data: unknown): TimelineEntry {
   return { at: data.at, step: data.step, summary: data.summary }
 }
 
+const APPROVALS: readonly Approval[] = ['pending', 'approved', 'rejected']
+
+// null / absent = none (a live read doesn't ask for it: the decision panel reads it from the agent's REST API)
+function parseApproval(data: unknown): Approval | null {
+  if (data === null || data === undefined) return null
+  const approval = APPROVALS.find((a) => a === data)
+  if (!approval) throw new Error(`incident: unknown approval ${JSON.stringify(data)}`)
+  return approval
+}
+
 export function parsePlan(data: unknown): RemediationPlan | null {
   if (data === null || data === undefined) return null
   if (!isObject(data) || typeof data.action !== 'string' || typeof data.target !== 'string' || typeof data.rationale !== 'string') {
@@ -89,6 +101,9 @@ export function parseDetail(data: unknown): IncidentDetail {
     evidence: list(data.evidence, `incident ${summary.id}: evidence`, parseEvidence),
     timeline: list(data.timeline, `incident ${summary.id}: timeline`, parseTimeline),
     plan: parsePlan(data.plan),
+    approval: parseApproval(data.approval),
+    recovered: typeof data.recovered === 'boolean' ? data.recovered : null,
+    postmortem: typeof data.postmortem === 'string' && data.postmortem !== '' ? data.postmortem : null,
     blastRadius: strings(data.blastRadius, `incident ${summary.id}: blastRadius`),
   }
 }
@@ -101,6 +116,7 @@ const DETAIL_QUERY = `query Incident($id: ID!) { incident(id: $id) {
   evidence { source summary query dataRef timestamp }
   timeline { at step summary }
   plan { action target params risk rationale }
+  postmortem
 } }`
 const LIVE_NOTE = 'Read just now from the agent through the gateway (GraphQL incident). Reloaded every few seconds while it is investigated.'
 export const DETAIL_REFRESH_MS = 5_000 // the agent's cache is told on every step (12.6a), so each ask sees the newest step
@@ -116,6 +132,20 @@ export function graphqlIncident(url: string, id: string, fetchFn: typeof fetch =
         incident: parseDetail(data.incident),
       }
     },
+  }
+}
+
+// A recording's banner describes the whole file (its newest incident, the graded run). One incident page should name the
+// incident's own run, commit and time: a remediation-run incident must not say it came from the graded run's commit.
+export function incidentProvenance(provenance: Provenance, incident: IncidentDetail): Provenance {
+  const run = incident.recorded?.run
+  if (provenance.kind !== 'recording' || !run) return provenance
+  return {
+    ...provenance,
+    capturedAt: incident.startedAt,
+    runUrl: run.url,
+    commit: run.commit,
+    note: `One incident of the ${run.name}, replayed as the agent recorded it. What really happened is in the box below.`,
   }
 }
 

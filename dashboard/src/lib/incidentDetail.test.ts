@@ -6,6 +6,7 @@ import {
   confidencePercent,
   graphqlIncident,
   groupBySource,
+  incidentProvenance,
   incidentWithFallback,
   parseDetail,
   parseEvidence,
@@ -85,6 +86,14 @@ describe('parseDetail', () => {
     expect(() => parseDetail(data)).toThrow()
   })
 
+  it('reads what a recording kept: the admin\'s answer, the recovery verdict, the postmortem; a live read has none of them', () => {
+    const kept = parseDetail({ ...incident(), approval: 'approved', recovered: true, postmortem: '# Postmortem' })
+    expect(kept).toMatchObject({ approval: 'approved', recovered: true, postmortem: '# Postmortem' })
+    expect(parseDetail(incident())).toMatchObject({ approval: null, recovered: null, postmortem: null })
+    expect(parseDetail({ ...incident(), postmortem: '' }).postmortem).toBeNull() // empty = none
+    expect(() => parseDetail({ ...incident(), approval: 'maybe' })).toThrow('unknown approval')
+  })
+
   it('keeps the recorded truth of the summary', () => {
     const d = parseDetail({ ...incident(), recorded: { cluster: 'c', scenario: 'C06', graded: true, outcome: 'wrong' } })
     expect(d.recorded?.scenario).toBe('C06')
@@ -106,7 +115,42 @@ describe('the committed recording (public/recorded/incidents.json)', () => {
   const all = file.incidents.map(parseDetail)
 
   it('parses every incident in full', () => {
-    expect(all).toHaveLength(18)
+    expect(all).toHaveLength(23) // 18 of the graded run + 5 of the remediation run
+  })
+
+  describe('the remediation run (step 10.6)', () => {
+    const byId = (prefix: string) => {
+      const found = all.find((i) => i.id.startsWith(prefix))
+      if (!found) throw new Error(`the recording has no incident ${prefix}`)
+      return found
+    }
+    const remediation = all.filter((i) => i.recorded?.run?.kind === 'remediation')
+
+    it('holds the five incidents of C01, C05 and C07, each linking to that run', () => {
+      expect(remediation).toHaveLength(5)
+      expect(new Set(remediation.map((i) => i.recorded?.run?.url))).toEqual(new Set(['https://github.com/HARITH935/OpsPilot/actions/runs/50613315292']))
+    })
+
+    it('C01: a plan the admin approved, carried out, recovered, with a postmortem, in the order it happened', () => {
+      const c01 = byId('7bd38694')
+      expect(c01).toMatchObject({ approval: 'approved', recovered: true, status: 'resolved', plan: { action: 'ROLLBACK_DEPLOYMENT', target: 'payment-service' } })
+      expect(c01.postmortem).toContain('# Postmortem')
+      expect(c01.mttrSeconds).toBe(210)
+      const steps = c01.timeline.map((t) => t.step)
+      expect(steps.indexOf('plan')).toBeLessThan(steps.indexOf('human_approval'))
+      expect(steps.indexOf('human_approval')).toBeLessThan(steps.indexOf('execute'))
+      expect(steps.indexOf('execute')).toBeLessThan(steps.indexOf('verify_recovery'))
+    })
+
+    it('shows the plan an admin rejected and the incident with no action, without inventing a recovery', () => {
+      const rejected = byId('7a841ce4')
+      expect(rejected).toMatchObject({ approval: 'rejected', recovered: null, postmortem: null, resolvedAt: null, mttrSeconds: null })
+      expect(byId('f861049f')).toMatchObject({ approval: null, plan: { action: 'NO_ACTION' } })
+    })
+
+    it('has a postmortem only where a recovery was judged', () => {
+      for (const i of remediation) expect(i.postmortem !== null, i.id).toBe(i.recovered !== null)
+    })
   })
 
   it('every citation of every hypothesis points at evidence the incident holds: the agent\'s claims are checkable', () => {
@@ -126,6 +170,25 @@ describe('the committed recording (public/recorded/incidents.json)', () => {
   })
 })
 
+describe('incidentProvenance', () => {
+  const file = { kind: 'recording' as const, capturedAt: '2026-12-20T15:11:02Z', note: 'the whole file', runUrl: 'https://github.com/o/r/actions/runs/1', commit: 'dba6cb7' }
+  const run = { kind: 'remediation' as const, name: 'remediation run', url: 'https://github.com/o/r/actions/runs/2', commit: 'c2e037c' }
+  const recorded = (r: typeof run | null) => parseDetail({ ...incident(), recorded: { cluster: 'c', scenario: 'C01', graded: true, outcome: 'correct', run: r } })
+
+  it('names the incident\'s own run, commit and time instead of the file\'s', () => {
+    const p = incidentProvenance(file, recorded(run))
+    expect(p).toMatchObject({ kind: 'recording', runUrl: run.url, commit: 'c2e037c', capturedAt: '2026-12-14T09:10:00+00:00' })
+    expect(p.note).toContain('remediation run')
+    expect(p.note).not.toContain('the whole file')
+  })
+
+  it('keeps the file\'s banner when the incident names no run, and never relabels a live read', () => {
+    expect(incidentProvenance(file, recorded(null))).toEqual(file)
+    const live = { ...file, kind: 'live' as const }
+    expect(incidentProvenance(live, recorded(run))).toEqual(live)
+  })
+})
+
 describe('graphqlIncident', () => {
   it('asks for one incident by id and labels the answer live', async () => {
     const fetchFn = vi.fn().mockResolvedValue(json({ data: { incident: incident() } }))
@@ -135,6 +198,7 @@ describe('graphqlIncident', () => {
     expect(body.variables).toEqual({ id: 'abc' })
     expect(body.query).toContain('evidence {')
     expect(body.query).toContain('timeline {')
+    expect(body.query).toContain('postmortem') // the live page shows it too, once the agent has written one
     expect(view.provenance).toMatchObject({ kind: 'live', capturedAt: '2026-12-17T10:00:00.000Z' })
     expect(view.incident.id).toBe('abc')
   })

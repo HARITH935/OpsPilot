@@ -1,0 +1,74 @@
+# The argocd namespace (step 5.1a, ADR 0037): Argo CD's own pods, nothing else. Applied by deploy/k3s/argocd-up.sh, NOT
+# by kind-up.sh: Argo CD runs in the k8s workflow only, so the other workflows' clusters never get this namespace.
+# Chaos never targets it (chaos/opspilot_chaos/safety.py protects "argocd", and the namespace has no chaos-mesh.org/inject).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    # "restricted" like the shop's namespaces (ADR 0015): the chart's pods run as non-root with no capabilities
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Nothing in, nothing out, unless allowed. The chart adds the ingress allows between its own pods (controller → repo
+# server → Redis; global.networkPolicy.create in argocd-values.yaml); the egress allows are the two below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Every pod may ask the cluster's DNS (CoreDNS in kube-system) for names like argocd-redis
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Argo's pods talk to each other (controller → repo server on 8081, both → Redis on 6379): any port, but only to pods
+# of this namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-within-namespace
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {}
+---
+# Two things live outside the namespace: GitHub (the repo server clones the repository: HTTPS, port 443) and the
+# Kubernetes API server (the controller reads and changes the cluster's objects: the Service's port 443, which on
+# kind lands on the control-plane node's port 6443; a policy sees the address AFTER that rewrite). Neither has a
+# fixed address (GitHub's change, the node's differs per cluster), so the rule pins the ports, not the address.
+# That is the loosest part of the namespace's rules, and the reason it is written down here and in ADR 0037.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-github-and-api-server
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
