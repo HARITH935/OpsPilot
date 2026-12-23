@@ -95,3 +95,17 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
 - **The named risk is checked from the start:** the same script asks the repo server for the run's own ref
   (`refs/pull/N/merge` on a PR). Whether Argo can then *render and sync* that commit is 5.1b.
 
+## Addendum: what 5.1b settled (2026-12-23)
+- **Facts 1 and 3 answered by a run.** In PR #159's `k8s` run Argo fetched `refs/pull/159/merge` from GitHub through the
+  namespace's rules, rendered the chart (including its `file://../service` sub-chart) and deployed it: `Synced` and
+  `Healthy` about two minutes after the Application was created, at revision `a1a9576f…`, the same commit the 5.1a
+  check saw for that ref. The fallback (a Git server in the cluster) is not needed.
+- **`helm test` under Argo: no release, so no `helm test`.** The Application sets `skipTests` (the chart's test Pod is not
+  deployed by Argo) and `deploy/k3s/shop-test.sh` runs the same Pod, rendered with `helm template` under the release name
+  `opspilot`, by hand: used by `k8s.yml` and `pod-kill-check.sh`. With a Helm release it still calls `helm test`.
+- **The switch is `SHOP_VIA_ARGOCD=true`, set only in `k8s.yml`.** `chaos-lab.yml` and `normal-traffic.yml` run the same
+  `shop-up.sh` with Helm, as before. It refuses to combine with `SHOP_VALUES` (the Application renders `values.yaml` only).
+- **No `selfHeal` yet, on purpose.** Automated sync with prune is on, so a Git change deploys itself. Self-heal would
+  revert what the executor does on purpose (rollbacks, scaling, ADR 0032) and the replica counts the HPAs set. 5.1c must
+  decide what Argo ignores (`ignoreDifferences`) before it is switched on, and test that the executor's rollback survives it.
+
