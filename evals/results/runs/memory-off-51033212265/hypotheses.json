@@ -1,0 +1,84 @@
+{
+ "C01": [
+  {
+   "service": "payment-service",
+   "category": "config_error",
+   "confidence": 0.9
+  }
+ ],
+ "C02": [
+  {
+   "service": "inventory-service",
+   "category": "resource_saturation",
+   "confidence": 0.85
+  }
+ ],
+ "C03": [
+  {
+   "service": "order-service",
+   "category": "faulty_release",
+   "confidence": 0.85
+  },
+  {
+   "service": "inventory-service",
+   "category": "transient",
+   "confidence": 0.4
+  }
+ ],
+ "C04": [
+  {
+   "service": "order-service",
+   "category": "transient",
+   "confidence": 0.85
+  }
+ ],
+ "C05": [
+  {
+   "service": "order-service",
+   "category": "faulty_release",
+   "confidence": 0.9
+  }
+ ],
+ "C06": [
+  {
+   "service": "order-service",
+   "category": "transient",
+   "confidence": 0.85
+  }
+ ],
+ "C07": [
+  {
+   "service": "inventory-service",
+   "category": "code_bug",
+   "confidence": 0.85
+  }
+ ],
+ "C09": [
+  {
+   "service": "redis",
+   "category": "transient",
+   "confidence": 0.85
+  }
+ ],
+ "C10": [
+  {
+   "service": "api-gateway",
+   "category": "config_error",
+   "confidence": 0.9
+  }
+ ],
+ "C11": [
+  {
+   "service": "api-gateway",
+   "category": "config_error",
+   "confidence": 0.9
+  }
+ ],
+ "C12": [
+  {
+   "service": "payment-service",
+   "category": "config_error",
+   "confidence": 0.9
+  }
+ ]
+}

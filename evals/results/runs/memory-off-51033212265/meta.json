@@ -1,0 +1,8 @@
+{
+ "run_id": "51033212265",
+ "config": "memory-off",
+ "kind": "pilot",
+ "commit": "f8c0564881baa0902f637674b95b3acf0a160f39",
+ "date": "2026-12-22",
+ "note": "pilot: 11.3's runs (ADR 0034 addendum 2), on the first commit of the memory switch, before the probe-check fix; dispatched from a branch, the design of ADR 0036 did not exist yet"
+}
