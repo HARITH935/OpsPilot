@@ -34,6 +34,14 @@ describe('the recorded incidents', () => {
   it('each carry the label that says what was injected and what the grader said', () => {
     for (const incident of incidents) expect(typeof incident.recorded === 'object' && incident.recorded !== null, String(incident.id)).toBe(true)
   })
+
+  it('each link to the CI run they were recorded in (the page-level link covers only the graded run)', () => {
+    for (const incident of incidents) {
+      const run = (incident.recorded as Record<string, unknown>).run as Record<string, unknown> | undefined
+      expect(run?.url, String(incident.id)).toMatch(RUN_URL)
+      expect(['graded', 'remediation']).toContain(run?.kind)
+    }
+  })
 })
 
 describe('the recorded scenarios', () => {
@@ -53,7 +61,9 @@ describe('what is published', () => {
     ['a GitHub or cloud token', /ghp_\w{10,}|github_pat_|gho_\w{10,}|AKIA[0-9A-Z]{12,}|AIza[\w-]{20,}|sk-[\w]{20,}|-----BEGIN/],
     ['a JWT or bearer token', /eyJ[\w-]{15,}\.|[Bb]earer [\w.-]{12,}/],
     ['a path on a developer machine', /\/Users\/\w+|\/home\/\w+/],
-    ['a private network address', /\b(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)\b/],
+    // 10.244.x.x is kind's default pod subnet: a Prometheus `instance` label names a pod of a CI cluster that is gone (the
+    // C07 evidence of the remediation run). Any other private address would be a real network leaking, so still refused.
+    ['a private network address', /\b(10\.(?!244\.)\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)\b/],
   ])('holds no %s', (_what, pattern) => {
     expect(text).not.toMatch(pattern)
   })

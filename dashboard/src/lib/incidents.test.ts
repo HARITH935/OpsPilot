@@ -96,6 +96,25 @@ describe('parseIncidentList', () => {
   })
 })
 
+describe('the recorded run of an incident', () => {
+  const run = { kind: 'remediation', name: 'remediation run', url: 'https://github.com/o/r/actions/runs/2', commit: 'c2e037c' }
+  const withRun = (r: unknown) => parseSummary({ ...row(), recorded: { cluster: 'c', scenario: 'C01', graded: true, outcome: 'correct', run: r } })
+
+  it('reads the run: kind, name, link and commit', () => {
+    expect(withRun(run).recorded?.run).toEqual(run)
+  })
+  it('is null when the recording has none', () => {
+    expect(withRun(undefined).recorded?.run).toBeNull()
+  })
+  it.each([
+    ['an unknown kind', { ...run, kind: 'weird' }],
+    ['no link', { ...run, url: undefined }],
+    ['no commit', { ...run, commit: 3 }],
+  ])('refuses %s', (_what, bad) => {
+    expect(() => withRun(bad)).toThrow('recorded run')
+  })
+})
+
 describe('the committed recording (public/recorded/incidents.json)', () => {
   const file = JSON.parse(readFileSync(join(__dirname, '../../public/recorded/incidents.json'), 'utf8')) as unknown
   const list = parseIncidentList(file)
@@ -103,7 +122,16 @@ describe('the committed recording (public/recorded/incidents.json)', () => {
   it('parses, with the graded run behind it', () => {
     expect(list.provenance.kind).toBe('recording')
     expect(list.provenance.runUrl).toContain('/actions/runs/')
-    expect(list.incidents).toHaveLength(18)
+    expect(list.incidents).toHaveLength(23)
+  })
+
+  it('names the run every incident was recorded in: a GitHub Actions link, and which kind of run', () => {
+    for (const i of list.incidents) {
+      expect(i.recorded?.run?.url, i.id).toMatch(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/)
+    }
+    const kinds = list.incidents.map((i) => i.recorded?.run?.kind)
+    expect(kinds.filter((k) => k === 'graded')).toHaveLength(18)
+    expect(kinds.filter((k) => k === 'remediation')).toHaveLength(5)
   })
 
   it('is newest first, like the live list', () => {
@@ -112,7 +140,7 @@ describe('the committed recording (public/recorded/incidents.json)', () => {
   })
 
   it('carries the grader\'s verdict: 11 scored incidents (one of the 12 scenarios raised no alert), 2 correct, and says so', () => {
-    const graded = list.incidents.filter((i) => i.recorded?.graded)
+    const graded = list.incidents.filter((i) => i.recorded?.graded && i.recorded.run?.kind === 'graded') // the graded run only
     expect(graded).toHaveLength(11)
     expect(graded.filter((i) => i.recorded?.outcome === 'correct')).toHaveLength(2)
     expect(list.provenance.note).toContain('2 of 12')

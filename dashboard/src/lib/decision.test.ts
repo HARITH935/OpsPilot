@@ -157,7 +157,13 @@ describe('decisionMode', () => {
   })
 
   it('offers nothing on a recording, even to an admin and even if the state says pending', () => {
-    expect(decisionMode({ ...live, live: false, state: ready(waiting()) })).toEqual({ kind: 'recording' })
+    expect(decisionMode({ ...live, live: false, state: ready(waiting()) })).toEqual({ kind: 'recording', approval: null, recovered: null })
+  })
+
+  it('on a recording, carries what the recording kept (the admin\'s answer, the recovery) and still offers nothing', () => {
+    const recorded = { approval: 'approved' as const, recovered: true }
+    expect(decisionMode({ ...live, live: false, state: ready(waiting()), recorded })).toEqual({ kind: 'recording', approval: 'approved', recovered: true })
+    expect(decisionMode({ ...live, live: false, state: { status: 'loading' }, recorded })).toMatchObject({ kind: 'recording' })
   })
 
   it('waits while the state loads and says when it can not be read', () => {
