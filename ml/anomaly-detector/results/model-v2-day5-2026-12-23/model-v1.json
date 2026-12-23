@@ -1,0 +1,153 @@
+{
+  "data": "data/normal/day5",
+  "models": "model-v1 as published (sha256 8a78d188...)",
+  "services": [
+    {
+      "service": "api-gateway",
+      "threshold": 0.010492701083421707,
+      "steps": 5811,
+      "scored": 5811,
+      "over_line": 242,
+      "alarm_steps": 194,
+      "alarms": 21,
+      "longest_alarm_steps": 105,
+      "false_alarm_rate": 0.0333849595594562,
+      "worst": {
+        "segment": "day5-segment3",
+        "time": 1797973230,
+        "score": 0.05870438367128372,
+        "signals": [
+          {
+            "column": "api-gateway.latency_p99_s",
+            "error": 0.17199546098709106,
+            "normal": 0.00036709633423015475,
+            "ratio": 468.52949743501597
+          },
+          {
+            "column": "api-gateway.latency_p95_s",
+            "error": 0.5741927027702332,
+            "normal": 0.0013598875375464559,
+            "ratio": 422.2354326492369
+          },
+          {
+            "column": "api-gateway.redis_errors_per_s",
+            "error": 3.573797584977001e-05,
+            "normal": 5.335826699592872e-06,
+            "ratio": 6.697739237388809
+          }
+        ]
+      }
+    },
+    {
+      "service": "inventory-service",
+      "threshold": 0.012101522646844387,
+      "steps": 5811,
+      "scored": 5811,
+      "over_line": 184,
+      "alarm_steps": 116,
+      "alarms": 27,
+      "longest_alarm_steps": 28,
+      "false_alarm_rate": 0.019962140767509896,
+      "worst": {
+        "segment": "day5-segment3",
+        "time": 1797957105,
+        "score": 0.1008344292640686,
+        "signals": [
+          {
+            "column": "inventory-service.db_wait_s",
+            "error": 0.5609602928161621,
+            "normal": 0.0005865755956619978,
+            "ratio": 956.3307729894102
+          },
+          {
+            "column": "inventory-service.latency_p95_s",
+            "error": 0.38182252645492554,
+            "normal": 0.0004423742357175797,
+            "ratio": 863.1210762886482
+          },
+          {
+            "column": "inventory-service.requests_per_s",
+            "error": 0.250568687915802,
+            "normal": 0.00030781858367845416,
+            "ratio": 814.0141667909982
+          }
+        ]
+      }
+    },
+    {
+      "service": "order-service",
+      "threshold": 0.008066977374255657,
+      "steps": 5811,
+      "scored": 5811,
+      "over_line": 380,
+      "alarm_steps": 286,
+      "alarms": 37,
+      "longest_alarm_steps": 145,
+      "false_alarm_rate": 0.049217002237136466,
+      "worst": {
+        "segment": "day5-segment3",
+        "time": 1797973845,
+        "score": 0.26566746830940247,
+        "signals": [
+          {
+            "column": "order-service.db_wait_s",
+            "error": 3.150876522064209,
+            "normal": 0.0001929407735588029,
+            "ratio": 16330.796564904986
+          },
+          {
+            "column": "order-service.order_list_p95_s",
+            "error": 0.3747464716434479,
+            "normal": 0.0009334193309769034,
+            "ratio": 401.4770845288189
+          },
+          {
+            "column": "order-service.latency_p95_s",
+            "error": 0.3841954171657562,
+            "normal": 0.0009612516150809824,
+            "ratio": 399.6824672522282
+          }
+        ]
+      }
+    },
+    {
+      "service": "payment-service",
+      "threshold": 0.032091058790683746,
+      "steps": 5811,
+      "scored": 5811,
+      "over_line": 35,
+      "alarm_steps": 11,
+      "alarms": 6,
+      "longest_alarm_steps": 3,
+      "false_alarm_rate": 0.0018929616245052486,
+      "worst": {
+        "segment": "day5-segment4",
+        "time": 1797964095,
+        "score": 0.07656146585941315,
+        "signals": [
+          {
+            "column": "payment-service.gc_share",
+            "error": 0.66983562707901,
+            "normal": 0.001996870618313551,
+            "ratio": 335.44267762561253
+          },
+          {
+            "column": "payment-service.cpu_cores",
+            "error": 0.15799224376678467,
+            "normal": 0.0025510177947580814,
+            "ratio": 61.93302300416427
+          },
+          {
+            "column": "payment-service.pods_ready",
+            "error": 6.780911121495592e-07,
+            "normal": 1.0637196368179502e-07,
+            "ratio": 6.374716501220432
+          }
+        ]
+      }
+    }
+  ],
+  "steps": 5811,
+  "any_alarm_steps": 420,
+  "any_alarm_rate": 0.07227671657201859
+}

@@ -20,6 +20,16 @@ step_seconds: 15
 zero_when_empty: [error_share_5xx, error_share_4xx, latency_p95_s, latency_p99_s, order_list_p95_s, saga_p95_s,
   db_wait_s]
 
+# Judged against their own recent past (step 8.7, ADR 0021 addendum 9). The detector doesn't read these as Prometheus
+# gives them: each becomes log((x + k) / (base + k)), base = the median of its positive values in the 30 min before
+# (history_steps; 0 with fewer than min_active of them), k = its softening below, in its own unit. A machine that is
+# slow all afternoon then reads ~0, a fault that jumps in a minute stands out, whatever the absolute level. A
+# segment's first 30 min are only history: training starts after them, serving fetches them in addition.
+relative:
+  history_steps: 120
+  min_active: 20
+  softening: {latency_p95_s: 0.005, latency_p99_s: 0.005, order_list_p95_s: 0.005, saga_p95_s: 0.5, db_wait_s: 0.001}
+
 templates:
   requests_per_s: >-
     sum(rate(http_server_requests_seconds_count{namespace="opspilot-apps", job="{service}", uri!~"/actuator.*"}[1m]))

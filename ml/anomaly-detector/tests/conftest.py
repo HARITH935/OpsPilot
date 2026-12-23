@@ -54,8 +54,8 @@ def quiet_released(models: Path, day: Path, tmp_path_factory: pytest.TempPathFac
     out = tmp_path_factory.mktemp("quiet")
     copy = out / "models"
     shutil.copytree(models, copy, ignore=shutil.ignore_patterns("mlartifacts", "mlflow.db"))
-    normal = dataset.load(day / "day1-segment1.csv.gz")
     features = feature_file.load()
+    normal = dataset.judged_against_recent(dataset.load(day / "day1-segment1.csv.gz"), features)  # as scored
     for service in SERVICES:
         model, scaler, detector = load_model(copy / service)
         cut, _ = dataset.scaled_windows(normal, scaler, features.zero_when_empty)

@@ -29,6 +29,10 @@ on:
         description: '"false": the agent without its incident memory (11.3); anything else: with it'
         type: string
         default: "true"
+      llm:
+        description: '"false": the kill switch stays on even when grading (8.7: grade only the detector, no Gemini quota)'
+        type: string
+        default: "true"
 
 jobs:
   lab:
@@ -116,7 +120,7 @@ jobs:
           EXECUTOR_GITHUB_TOKEN: ${{ inputs.remediate && github.token || '' }}
           SANDBOX: ${{ inputs.remediate }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AGENT_LLM_OFF: ${{ inputs.grade != 'true' && !inputs.remediate }}
+          AGENT_LLM_OFF: ${{ (inputs.grade != 'true' && !inputs.remediate) || inputs.llm == 'false' }}
           AGENT_MEMORY: ${{ inputs.memory }}
           LANGFUSE_PUBLIC_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_PUBLIC_KEY || '' }}
           LANGFUSE_SECRET_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_SECRET_KEY || '' }}
