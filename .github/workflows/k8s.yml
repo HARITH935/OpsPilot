@@ -108,17 +108,27 @@ jobs:
           deploy/k3s/argocd-check.sh
         env:
           CHECK_REF: ${{ github.ref }}
-      - name: The whole shop
+      # Step 5.1b: the data layer as before, then the four services through Argo CD: the Application deploys the chart
+      # from GitHub at this run's own ref (refs/pull/N/merge on a PR), and the step waits until it is Synced + Healthy.
+      - name: The whole shop (the apps through Argo CD)
         run: deploy/k3s/shop-up.sh
+        env:
+          SHOP_VIA_ARGOCD: "true"
+          ARGOCD_REVISION: ${{ github.ref }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
       - name: Every chart's helm test
         run: |
           failed=()
-          for release in postgres:opspilot-data kafka:opspilot-data redis:opspilot-apps opspilot:opspilot-apps; do
+          for release in postgres:opspilot-data kafka:opspilot-data redis:opspilot-apps; do
             name=${release%%:*} namespace=${release##*:}
             echo "::group::helm test $name"
             helm test "$name" --namespace "$namespace" --timeout 6m --logs || failed+=("$name")
             echo "::endgroup::"
           done
+          # The shop itself has no Helm release any more (Argo CD deployed it): its test Pod is run by hand, same Pod
+          echo "::group::the shop's own test (shop-test.sh)"
+          deploy/k3s/shop-test.sh || failed+=(opspilot)
+          echo "::endgroup::"
           if (( ${#failed[@]} )); then echo "::error::helm test failed: ${failed[*]}"; exit 1; fi
       # Step 10.4 (ADR 0033): the sandbox's image (the services' sources + Maven's libraries) built from this checkout
       # and loaded into the nodes before the agent's chart, which hands it to the executor (SANDBOX below)

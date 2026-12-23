@@ -33,7 +33,7 @@ apps=$(kubectl get applications.argoproj.io --all-namespaces --no-headers 2>/dev
 
 # 3. The repo server, through the network rules: GitHub's HTTPS is open, plain HTTP (port 80) is not. The server is
 # Argo CD's own image, which has git; HOME=/tmp because its root filesystem is read-only (/tmp is writable).
-in_repo_server() { kubectl exec --namespace argocd deploy/argocd-repo-server -- env HOME=/tmp "$@"; }
+in_repo_server() { kubectl exec --namespace argocd deploy/argocd-repo-server --container repo-server -- env HOME=/tmp "$@"; }
 if out=$(in_repo_server git ls-remote "$REPO" "$REF" 2>&1) && [[ -n $out ]]; then
   ok "the repo server sees $REF of $REPO: ${out%%$'\t'*}"
 else
