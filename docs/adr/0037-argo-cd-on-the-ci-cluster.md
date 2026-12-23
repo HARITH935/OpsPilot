@@ -1,0 +1,83 @@
+# ADR 0037 — Phase 5.1: Argo CD on the CI cluster, for the apps chart only, in `k8s.yml` only, the image tag bumped in the PR
+
+- **Status:** Accepted (Harith, 2026-12-23: "go", then the three recommended choices below, answered one by one)
+- **Date:** 2026-12-23
+- **Builds on:** [ADR 0016](0016-publish-without-a-cloud-vm.md) (the CI kind cluster is the only real cluster; the GitOps loop is
+  shown there), [ADR 0009](0009-lean-local-kubernetes.md) (lean local Kubernetes: heavy checks run in CI)
+- **Changes:** Part B §B8 (Argo CD: "app-of-apps, auto-sync + self-heal for apps, manual sync for data operators") is
+  narrowed for this first slice; Part B §B9 / Phase 5.1 ("CI bumps image tags in Git → auto-sync") is **not** done as
+  written, see decision 4.
+
+## Context
+Phase 5.1 asks for an Argo CD app-of-apps on the CI cluster, with CI bumping image tags in Git and Argo syncing them, proven
+in the `k8s` workflow. Reading the repository first turned up five facts that decide the design:
+
+1. **`main` cannot take a bot's push.** Branch protection requires a pull request and six checks (`java-verify`,
+   `python-loadgen`, `python-e2e`, `images`, `e2e`, `k8s`), enforced for admins. A bot that bumps the tag has to open a PR,
+   and that PR has to pass `k8s` (25–60 minutes) before it merges: one full cluster run per bump.
+2. **A pull request opened with the workflow's own `GITHUB_TOKEN` starts no workflows** (a GitHub rule against loops). The
+   required checks would never run, so the PR could never merge. A bot PR needs a token the owner creates (a fine-grained
+   personal access token or a GitHub App): a write credential for the repository, i.e. security-sensitive.
+3. **Argo CD does not install charts with `helm install`.** It renders them with `helm template` and applies the result, so
+   there is no Helm release and, as far as we know, **`helm test` does not run** (Argo ignores the test hooks). The `k8s`
+   workflow runs four helm tests (`postgres`, `kafka`, `redis`, `opspilot`) that are part of what makes it required.
+   *To be confirmed in 5.1b before anything relies on it.*
+4. **Three workflows share the install scripts.** `kind-up.sh` and `shop-up.sh` are used by `k8s.yml`, `chaos-lab.yml` and
+   `normal-traffic.yml`; the last two spend Gemini quota and hours of CI. A change to those scripts reaches them.
+5. **The tag already lives in Git.** `deploy/helm/opspilot/values.yaml` holds `image.tag: sha-7d129e8` for all four services,
+   with the comment "Phase 5's CI bumps it". Only the bump was never automated.
+
+## Decision
+1. **Where Argo runs: `k8s.yml` only.** A new script installs Argo CD into the `argocd` namespace of the cluster that
+   workflow builds. `chaos-lab.yml` and `normal-traffic.yml` keep `shop-up.sh` and Helm, untouched.
+2. **What Argo manages in this slice: the `opspilot` apps chart only** (the four services, their HPAs, PDBs, Gateway routes
+   and NetworkPolicies). The data layer (CloudNativePG, Strimzi, Redis) and the operators stay in the scripts. This matches
+   B8's "manual sync for data operators" and keeps the first slice small. Widening to an app-of-apps over the data layer is
+   a later step, not forgotten: it needs the same answer to fact 3 and more of the install order.
+3. **What the Application deploys:** this repository at the commit under test (`GITHUB_SHA`: the merge commit on a pull
+   request, the pushed commit on `main`), path `deploy/helm/opspilot`, the same `values.yaml`, **automated sync with
+   prune and self-heal**. An `AppProject` limits the source to this repository and the destination to `opspilot-apps`.
+   The Secrets still come from `secrets-from-env.sh` before the first sync (Sealed Secrets is 5.2).
+4. **The image tag is bumped in the pull request that needs it, not by a bot.** Harith, 2026-12-23: no bot yet. A small script may
+   edit `values.yaml`; the PR that changes the services carries the new tag. This costs no write token and no extra
+   `k8s` run per bump. **The honest gap:** "CI bumps image tags in Git" is **not automated**. The acceptance "a merged PR
+   reaches the CI cluster through Argo CD with no manual step" is shown differently, in decision 5.
+5. **What the `k8s` run must show** (each a check in the workflow, not a claim):
+   - the `opspilot` Application is **Synced and Healthy at the commit under test** (the revision Argo reports equals
+     `GITHUB_SHA`), with no `helm install` of the apps chart in this workflow;
+   - **self-heal:** a Deployment scaled by hand (`kubectl scale`) is put back by Argo within a minute;
+   - the four helm tests' checks still run: the three data-layer ones as today, the `opspilot` one from the chart's rendered
+     test manifest, applied with `kubectl` (if fact 3 is confirmed);
+   - on a push to `main` the same run deploys the merged commit this way, so every merge reaches the CI cluster through
+     Argo CD with no manual step. What is **not** shown: Argo noticing a *later* Git change by itself (that needs a
+     write token to push one).
+
+## Alternatives considered
+- **A bot PR with a personal access token or a GitHub App** (the original wording). Rejected for now: it needs a write
+  credential only the owner can create (security-sensitive), and every bump costs a full `k8s` run to merge. Reachable later
+  by adding one job to `images.yml` and a secret; nothing here prevents it.
+- **Argo CD Image Updater.** Rejected: a new tool for the stack (needs approval) that also needs a write token.
+- **Argo for the whole shop as an app-of-apps now.** Rejected for the first slice: it replaces much of `shop-up.sh`, loses
+  more helm tests at once and touches the path the other workflows use. The plan keeps this open.
+- **Argo in every workflow that builds a cluster.** Rejected: one mistake would break the chaos and traffic runs, which
+  cost quota and hours. `k8s.yml` is the required check; it is the right place to prove it.
+- **Pushing the tag bump straight to `main` with a deploy key.** Rejected: it bypasses the branch protection that the
+  project relies on (`enforce_admins: true`); weakening it for convenience is the wrong direction.
+
+## Consequences
+- **The `k8s` run changes.** It gains an Argo CD install (about 1–2 minutes, ~0.5–1 GiB on the 16 GB runner) and loses the
+  `helm upgrade --install opspilot` step. The other workflows do not change.
+- **Two deploy paths exist on purpose** (Helm in the chaos and traffic workflows, Argo in `k8s`). Both read the same
+  chart and values, so they cannot drift in what is deployed, only in how.
+- **Argo gets cluster rights.** In a throw-away CI cluster that is acceptable; the `AppProject` still narrows what it may
+  deploy. A real cluster would also need Argo's own RBAC and NetworkPolicies reviewed (the `argocd` namespace gets a
+  default-deny policy with only the allows it needs: GitHub for the repository, the API server).
+- **A risk we name now:** Argo (inside the cluster) must reach `github.com` to fetch the commit, including the merge
+  commit of a pull request. If the default-deny rules or the runner block that, the fallback is a Git server inside the
+  cluster fed by the workflow. Settled in 5.1b, before anything else is built on it.
+
+## Slices (each its own PR, proved in `k8s`)
+- **5.1a** Argo CD installed (chart and images pinned, `argocd` namespace with its NetworkPolicy), healthy; nothing yet managed.
+- **5.1b** The `opspilot` Application and AppProject; the workflow deploys the apps through it; fact 3 settled; the helm-test
+  replacement.
+- **5.1c** The self-heal check and the revision check; the acceptance box ticked only with a green run on `main`.
