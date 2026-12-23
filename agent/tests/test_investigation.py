@@ -14,11 +14,11 @@ from typing import Any
 from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
 
+from app.comparison import MEASURES
 from app.graph import build_graph, run_alert, serializer
 from app.investigation import (
     BEFORE_MIN,
     MAX_LOOKS,
-    METRICS,
     RECENT_MIN,
     SLO_ERRORS,
     SLO_LATENCY,
@@ -93,8 +93,19 @@ class FakeTools:
                 return series(api_gateway=0.21, order_service=0.18, inventory_service=0.02, payment_service=0.03)
             case "prometheus", "query_promql" if '"stat"' in args["query"]:  # 9.9: an alarmed signal's reading
                 return stats(**self._signal)
-            case "prometheus", "query_promql":
+            case "prometheus", "query_promql" if '"when"' in args["query"]:  # 9.10: a metric now and before
+                pairs = {"order-service": (1.0, 1.0), "api-gateway": (2.0, 2.0)}
+                return {
+                    "series": [
+                        {"labels": {"job": job, "when": when}, "last": value}
+                        for job, values in pairs.items()
+                        for when, value in zip(("now", "before"), values, strict=True)
+                    ]
+                }
+            case "prometheus", "query_promql":  # the model's own question (a probe, 9.4)
                 return series(order_service=1.0, api_gateway=2.0)
+            case "prometheus", "query_range":
+                return {"series": [{"labels": {"job": "order-service"}, "last": 5e7, "samples": [[AT, 5e7]]}]}
             case "loki", "top_errors" if args["service"] == "order-service":
                 recent = args["minutes"] == RECENT_MIN  # the fault's error is new; the lock warning is always there
                 fault = {"pattern": "Order # failed", "count": 41, "exception": "IllegalStateException: injected 500"}
@@ -184,7 +195,7 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     assert "api-gateway.error_share_5xx 100× its normal error" in alert.summary
     signal = next(e for e in state.evidence if e.summary.startswith("alarm signal"))  # 9.9
     assert signal.summary == (
-        "alarm signal api-gateway.error_share_5xx: normal 0 % to 0.2 % in the 10 min before the first alarm; "
+        "alarm signal api-gateway.error_share_5xx: normal 0 % to 0.2 % in 10 min before the trouble; "
         "farthest since then 13 %; at the alarm's end 12 %: still out of normal, not recovering"
     )
     assert state.ongoing == ["api-gateway.error_share_5xx"]  # so "transient" won't be offered
@@ -192,8 +203,12 @@ def test_c05_the_root_is_behind_the_gateway_and_every_source_answered() -> None:
     asked = {(s, t) for s, t, _ in tools.calls}
     assert ("kubernetes", "get_logs") in asked  # order-service restarted: its log before the restart
     # 2 for the dependency analysis, the metrics, and (9.9) one reading per alarmed signal
-    assert sum(1 for s, t, _ in tools.calls if (s, t) == ("prometheus", "query_promql")) == 2 + len(METRICS) + 2
+    assert sum(1 for s, t, _ in tools.calls if (s, t) == ("prometheus", "query_promql")) == 2 + len(MEASURES) + 2
     assert all(a.get("at", AT) == AT for _, _, a in tools.calls)
+    asked_rollouts = [
+        a["deployment"] for _, t, a in tools.calls if t == "rollout_history"
+    ]  # 9.10: targets first, all 4
+    assert asked_rollouts == ["order-service", "api-gateway", "inventory-service", "payment-service"]
     ends = {(t, a["minutes"], a["end"]) for _, t, a in tools.calls if t in ("top_errors", "find_error_traces")}
     assert ends == {
         (tool, minutes, end)
@@ -240,6 +255,22 @@ def test_alarms_that_go_on_get_another_look_at_most_three() -> None:
     assert 0 < first_of_last < len(state.evidence)
     asked = {e.timestamp for e in state.evidence[first_of_last:] if e.source in ("logs", "traces")}
     assert asked == {T0 + timedelta(minutes=10), T0 + timedelta(minutes=5)}  # its last 5 minutes, and the 15 before
+
+
+def test_the_last_look_is_kept_for_trouble_that_goes_on() -> None:
+    """C07 in the fifth graded run (9.10, ADR 0039): three services alarmed within 2 minutes, the third look was over
+    before the lag had built up, and nothing looked again while the alarms went on for 6 more minutes."""
+    tools = FakeTools()
+    first = make_alert("e1", service="api-gateway", features=("error_share_5xx",))
+    second = make_alert("e2", service="payment-service", features=("restarts",), at=timedelta(minutes=1))
+    third = make_alert("e3", service="inventory-service", features=("restarts",), at=timedelta(minutes=2))
+    state = investigate(tools, first, second, third)
+    assert state.looks == 2
+    tools = FakeTools()
+    state = investigate(
+        tools, first, second, third, make_alert("e4", service="payment-service", at=timedelta(minutes=6))
+    )
+    assert state.looks == 3 and state.look_at == T0 + timedelta(minutes=6) and state.look_cause == "new_service"
 
 
 def test_a_new_service_alarming_in_the_same_poll_gets_a_look_at_once() -> None:

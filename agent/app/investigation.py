@@ -8,8 +8,8 @@ and checks hypotheses from it.
   services fail: named in the detector's top signals, or beyond B3's SLOs (p95 300 ms, 5xx 1 %, the same PromQL as
   the SLO alert rules). From these the blast radius and the root candidates. The **targets**, the services the
   specialists look at, are the root candidates first, then the alerting services: at most 3.
-- **metrics:** the detector's own features (ml/anomaly-detector export.py --list) for all services at once
-  (`sum by (job)`), so each answer also shows the healthy services to compare with. Since 9.9 (ADR 0035,
+- **metrics:** every metric of app/comparison.py for all services at once, now against before the trouble (9.10, ADR
+  0039), a ranking of what changed most, and the heap over time. Since 9.9 (ADR 0035,
   app/signals.py) also each alarmed signal against its normal before the alarm: back to normal, recovering, or still
   out of normal; the ones still out keep "transient" off the table (`ongoing`).
 - **logs / traces:** each target's errors grouped by pattern (Loki) and its failing traces (Jaeger), in two windows:
@@ -17,8 +17,8 @@ and checks hypotheses from it.
   first graded run; "new" or "×N before" on each line lets the model tell what started with the trouble.
 - **k8s:** every pod of opspilot-apps (Redis included: it emits no traces, so only here can C09 show), the events,
   and the log of a target's container before its last restart.
-- **changes:** each target's rollout history (the chaos faults are Deployment changes: an env var, an image) and the
-  repository's commits.
+- **changes:** every shop service's newest rollout: what it changed and when, against the alarm (9.10: all four, not
+  only the targets), pods that started without a rollout, and the repository's commits.
 
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
 and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0028): its first alert, an alert
@@ -39,6 +39,7 @@ from typing import Any, Literal
 
 from langgraph.runtime import Runtime
 
+from app.comparison import HEAP, HEAP_MIN, MEASURES, asked, biggest, heap_line, line, moves
 from app.dependencies import Link, analyse
 from app.executor_client import Executor
 from app.fixer import Fixer
@@ -46,7 +47,7 @@ from app.llm import Guarded
 from app.signals import band_end, columns_of, no_reading_line, ongoing, read
 from app.state import Alert, Evidence, IncidentState, LookCause, TimelineEntry
 from app.tools import ToolAnswer, Tools
-from mcp_servers.common import iso
+from mcp_servers.common import ToolError, iso, parse_time
 
 WINDOW_MIN = 15  # B5.2: "the last 15 min of Jaeger spans": the dependency graph's window
 RECENT_MIN = 5  # 9.7: logs and traces of the last 5 min, the trouble's own (the alert comes 1-2 min into a fault)...
@@ -57,6 +58,7 @@ ERROR_GROUPS = 30  # error patterns listed per window (the tool's most): a patte
 MAX_TARGETS = 3  # services the specialists look at in one look
 MAX_LOOKS = 3  # 9.7: looks per incident
 RELOOK = RECENT  # alarms that go on this long after the last look's moment: its "last 5 minutes" are over
+SHOP = ("api-gateway", "order-service", "inventory-service", "payment-service")  # whose rollouts are always asked
 SLO_ERROR_SHARE = 0.01  # B3: error rate < 1 %
 SLO_P95_S = 0.3  # B3: p95 latency < 300 ms
 
@@ -83,28 +85,6 @@ def slo_queries(window: str) -> tuple[str, str, str]:
 # looks at a shorter span (app/recovery.py): errors a fix has ended would stay in a 5-minute rate for 5 minutes.
 _REQUESTS, SLO_ERRORS, SLO_LATENCY = slo_queries("5m")
 REQUESTS = _REQUESTS  # the same query for the dashboard's service health (app/health.py)
-METRICS: list[tuple[str, str]] = [  # (what it is, PromQL for every service at once)
-    ("requests per second", _REQUESTS),
-    (
-        "container restarts in 15 min",
-        f"sum by (container) (increase(kube_pod_container_status_restarts_total{{{_NS}}}[15m]))",
-    ),
-    ("pods available", f"sum by (deployment) (kube_deployment_status_replicas_available{{{_NS}}})"),
-    ("CPU cores", f'sum by (container) (rate(container_cpu_usage_seconds_total{{{_NS}, container!=""}}[5m]))'),
-    ("memory in use (bytes)", f'sum by (container) (container_memory_working_set_bytes{{{_NS}, container!=""}})'),
-    ("JVM heap (bytes)", f'sum by (job) (jvm_memory_used_bytes{{{_NS}, area="heap"}})'),
-    ("share of time in GC pauses", f"sum by (job) (rate(jvm_gc_pause_seconds_sum{{{_NS}}}[5m]))"),
-    ("database connections in use", f"sum by (job) (hikaricp_connections_active{{{_NS}}})"),
-    (
-        "wait for a database connection (s)",
-        f"sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{{{_NS}}}[5m]))"
-        f" / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{{{_NS}}}[5m]))",
-    ),
-    # The exporter says -1 for a partition with no committed offset yet ("unknown"): left out, not summed
-    ("Kafka consumer lag (messages)", "sum by (consumergroup) (kafka_consumergroup_lag >= 0)"),
-    ("outbox backlog (events not yet sent)", f"sum by (job) (outbox_backlog_events{{{_NS}}})"),
-    ("open circuit breakers", f'sum by (job, name) (resilience4j_circuitbreaker_state{{{_NS}, state!="closed"}})'),
-]
 
 
 @dataclass(frozen=True)
@@ -131,12 +111,16 @@ def look_cause(state: IncidentState, tools: Tools | None) -> LookCause | None:
     contradicts it; in the second graded run C08's fault alarmed 1.5 min after a false alarm's "transient" and got no
     look); or when the alarms go on: an alert whose window ends RELOOK or more after the last look's moment, so its
     "last 5 minutes" no longer overlap (9.7). At most MAX_LOOKS. Event time, not the clock: a replay decides the same.
+    Since 9.10 (ADR 0039) the last look waits for alarms RELOOK after the one before, whatever the cause: in the fifth
+    graded run C04 and C07 had used all three within 2 minutes of the fault, before anything had built up.
     (9.8 also held every later look back for 60 s; withdrawn after the third graded run, where it cost C03 its root
     service: ADR 0030 addendum 2.)"""
     if tools is None or state.looks >= MAX_LOOKS or echo(state):
         return None
     if state.look_at is None:
         return "first_alert"
+    if state.looks == MAX_LOOKS - 1 and anchor(state) < state.look_at + RELOOK:
+        return None  # 9.10: the last look is kept for trouble that goes on
     if not set(state.affected_services) <= set(state.investigated):
         return "new_service"
     if healed(state):
@@ -239,15 +223,19 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
 
 def metrics_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     tools, at = _tools(runtime), anchor(state)
-    evidence = []
-    for what, query in METRICS:
+    compared, every = [], []  # 9.10: each metric now against before the trouble
+    for measure in MEASURES:
+        query = asked(measure, at, band_end(state.alerts))
         answer = tools.call("prometheus", "query_promql", {"query": query, "at": iso(at)})
-        evidence.append(evidence_of("metrics", answer, at, f"{what}: {_series_line(answer)}"))
+        compared.append(evidence_of("metrics", answer, at, line(measure, answer)))
+        every += moves(measure, answer)
+    heap = tools.call("prometheus", "query_range", {"query": HEAP, "minutes": HEAP_MIN, "end": iso(at)})
+    evidence = [_ranking(biggest(every), at), *compared, evidence_of("metrics", heap, at, heap_line(heap))]
     readings = []  # 9.9: each alarmed signal before, at its farthest and at the alarm's end
     for column in columns_of(state.alerts):
         answers, reading = read(tools, column, at, band_end(state.alerts))
-        line = reading.line() if reading else no_reading_line(column, answers)
-        evidence.append(_joined(answers, at, line))
+        told = reading.line() if reading else no_reading_line(column, answers)
+        evidence.append(_joined(answers, at, told))
         if reading:
             readings.append(reading)
     return {**_done("metrics_agent", evidence, runtime), "ongoing": ongoing(readings)}
@@ -283,7 +271,7 @@ def k8s_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
     pods = tools.call("kubernetes", "get_pods", {})
     events = tools.call("kubernetes", "get_events", {"minutes": 30})
     evidence = [
-        evidence_of("k8s", pods, at, _pods_line(pods), now),
+        evidence_of("k8s", pods, at, _pods_line(pods, at), now),
         evidence_of("k8s", events, at, _events_line(events), now),
     ]
     targets = set(targets_of(state))
@@ -300,9 +288,12 @@ def k8s_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
 def changes_agent(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
     tools, at, now = _tools(runtime), anchor(state), runtime.context.clock()
     evidence = []
-    for service in targets_of(state):
+    # 9.10: every shop service's, the targets first: C06's cause was a setting of a service that wasn't a target
+    targets = targets_of(state)
+    for service in dict.fromkeys([*(s for s in targets if s in SHOP), *SHOP]):
         answer = tools.call("kubernetes", "rollout_history", {"deployment": service})
-        evidence.append(evidence_of("changes", answer, at, _rollout_line(service, answer), now))
+        pods = tools.call("kubernetes", "get_pods", {"app": service}).data.get("pods", [])  # to compare the times
+        evidence.append(evidence_of("changes", answer, at, _rollout_line(service, answer, at, pods), now))
     commits = tools.call("github", "recent_commits", {"hours": 24, "limit": 10})
     listed = commits.data.get("commits", [])
     line = (
@@ -471,6 +462,19 @@ def _joined(answers: list[ToolAnswer], anchor: datetime, summary: str) -> Eviden
     )
 
 
+def _ranking(summary: str, anchor: datetime) -> Evidence:
+    """The biggest changes of all metrics (9.10): no question of its own, computed from the metrics' answers."""
+    query = "compared: every metric of this look, now and before the trouble"
+    return Evidence(
+        source="metrics",
+        summary=summary,
+        query=query,
+        data_ref=f"metrics:{hashlib.sha1(f'{query}@{iso(anchor)}'.encode()).hexdigest()[:8]}",
+        timestamp=anchor,
+        detail="computed from the metrics' answers",
+    )
+
+
 def _alert_evidence(alert: Alert) -> Evidence:
     p = alert.payload
     signals = ", ".join(f"{s.column} {s.ratio:.3g}× its normal error" for s in p.top_signals)
@@ -506,20 +510,37 @@ def _series_line(answer: ToolAnswer, pct: bool = False) -> str:
     return ", ".join(parts) if parts else "no data"
 
 
-def _pods_line(answer: ToolAnswer) -> str:
+def _pods_line(answer: ToolAnswer, at: datetime) -> str:
     if not answer.ok:
         return "no answer"
     every = answer.data.get("pods", [])
     pods = [p for p in every if p.get("phase") != "Succeeded"]  # a finished run-once pod (a helm test): 0/1 by design
     finished = f" ({len(every) - len(pods)} finished run-once pods left out)" if len(pods) < len(every) else ""
+    young = [(p["name"], t) for p in pods if (t := _time(p.get("started_at"))) and t > at - timedelta(minutes=15)]
+    started = "; started lately: " + ", ".join(f"{n} {_when(t, at)}" for n, t in young[:6]) if young else ""
     troubled = [p for p in pods if p.get("waiting") or p.get("restarts", 0) or not _ready(p.get("ready", ""))]
-    if not troubled:
-        return f"all {len(pods)} pods in opspilot-apps ready, none restarted{finished}"
+    if not troubled:  # a workload without any pod is not in this list: the metric "pods ready" shows it (C09)
+        return f"the {len(pods)} pods that exist in opspilot-apps are ready, none restarted{finished}{started}"
     shown = []
     for p in troubled[:5]:
         why = p.get("waiting") or p.get("last_exit") or p.get("phase")
         shown.append(f"{p['name']} {p.get('ready')} ready, {p.get('restarts', 0)} restarts ({why})")
-    return f"{len(troubled)} of {len(pods)} pods not well{finished}: " + "; ".join(shown)
+    return f"{len(troubled)} of {len(pods)} pods not well{finished}: " + "; ".join(shown) + started
+
+
+def _time(raw: object) -> datetime | None:
+    try:
+        return parse_time(raw) if isinstance(raw, str) and raw else None
+    except ToolError:
+        return None
+
+
+def _when(moment: datetime, at: datetime) -> str:
+    """A moment in words, against the alarm the evidence describes."""
+    minutes = (at - moment).total_seconds() / 60
+    if minutes < 0:
+        return f"{-minutes:.0f} min AFTER the alarm"
+    return f"{minutes:.0f} min before the alarm" if minutes < 120 else f"{minutes / 60:.0f} h before the alarm"
 
 
 def _ready(ready: str) -> bool:
@@ -537,14 +558,34 @@ def _events_line(answer: ToolAnswer) -> str:
     return f"{len(warnings)} warning events in 30 min: " + "; ".join(shown)
 
 
-def _rollout_line(service: str, answer: ToolAnswer) -> str:
+def _rollout_line(service: str, answer: ToolAnswer, at: datetime, pods: list[dict[str, Any]]) -> str:
+    """The newest rollout: when (against the alarm) and what it changed; and pods that started without one."""
     if not answer.ok:
         return "no answer"
     d = answer.data
     revisions = d.get("revisions", [])
-    newest = revisions[0] if revisions else {}
-    changes = "; ".join(newest.get("changes", [])) or "first revision"
-    return (
-        f"{service}: revision {d.get('revision')}, {d.get('ready')}/{d.get('replicas')} ready; "
-        f"newest revision {newest.get('revision')} from {newest.get('created')}: {changes}"
-    )
+    newest, older = (revisions[0] if revisions else {}), (revisions[1] if len(revisions) > 1 else {})
+    if newest.get("changes"):
+        changes = "changed " + "; ".join(newest["changes"])
+    elif not older:
+        changes = "the first revision, nothing changed since"
+    else:  # not "first revision", as until 9.10: something did change
+        changes = "the pod template changed, but not its image, resources, args or any setting listed here"
+    made, before = _time(newest.get("created")), _time(older.get("created"))
+    if made and before and made < before:
+        changes = f"went BACK to an earlier revision: {changes}"
+    moved = _time(d.get("rolled_out"))
+    progress = [c for c in d.get("conditions", []) if c.startswith("Progressing: ")]  # Kubernetes' own word for it
+    stuck = bool(progress) and "NewReplicaSetAvailable" not in progress[0]
+    when = f", rolled out {_when(moved, at)}" if moved else ""
+    if stuck:
+        when += " and NOT finished: the new pods are not ready"
+    text = f"{service}: revision {d.get('revision')}, {d.get('ready')}/{d.get('replicas')} ready{when}; {changes}"
+    mine = [(p, t) for p in pods if (t := _time(p.get("started_at")))]
+    since = max(moved + timedelta(minutes=1), at - timedelta(minutes=15)) if moved and not stuck else None
+    late = [(p, t) for p, t in mine if since and t > since]
+    if late:
+        names = ", ".join(f"{p['name']} {_when(t, at)}" for p, t in late[:3])
+        which = "every pod" if len(late) == len(mine) else f"{len(late)} of {len(mine)} pods"
+        text += f". Started WITHOUT a rollout ({which}; an old pod was replaced, or one was added): {names}"
+    return text

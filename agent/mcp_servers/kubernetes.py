@@ -109,6 +109,9 @@ class Rollout(Answer):
     updated: int
     unavailable: int
     conditions: list[str]  # e.g. "Progressing: ProgressDeadlineExceeded"
+    # When the newest rollout last moved: finished, or (stuck) its last progress. Not a revision's `created`: a
+    # rollback reuses its old ReplicaSet, which keeps its old creation time (9.10)
+    rolled_out: str | None = None
     revisions: list[Revision]  # newest first
 
 
@@ -374,6 +377,9 @@ def _rollout(namespace: str, deployment: str, spec: dict[str, Any], owned: list[
             f"{c.get('type')}: {c.get('reason')}" + ("" if c.get("status") == "True" else " (not met)")
             for c in status.get("conditions") or []
         ],
+        rolled_out=next(
+            (c.get("lastUpdateTime") for c in status.get("conditions") or [] if c.get("type") == "Progressing"), None
+        ),
         revisions=revisions,
     )
 

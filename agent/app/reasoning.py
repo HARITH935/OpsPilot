@@ -92,8 +92,13 @@ not why.
 - Check whether the trouble is still going on. If the metrics show the services healthy at the alert's moment (no 5xx, \
 normal latency, pods ready, no restarts in the window), a hypothesis about an ongoing fault must explain that; a \
 disruption that healed by itself (e.g. pods replaced) is "transient".
-- Evidence named "alarm signal" compares each signal the detector alarmed on with its normal range in the 10 minutes \
-before the first alarm: back to normal, recovering, or still out of normal at the alarm's end. Still out of normal \
+- Metrics are given now and before: "before" is the median of 10 minutes that ended 5 minutes before the first alarm. \
+"What changed most" ranks the changes. The cause is often a change in one service only; effects show in several. A \
+value that is the same as before is normal for this shop, however high it looks.
+- Each rollout is given with its time against the alarm. One long before a sudden trouble hardly caused it; a pod that \
+started without a rollout replaced one that was killed or evicted, or was added by scaling.
+- Evidence named "alarm signal" compares each signal the detector alarmed on with its normal range before the \
+trouble: back to normal, recovering, or still out of normal at the alarm's end. Still out of normal \
 means the trouble is going on. A signal that keeps rising while the traffic stays about the same points at something \
 that accumulates (memory that is never freed, a growing backlog), not at more load.
 - Warnings while a process starts (connections retried during boot, probes failing until it is ready) are normal \
@@ -215,7 +220,7 @@ def probe(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]:
         Function(f"{spec.server}__{spec.name}", clip(spec.description, 600), spec.parameters)
         for spec in tools.describe()
     )
-    asked = "\n".join(f"- {e.query}" for e in state.evidence if not e.data_ref.startswith("alert:"))
+    asked = "\n".join(f"- {_asked(e)}" for e in state.evidence if not e.data_ref.startswith("alert:"))
     leading = "\n".join(f"{h.id}: {_line(h)}: {h.statement}" for h in state.hypotheses)
     prompt = (
         f"{_header(state)}\n\nHypotheses, the most likely first:\n{leading}\n\n"
@@ -484,11 +489,26 @@ def _render(evidence: list[Evidence], details: bool) -> str:
     parts = []
     for e in evidence:
         when = "now (after the alert)" if e.source in NOW_SOURCES else iso(e.timestamp)
-        text = f"[{e.data_ref}] {e.source}, {when}: {e.summary}\n  query: {e.query}"
+        text = f"[{e.data_ref}] {e.source}, {when}: {e.summary}"
+        if _told_in_full(e):
+            parts.append(text)
+            continue
+        text += f"\n  query: {e.query}"
         if details and e.detail:
             text += f"\n  answer: {e.detail}"
         parts.append(text)
     return "\n".join(parts)
+
+
+def _told_in_full(e: Evidence) -> bool:
+    """A comparison (app/comparison.py, app/signals.py) whose summary states its numbers: the prompt leaves out its
+    query, up to 2000 characters of PromQL, and the raw answer. With 23 of them the prompt would be twice as long and
+    a look's token budget gone after a few questions (9.10). Both stay in the incident for people."""
+    return e.source == "metrics" and "quantile_over_time(" in e.query and not e.summary.startswith("probe ")
+
+
+def _asked(e: Evidence) -> str:
+    return f"{e.summary.partition(':')[0]} (now and before)" if _told_in_full(e) else e.query
 
 
 def _line(h: Hypothesis) -> str:
