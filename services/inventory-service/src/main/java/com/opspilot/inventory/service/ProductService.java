@@ -26,7 +26,7 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final TransactionOperations transactions;
     private final ProductCache productCache;
-    private final LocalProductCache localCache;   // stores nothing unless chaos flag CHAOS_LEAKY_CACHE is on (C02)
+    private final LocalProductCache localCache;   // stores nothing unless chaos.leaky-cache is on
 
     public ProductService(ProductRepository productRepository, TransactionOperations transactions,
                           ProductCache productCache, LocalProductCache localCache) {

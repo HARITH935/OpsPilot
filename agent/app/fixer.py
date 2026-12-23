@@ -118,7 +118,9 @@ class GitHubSource:
             body = self._json(f"/git/trees/{self.commit}", {"recursive": "1"})
             self._tree = sorted(str(e["path"]) for e in body.get("tree", []) if e.get("type") == "blob")
         prefix = f"services/{service}/src/"
-        return [p for p in self._tree if p.startswith(prefix)]
+        # Without the *FaultTest classes: they check that a chaos fault is still there and say what it is. The sandbox
+        # leaves them out too (deploy/sandbox/run.sh, ADR 0033 addendum 3)
+        return [p for p in self._tree if p.startswith(prefix) and not p.endswith("FaultTest.java")]
 
     def read(self, path: str) -> str:
         found = self._json(f"/contents/{path}", {"ref": self.commit})

@@ -6,6 +6,9 @@
 #   sandbox-run --warm      once, when the image is built, online: every library and plugin the builds need lands
 #                           in ~/.m2, so the runs need no network.
 #
+# *FaultTest classes are left out too: they check that a chaos fault is still there, so a correct fix breaks them
+# (ADR 0033 addendum 3). The summary names them.
+#
 # Tests that need Docker (Testcontainers: Postgres, Kafka, Redis) can't run here: there is no Docker in the sandbox,
 # and no network. They are skipped, by name, and the summary says how many (Harith's choice, 2026-12-20).
 set -euo pipefail
@@ -62,6 +65,17 @@ if [[ -n ${KUBERNETES_SERVICE_HOST:-} ]]; then
   network="closed after $waited s"
 fi
 
+# ── The tests that keep a chaos fault broken ────────────────────────────────────────────────────────────────────────
+# Removed, not just skipped: they use the faulty code's insides, so a fix could stop them from compiling. And before the
+# fix's files go in, so a fix can't get out of a test by giving its own this name.
+fault_tests=$(find "$service/src/test/java" -name '*FaultTest.java' 2> /dev/null | sort || true)
+fault_names=""
+while read -r file; do
+  [[ -z $file ]] && continue
+  rm -- "$file"
+  fault_names+=" $(basename -- "$file" .java)"
+done <<< "$fault_tests"
+
 # ── The fix's files: $PATCH/paths lists "<key> <path>", the content is $PATCH/<key> (a ConfigMap, /patch) ────────
 # The executor checked every path already (services/<service>/src/...); checked again here, and nothing else is read.
 # Stop if there is no fix at all: a build without one would pass, and that would be read as the fix passing
@@ -95,6 +109,7 @@ set -e
 # ── The summary: the executor reads the log's last lines from this marker on, so keep it short ──────────────────────
 echo "== sandbox summary"
 echo "$service: $patched file(s) from the fix; $skipped test class(es) that need Docker skipped (no Docker here)"
+[[ -z $fault_names ]] || echo "left out, they check that a chaos fault is still there (a real fix deletes them):$fault_names"
 echo "network: $network"
 # Surefire's totals, one per module: "Tests run: 12, Failures: 0, Errors: 0, Skipped: 0" (a class's own line has more)
 grep -E '^\[(INFO|WARNING|ERROR)\] Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$' "$TMP/build.log" \
