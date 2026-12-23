@@ -1,8 +1,8 @@
 # The shop's apps as Argo CD sees them (step 5.1b, ADR 0037): one AppProject (what Argo may do) and one Application
 # (what it keeps equal to Git). deploy/k3s/argocd-app-up.sh fills the two placeholders and applies this file:
 #   __REPO_URL__   the repository, e.g. https://github.com/HARITH935/OpsPilot
-#   __REVISION__   the Git ref to deploy: refs/pull/N/merge on a pull request (what the PR would become once merged),
-#                  refs/heads/main on a push to main
+#   __REVISION__   what to deploy: a commit SHA (the workflow's: the merge commit on a pull request, the pushed commit on
+#                  main) or a Git ref such as refs/pull/N/merge
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -36,8 +36,8 @@ spec:
     namespace: opspilot-apps
   syncPolicy:
     # Sync by itself when Git changes (so a merged PR needs no command). prune: an object removed from the chart is
-    # removed from the cluster. No selfHeal yet: it would undo the executor's rollbacks and scaling and the HPAs'
-    # replica counts, so it comes with 5.1c, together with what Argo must leave alone.
+    # removed from the cluster. selfHeal is OFF here on purpose: it would undo the executor's rollbacks and scaling
+    # (ADR 0032, 0037 addendum). deploy/k3s/argocd-heal-check.sh turns it on for one test and off again.
     automated: {prune: true, selfHeal: false}
     retry:
       limit: 3

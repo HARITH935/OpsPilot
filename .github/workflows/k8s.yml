@@ -114,7 +114,7 @@ jobs:
         run: deploy/k3s/shop-up.sh
         env:
           SHOP_VIA_ARGOCD: "true"
-          ARGOCD_REVISION: ${{ github.ref }}
+          ARGOCD_REVISION: ${{ github.sha }}   # the commit under test (5.1c); on a PR the merge commit
           GITHUB_REPOSITORY: ${{ github.repository }}
       - name: Every chart's helm test
         run: |
@@ -132,6 +132,12 @@ jobs:
           if (( ${#failed[@]} )); then echo "::error::helm test failed: ${failed[*]}"; exit 1; fi
       # Step 10.4 (ADR 0033): the sandbox's image (the services' sources + Maven's libraries) built from this checkout
       # and loaded into the nodes before the agent's chart, which hands it to the executor (SANDBOX below)
+      # Step 5.1c (ADR 0037): Argo deployed exactly this run's commit, and self-heal puts a hand-scaled Deployment back
+      # (with a control: it stays while self-heal is off). Here, before any check changes the cluster by hand.
+      - name: Argo CD deployed this commit, and heals what is changed by hand
+        run: deploy/k3s/argocd-heal-check.sh
+        env:
+          EXPECT_SHA: ${{ github.sha }}
       - name: The sandbox's image
         run: deploy/k3s/sandbox-up.sh
       # Step 9.1: the agent built from this checkout (its image is never published from a PR), then hand-made alerts:
