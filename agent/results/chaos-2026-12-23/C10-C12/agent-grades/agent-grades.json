@@ -1,0 +1,174 @@
+{
+  "grades": [
+    {
+      "id": "C10",
+      "root_service": "api-gateway",
+      "category": "config_error",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "correct",
+      "alert_service": "api-gateway",
+      "alert_seconds": 65.1,
+      "incident": "351bb303-7e6b-4b6f-be2a-5430e58a1197",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 189.2,
+      "tokens": 47199,
+      "probes": 1
+    },
+    {
+      "id": "C11",
+      "root_service": "order-service",
+      "category": "transient",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "api-gateway",
+      "alert_seconds": 74.1,
+      "incident": "514a128d-e73e-47a7-813e-29f2f330571e",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": false,
+      "seconds_to_conclusion": 85.8,
+      "tokens": 72932,
+      "probes": 1
+    },
+    {
+      "id": "C12",
+      "root_service": "payment-service",
+      "category": "external_dependency",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "payment-service",
+      "alert_seconds": 73.1,
+      "incident": "8ab2b9f9-f5ec-4987-a9f8-26f13921e897",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "faulty_release",
+        "confidence": 0.95,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 601.3,
+      "tokens": 283777,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "351bb303-7e6b-4b6f-be2a-5430e58a1197",
+      "first_alert": "2026-12-23T11:25:17.124301Z",
+      "services": [
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C10",
+      "tokens": 47199,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "89a61e5a-1054-4511-9d82-65cb775b78cf",
+      "first_alert": "2026-12-23T11:31:47.115822Z",
+      "services": [
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C10",
+      "tokens": 63067,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "514a128d-e73e-47a7-813e-29f2f330571e",
+      "first_alert": "2026-12-23T11:45:47.115124Z",
+      "services": [
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C11",
+      "tokens": 72932,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "8ab2b9f9-f5ec-4987-a9f8-26f13921e897",
+      "first_alert": "2026-12-23T12:06:02.121639Z",
+      "services": [
+        "payment-service",
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "payment-service",
+        "category": "faulty_release",
+        "confidence": 0.95,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C12",
+      "tokens": 283777,
+      "probes": 3
+    }
+  ],
+  "summary": {
+    "graded": 3,
+    "correct": 1,
+    "target": 8,
+    "alerted": 3,
+    "investigated": 3,
+    "diagnosed": 3,
+    "escalated": 0,
+    "right_service": 2,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": 189.2,
+    "incidents": 4,
+    "false_alarm_incidents": 0,
+    "tokens": 466975,
+    "model_calls": 23,
+    "citations": 32,
+    "citations_found": 32
+  }
+}

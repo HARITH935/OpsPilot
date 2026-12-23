@@ -1,0 +1,37 @@
+{
+  "id": "C02",
+  "root_service": "inventory-service",
+  "category": "code_bug",
+  "passed": true,
+  "started_at": "2026-12-23T11:34:22+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-23T11:46:22+00:00",
+  "signal_before": 73417072.0,
+  "pods_before": {
+    "inventory-service": 1
+  },
+  "signal_value": 197210920.0,
+  "seconds_to_signal": 180.3,
+  "signal_during": [
+    192275552.0,
+    null,
+    97381736.0,
+    112457400.0,
+    137575512.0,
+    153841664.0,
+    150556544.0,
+    171988216.0,
+    209120400.0,
+    177370040.0,
+    200046096.0,
+    179354760.0,
+    226721688.0,
+    166283504.0
+  ],
+  "reverted_at": "2026-12-23T11:56:23+00:00",
+  "seconds_to_recover": 57.2,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": null
+}
