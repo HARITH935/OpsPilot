@@ -1,0 +1,37 @@
+{
+  "id": "C05",
+  "root_service": "order-service",
+  "category": "faulty_release",
+  "passed": true,
+  "started_at": "2026-12-22T14:05:48+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-22T14:17:48+00:00",
+  "signal_before": 0.0,
+  "pods_before": {
+    "order-service": 1
+  },
+  "signal_value": 0.12090330451501376,
+  "seconds_to_signal": 45.1,
+  "signal_during": [
+    0.5417331520989697,
+    0.5217391304347825,
+    0.46153846153846145,
+    0.18749999999999997,
+    0.3076923076923077,
+    0.3275862068965517,
+    0.27586206896551724,
+    0.28,
+    0.27777777777777773,
+    0.21052631578947364,
+    0.3611111111111111,
+    0.5,
+    0.38461538461538464,
+    0.2888888888888889
+  ],
+  "reverted_at": "2026-12-22T14:25:33+00:00",
+  "seconds_to_recover": 31.1,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": null
+}
