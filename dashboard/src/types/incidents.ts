@@ -34,7 +34,20 @@ export interface RecordedTruth {
   agentCategory: string | null
   graded: boolean // the grader scored this incident for its scenario (a scenario can raise more than one incident)
   outcome: string | null // the grader's verdict, as it wrote it: "correct", "wrong", "escalated", "no alert"
+  run: RecordedRun | null // the CI run it was recorded in (every incident of the committed recording has one)
 }
+
+// Which run produced a recorded incident: the graded chaos run (diagnosis only) or the remediation run (a plan, an
+// admin's answer, a recovery check, a postmortem)
+export interface RecordedRun {
+  kind: 'graded' | 'remediation'
+  name: string
+  url: string
+  commit: string
+}
+
+// An admin's answer to a plan, or "pending" while it waits
+export type Approval = 'pending' | 'approved' | 'rejected'
 
 export interface Evidence {
   source: EvidenceSource
@@ -74,6 +87,11 @@ export interface IncidentDetail extends IncidentSummary {
   evidence: Evidence[]
   timeline: TimelineEntry[]
   plan: RemediationPlan | null
+  // What came of the plan. A live incident's answer comes from the agent's REST read (lib/decision.ts); these three are
+  // what a recording kept: null = none (not planned, or no answer was needed), or not read
+  approval: Approval | null
+  recovered: boolean | null // the recovery check's verdict on a carried-out plan
+  postmortem: string | null // markdown, written once the recovery was judged
   blastRadius: string[]
 }
 

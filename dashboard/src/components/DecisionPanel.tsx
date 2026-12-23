@@ -1,8 +1,24 @@
 import { useMemo, useState } from 'react'
-import { decisionMode, planStateSource, sendDecision, type DecisionMode, type Verb } from '../lib/decision'
+import { decisionMode, planStateSource, sendDecision, type Approval, type DecisionMode, type Verb } from '../lib/decision'
 import { useSource } from '../lib/useSource'
 import type { Viewer } from '../types/auth'
 import type { RemediationPlan } from '../types/incidents'
+
+// A recording can't be answered, but it remembers the answer: say what happened, then that nothing can be pressed here
+function recordedNote(approval: Approval | null, recovered: boolean | null): string {
+  const history =
+    approval === 'rejected'
+      ? 'Recorded: an admin rejected this plan; nothing was carried out.'
+      : approval === 'approved'
+        ? recovered === true
+          ? 'Recorded: an admin approved this plan, the executor carried it out, and the shop recovered.'
+          : recovered === false
+            ? 'Recorded: an admin approved this plan and it was carried out, but the shop did not recover.'
+            : 'Recorded: an admin approved this plan; no recovery verdict was kept.'
+        : null
+  const only = 'This is a recording: there is nothing real to approve here. Approving works on a live incident.'
+  return history === null ? only : `${history} (A recording: nothing can be approved here.)`
+}
 
 // What a person is told when the buttons are off: always the reason, never just a greyed button
 export function noteFor(mode: DecisionMode): string {
@@ -10,7 +26,7 @@ export function noteFor(mode: DecisionMode): string {
     case 'no-plan':
       return 'Nothing to approve: the agent has made no remediation plan for this incident.'
     case 'recording':
-      return 'This is a recording: there is nothing real to approve here. Approving works on a live incident.'
+      return recordedNote(mode.approval, mode.recovered)
     case 'loading':
       return 'Reading whether the plan is waiting for an answer…'
     case 'unreadable':

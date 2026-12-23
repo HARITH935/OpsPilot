@@ -11,7 +11,11 @@ const disabledButtons = (markup: string) => (markup.match(/<button[^>]*disabled=
 
 const OFF_MODES: DecisionMode[] = [
   { kind: 'no-plan' },
-  { kind: 'recording' },
+  { kind: 'recording', approval: null, recovered: null },
+  { kind: 'recording', approval: 'approved', recovered: true },
+  { kind: 'recording', approval: 'approved', recovered: false },
+  { kind: 'recording', approval: 'approved', recovered: null },
+  { kind: 'recording', approval: 'rejected', recovered: null },
   { kind: 'loading' },
   { kind: 'unreadable', message: 'boom' },
   { kind: 'no-answer-needed' },
@@ -57,6 +61,16 @@ describe('DecisionPanel', () => {
   it('tells a viewer who may not approve why, in words', () => {
     expect(noteFor({ kind: 'locked', reason: 'not-admin' })).toMatch(/only an admin/)
     expect(noteFor({ kind: 'locked', reason: 'login' })).toMatch(/logging in/)
-    expect(noteFor({ kind: 'recording' })).toMatch(/recording/)
+    expect(noteFor({ kind: 'recording', approval: null, recovered: null })).toMatch(/recording/)
+  })
+
+  it('says what a recording remembers of the admin\'s answer, in plain words, and that nothing can be pressed', () => {
+    const note = (approval: 'approved' | 'rejected' | null, recovered: boolean | null) => noteFor({ kind: 'recording', approval, recovered })
+    expect(note('approved', true)).toMatch(/approved.*carried it out.*recovered/)
+    expect(note('approved', false)).toMatch(/did not recover/)
+    expect(note('approved', null)).toMatch(/no recovery verdict/)
+    expect(note('rejected', null)).toMatch(/rejected.*nothing was carried out/)
+    for (const approval of ['approved', 'rejected'] as const) expect(note(approval, true)).toMatch(/nothing can be approved here/)
+    expect(note(null, null)).not.toMatch(/Recorded:/) // no answer kept: just that it is a recording
   })
 })
