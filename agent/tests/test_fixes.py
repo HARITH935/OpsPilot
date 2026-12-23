@@ -547,6 +547,19 @@ def test_the_sandbox_script_puts_the_files_in_place_and_skips_only_the_docker_te
     )
 
 
+def test_the_sandbox_leaves_out_the_tests_that_keep_a_chaos_fault_but_not_a_fixs_own(sandbox_dir: Path) -> None:
+    """A *FaultTest checks that the fault is still there, so a correct fix breaks it (ADR 0033 addendum 3)."""
+    tests = "services/inventory-service/src/test/java/com/opspilot/inventory"
+    kept = sandbox_dir / "src" / tests.removeprefix("services/")
+    (kept / "LeakyCacheFaultTest.java").write_text("class LeakyCacheFaultTest {}")
+    done = run_sandbox(sandbox_dir, "inventory-service", {f"{tests}/MyFaultTest.java": "mine"}, MAVEN_PASSED, 0)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (kept / "LeakyCacheFaultTest.java").exists()
+    assert (kept / "MyFaultTest.java").read_text() == "mine"  # the name doesn't get a fix's own test left out
+    left_out = "left out, they check that a chaos fault is still there (a real fix deletes them): LeakyCacheFaultTest\n"
+    assert left_out in done.stdout.split("== sandbox summary\n", 1)[1]
+
+
 def test_a_failing_build_ends_with_each_failure_and_its_message_once(sandbox_dir: Path) -> None:
     done = run_sandbox(sandbox_dir, "inventory-service", {CACHE: "broken"}, MAVEN_FAILED, 1)
     assert done.returncode == 1

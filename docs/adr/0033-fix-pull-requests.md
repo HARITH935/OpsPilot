@@ -105,4 +105,23 @@ fixer wrote two fixes. The sandbox failed both on the same test, so no pull requ
    `LocalProductCache.java` name the two bugs, which gives the answer away.
 3. **Nothing was changed after seeing this.** Taking the names out of the comments and keeping the tests that pin a
    chaos fault out of the verdict would change the exam in both directions. It needs Harith's decision, and any new
-   run spends Gemini quota.
+   run spends Gemini quota. (Decided the same day: addendum 3.)
+
+## Addendum 3 — C02 made a fair test (2026-12-23)
+In run 51331581808 the agent's fix for C02 failed on a test that requires the leaky cache to stay broken, while comments in
+the source named both bugs. Harith: "ok" to changing both, without a new run.
+
+1. **Tests that keep a chaos fault broken are `*FaultTest` classes.** They say "the fault is still there", so a correct
+   fix breaks them. For now that is `LeakyCacheFaultTest`: three tests from `LocalProductCacheTest`, one from
+   `ProductServiceTest`. Every normal build runs them, so the lab can't lose its fault unnoticed.
+2. **The sandbox removes them before the fix's files go in,** and its summary names them. Removed, not skipped: they use
+   the faulty code's insides, so a fix could stop them from compiling. Before, not after: a fix can't escape a test by
+   giving its own this name. **The cost:** on such a pull request normal CI is red until a human deletes the class.
+   The sandbox's words, which the pull request carries, say so.
+3. **The source no longer gives the answer.** The comments and the start-up warning in `LocalProductCache` don't name the
+   bugs, and the fixer's file list leaves `*FaultTest` out. The explanation moved into `LeakyCacheFaultTest`.
+4. **What still hints:** the flag's name, `chaos.leaky-cache`. It is part of the scenario, its recordings and the Deployment,
+   so it stays. The diagnosis never sees it (`common.LAB` hides the lab's names); the fixer does, after the diagnosis.
+5. **Checked without the model:** the change the agent's second fix made (key by SKU, no buffer), put through `run.sh`,
+   passes. `sandbox-check.sh`'s failing example is now a cache that stores although it is switched off.
+6. **Results before and after this are not the same exam.** C02's earlier misses stay as reported.

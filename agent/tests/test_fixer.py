@@ -207,6 +207,8 @@ def test_the_source_is_read_from_github_at_the_sandboxs_commit() -> None:
     commit = FakeSource.commit
     tree = {"tree": [{"path": CACHE, "type": "blob"}, {"path": "services/inventory-service/src", "type": "tree"}]}
     tree["tree"].append({"path": "services/order-service/src/main/java/A.java", "type": "blob"})
+    fault = "services/inventory-service/src/test/java/LeakyCacheFaultTest.java"  # names the fault: never shown
+    tree["tree"].append({"path": fault, "type": "blob"})
     content = {"type": "file", "encoding": "base64", "content": base64.b64encode(CACHE_TEXT.encode()).decode()}
     binary = {"type": "file", "encoding": "base64", "content": base64.b64encode(b"\x00\x01").decode()}
     http = FakeHttp(

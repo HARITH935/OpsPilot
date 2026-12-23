@@ -68,11 +68,10 @@ plan, kind, path, source = sys.argv[1:5]
 text = pathlib.Path(source).read_text()
 if kind == "harmless":
     text += "// sandbox-check: a change that changes nothing\n"
-else:  # C02's first bug fixed (the key without the time), but its unit test pins the bug on purpose: that test fails
-    for old, new in (("new Key(sku, clock.instant())", "new Key(sku, Instant.EPOCH)"),
-                     ("new Key(product.sku(), clock.instant())", "new Key(product.sku(), Instant.EPOCH)")):
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
+else:  # the cache stores products although it is switched off: LocalProductCacheTest's test of that fails
+    old, new = "if (!enabled) {\n            return;", "if (false) {\n            return;"
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
 print(json.dumps({"incident_id": "sandbox-check", "plan_id": plan, "action": "CODE_FIX_PR",
                   "target": "inventory-service", "title": f"sandbox-check: a {kind} fix",
                   "body": "deploy/k3s/sandbox-check.sh", "files": [{"path": path, "content": text}]}))
@@ -171,6 +170,8 @@ if [[ $(field "$answer" state) == passed ]]; then ok "it passed"; else bad "it e
 if grep -q "Tests run: [1-9]" <<<"$summary"; then ok "the service's tests ran"; else bad "no tests ran"; fi
 if grep -q "^network: closed after" <<<"$summary"; then ok "only once its network was closed ($(grep '^network:' <<<"$summary"))"
 else bad "the summary doesn't say the network was closed first"; fi
+if grep -q "^left out, .*LeakyCacheFaultTest" <<<"$summary"; then ok "the test that keeps C02's fault was left out, and named"
+else bad "the summary doesn't name LeakyCacheFaultTest as left out"; fi
 if grep -q "No pull request: no GitHub token here" <<<"$summary"; then ok "no pull request without a token"
 else bad "the summary doesn't say why there's no pull request"; fi
 

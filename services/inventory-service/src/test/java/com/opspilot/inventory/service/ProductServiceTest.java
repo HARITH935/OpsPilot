@@ -30,7 +30,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -55,7 +54,7 @@ class ProductServiceTest {
     void setUp() {
         // withoutTransaction(): just runs the code — there is no database in this test
         productService = new ProductService(productRepository, TransactionOperations.withoutTransaction(), productCache,
-                new LocalProductCache(false, JsonMapper.builder().build(), Clock.systemUTC()));   // chaos flag off
+                new LocalProductCache(false, JsonMapper.builder().build(), Clock.systemUTC()));   // off, as by default
     }
 
     @Test
@@ -103,22 +102,6 @@ class ProductServiceTest {
 
         verifyNoInteractions(productRepository);
         verify(productCache, never()).put(any());
-    }
-
-    @Test
-    void withTheLeakyCacheOnEveryReadStillWorksButLeavesAnEntryBehind() {   // chaos flag CHAOS_LEAKY_CACHE (C02)
-        LocalProductCache leaky = new LocalProductCache(true, JsonMapper.builder().build(), Clock.systemUTC());
-        ProductService service =
-                new ProductService(productRepository, TransactionOperations.withoutTransaction(), productCache, leaky);
-        ProductResponse cached = new ProductResponse("SKU-1", "Mechanical Keyboard", new BigDecimal("89.99"), 500, 2, 498);
-        when(productCache.get("SKU-1")).thenReturn(Optional.of(cached));
-
-        for (int i = 0; i < 3; i++) {
-            assertThat(service.getProduct("SKU-1")).isEqualTo(cached);   // customers see nothing wrong
-        }
-
-        verify(productCache, times(3)).get("SKU-1");   // the "faster" cache never answered: Redis was asked each time
-        assertThat(leaky.size()).isEqualTo(3);         // ...and each read left 128 KB behind
     }
 
     @Test
