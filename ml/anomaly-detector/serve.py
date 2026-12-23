@@ -2,7 +2,7 @@
 
     uv run python serve.py          # the image's command; settings from the environment:
 
-MODEL_DIR                the unpacked release (default /models/model-v1, where the image puts it)
+MODEL_DIR                the unpacked release (default /models/model-v2, where the image puts it)
 PROMETHEUS_URL           default http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090
 KAFKA_BOOTSTRAP_SERVERS  default kafka-kafka-bootstrap.opspilot-data.svc:9092
 KAFKA_TOPIC              default opspilot.incidents
@@ -41,7 +41,7 @@ STUCK = 120.0  # seconds without a finished poll before liveness says the loop i
 
 
 class Settings(BaseModel):
-    model_dir: Path = Path("/models/model-v1")
+    model_dir: Path = Path("/models/model-v2")
     prometheus_url: str = "http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090"
     prometheus_timeout: float = 5.0  # per query: a hung Prometheus fails one poll, not the next 15 minutes
     kafka_bootstrap_servers: str = "kafka-kafka-bootstrap.opspilot-data.svc:9092"

@@ -286,7 +286,20 @@ gh release download model-v1 -p 'model-v1.tar*'
 shasum -a 256 -c model-v1.tar.sha256 && tar -xf model-v1.tar
 uv run python evaluate.py --data data/normal/day3 --models model-v1
 ```
-Serving (8.4) downloads it with this sha256 as its pin (the `Dockerfile`).
+Serving (8.4) downloaded it with this sha256 as its pin (the `Dockerfile`) until `model-v2` (below).
+
+### model-v2 (2026-12-23, step 8.7)
+| | |
+|---|---|
+| file | `model-v2.tar`, 2,058,240 bytes, 18 files |
+| sha256 | `a8620dd72a361d57095ae80d3b5a2eeda8a2e83fff13ee9390476e7cc9595641` |
+| trained on | day1 + day2 + day3 + day4: 20 segments, dataset `sha256 4fe22910be50…`, with `features.yaml`'s `relative:` rule (latency-like features against their own last 30 min) |
+| MLflow runs | api-gateway `22b2a19a`, order-service `96d76f4f`, inventory-service `056b20c1`, payment-service `dec37d3e` |
+| alarm lines | api-gateway 0.01530, order-service 0.03363, inventory-service 0.01677, payment-service 0.02830 (best epochs 21 / 17 / 69 / 33) |
+| where | the GitHub Release `model-v2` of this repo, tagged on the 8.7 branch (`ebb6c0d`) |
+| false alarms | leave one day out over days 1–4: worst 2.55 % ([results](results/relative-lodo-2026-12-22/README.md)); the fresh day5: **1.57 %** against `model-v1`'s 7.23 % ([results](results/model-v2-day5-2026-12-23/README.md)) |
+
+Checked before release: `shasum -c` OK, the unpacked release scores day5 exactly like the trained folder (1.57 %), and `load_release` reads it with 120 steps of history. Serving pins it in the `Dockerfile` (step 8.7b).
 
 ## Serving (`serve.py`, step 8.4)
 The detector, live: one pod in `opspilot-agent` that every 15 s (2 s after each quarter minute)
@@ -336,7 +349,7 @@ a real one. Chaos scenarios give real ones in 8.5.)
 | `/metrics` | Prometheus text: `anomaly_detector_score` / `_threshold` / `_alarm` per service, `_alarms_total`, `_polls_total{result}`, `_publish_failures_total`, `_pending_events`, `_dropped_events_total`, `_last_poll_ok_seconds`, `_last_poll_duration_seconds`, `_model_info{version}` (written by hand: 11 metrics need no library) |
 | `/status` | the same as JSON, for a person |
 
-Settings (environment): `MODEL_DIR` (`/models/model-v1` in the image), `PROMETHEUS_URL`, `KAFKA_BOOTSTRAP_SERVERS`,
+Settings (environment): `MODEL_DIR` (`/models/model-v2` in the image), `PROMETHEUS_URL`, `KAFKA_BOOTSTRAP_SERVERS`,
 `KAFKA_TOPIC` (`opspilot.incidents`), `PORT` (8090); the defaults are the cluster's addresses. Logs: one JSON line
 each, with `incident_id` on an alarm. The Kafka client (librdkafka, C code) logs through Python too, so its lines are
 JSON as well; it repeats "connect … failed" a few times a second while Kafka is away, so a repeat goes out once a
@@ -344,7 +357,7 @@ minute with a count (`OncePerMinute`).
 
 **The image** (`Dockerfile`): Ubuntu 24.04 like the services' images, Python 3.11.18 from uv, only the main
 dependencies and the `serve` group (no MLflow: `training.py` imports it only where a run is recorded), the release
-downloaded with `ADD --checksum=sha256:8a78d188…` (the build fails on any other file), user 10001, read-only root
+downloaded with `ADD --checksum=sha256:a8620dd7…` (the build fails on any other file), user 10001, read-only root
 filesystem. CI builds it for amd64 + arm64, scans it with Trivy and loads the release inside it as that user
 (`images` workflow); on main it is published as `ghcr.io/harith935/opspilot-anomaly-detector:sha-<commit>`.
 

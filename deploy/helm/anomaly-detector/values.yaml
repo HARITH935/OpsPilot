@@ -10,7 +10,7 @@ image:
 
 port: 8090              # /healthz/live, /healthz/ready, /metrics, /status
 
-# Where it reads and writes (serve.py). The model is in the image (/models/model-v1, from the GitHub Release).
+# Where it reads and writes (serve.py). The model is in the image (/models/model-v2, from the GitHub Release).
 prometheusUrl: http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090
 kafka:
   bootstrap: kafka-kafka-bootstrap.opspilot-data.svc:9092
