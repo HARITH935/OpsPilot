@@ -116,6 +116,10 @@ jobs:
           SHOP_VIA_ARGOCD: "true"
           ARGOCD_REVISION: ${{ github.sha }}   # the commit under test (5.1c); on a PR the merge commit
           GITHUB_REPOSITORY: ${{ github.repository }}
+      # Step 5.5: the smoke test right after the deploy: the images running are the ones the chart names, every
+      # Deployment has rolled out, the front door answers. Seconds; the long checks follow.
+      - name: Smoke test right after the deploy
+        run: deploy/k3s/smoke-check.sh
       - name: Every chart's helm test
         run: |
           failed=()
