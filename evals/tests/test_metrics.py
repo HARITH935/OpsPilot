@@ -129,3 +129,27 @@ def test_grounding_and_tokens_per_incident(results):
     cost = config_stats(runs_of(results))["cost"]
     assert cost["tokens_per_incident"] == 1000  # 3000 tokens over 3 incidents
     assert cost["grounding"]["k"] == 20 and cost["grounding"]["n"] == 20
+
+
+def test_a_scenario_whose_lab_check_failed_is_not_counted(results):
+    make_run(results, "1", correct=("C01",), lab_failed=("C02",))
+    stats = config_stats(runs_of(results))
+    assert stats["agent"]["scenarios"]["C02"]["correct"]["n"] == 0  # not an agent test: the fault never showed
+    assert stats["agent"]["correct"]["n"] == 2  # C01 and C03 only
+    assert stats["detector"]["scenarios"]["C02"]["ml"]["n"] == 0
+    assert stats["detector"]["ml"]["n"] == 2
+
+
+def test_a_run_with_a_429_incident_is_degraded_not_headline(results):
+    make_run(results, "1", incidents_with_429=0)
+    make_run(results, "2", incidents_with_429=3)
+    result = aggregate(runs_of(results))
+    assert result["benchmark"]["memory-on"]["run_ids"] == ["1"]  # only the clean run
+    assert result["degraded"]["memory-on"]["run_ids"] == ["2"]
+    assert any("answered 429 in 3 incident" in w for w in result["warnings"])
+
+
+def test_a_pilot_run_with_429_stays_pilot(results):
+    make_run(results, "1", kind="pilot", incidents_with_429=2)
+    result = aggregate(runs_of(results))
+    assert result["degraded"] == {} and "memory-on" in result["pilot"]

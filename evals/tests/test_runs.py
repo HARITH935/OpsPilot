@@ -81,3 +81,14 @@ def test_read_incidents_skips_bad_lines_and_missing_files(results):
     good.mkdir(parents=True)
     (good / "incidents.jsonl").write_text('{"incident_id": "a"}\nnot json\n{"no_id": 1}\n')
     assert set(read_incidents([results / "res-1", results / "res-2"])) == {"a"}
+
+
+def test_incidents_with_429_is_read_and_checked(results):
+    assert load_run(make_run(results, "1", incidents_with_429=3)).incidents_with_429 == 3
+    folder = make_run(results, "2")
+    meta = json.loads((folder / "meta.json").read_text())
+    (folder / "meta.json").write_text(json.dumps({**meta, "incidents_with_429": -1}))
+    with pytest.raises(ValueError, match="incidents_with_429"):
+        load_run(folder)
+    (folder / "meta.json").write_text(json.dumps({k: v for k, v in meta.items() if k != "incidents_with_429"}))
+    assert load_run(folder).incidents_with_429 == 0  # older runs without the field
