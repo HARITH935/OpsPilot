@@ -123,10 +123,10 @@ done
 orders_work_again "$KILLED_AT" "round 2"
 
 # Finally the whole shop's own test: login, an order, its payment, the stock (step 4.4)
-if helm test opspilot -n opspilot-apps --timeout 6m > /dev/null 2>&1; then
-  ok "helm test opspilot after both rounds"
+if deploy/k3s/shop-test.sh > /dev/null 2>&1; then
+  ok "the shop's own test after both rounds"
 else
-  bad "helm test opspilot after both rounds:"; kubectl logs opspilot-test-order -n opspilot-apps 2>&1 || true
+  bad "the shop's own test after both rounds:"; kubectl logs opspilot-test-order -n opspilot-apps 2>&1 || true
 fi
 
 echo "Killed → a new Ready pod after:"
