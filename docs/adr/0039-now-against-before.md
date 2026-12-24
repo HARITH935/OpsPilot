@@ -89,3 +89,9 @@ after this can't be compared on time.
 
 **Chosen after seeing the run:** 3 minutes fits this lab's faults, which show within 1 to 4 minutes. By this run's
 alarm times it would reach C02, C11 and C12; the next run has to show it. No fact in the table was changed.
+
+**The second run with Gemini off** (`chaos` 51495028482, 2026-12-24, 0 model calls): **10 of 12**, the gate is met,
+with nothing to spare and in one run. C02, C11 and C12 now show their fact, as expected. No fact was changed. Missing:
+- **C06:** the pool's size is seen (10 → 2), but the wait for a connection was not up at the moment of its one look.
+- **C07:** the detector's first alarm came 101 s after the fault was reverted, so there was nothing left to see. In the
+  first run it alarmed in time. This is the detector's timing, not the agent's evidence.
