@@ -121,8 +121,26 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
 - **The test has a control.** `api-gateway` (1 replica in Git, no HPA) is scaled to 2 by hand with self-heal off: it must
   stay at 2 and Argo must report `OutOfSync`. Only then is self-heal switched on, and the Deployment must be back at 1
   within a minute. Without the control, "it went back" could have another cause.
-- **Open question, not decided here:** should Argo self-heal in a real deployment next to the executor? The two disagree
+- **Open question (decided in the addendum below, 2026-12-24):** should Argo self-heal in a real deployment next to the executor? The two disagree
   by design: the executor's rollback is a change Git does not know about, and self-heal reverts it. The honest options are
   (a) leave self-heal off for Deployments' pod templates (`ignoreDifferences`) and keep it for the rest, or (b) make the
   executor's rollback a Git change (a revert PR), which is slower and is Phase 10's design to change. Neither is built.
+
+## Addendum: the self-heal question, decided on paper (2026-12-24)
+- **Decision: option (a), `ignoreDifferences`.** Harith answered "go" to a message that listed the two options and named
+  this one as my pick; that is the only basis for the choice, so it is cheap to change before anything is built on it.
+  Argo may self-heal the apps chart **except** what the executor (ADR 0032) and the autoscalers change on purpose:
+  - `Deployment`: `/spec/template` (a rollback puts back an older pod template; a restart adds a template annotation) and
+    `/spec/replicas` (a scale, and the HPAs' counts);
+  - `HorizontalPodAutoscaler`: `/spec/minReplicas` and `/spec/maxReplicas` (the executor raises them to scale).
+  Everything else stays Git's: Services, the Gateway and routes, NetworkPolicies, PodDisruptionBudgets, ConfigMaps, and the
+  rest of each Deployment (selector, probes, resources, security context). A hand-made change to those is put back.
+- **What this costs, said plainly:** an image or env change made by hand on a Deployment is no longer reverted, because the
+  whole pod template is ignored (Argo can only ignore by path, and the executor's rollback and restart both live there). The
+  guard against a bad deploy stays the pull request and the smoke test (5.5), not Argo.
+- **Not built.** `opspilot.yaml` still has `selfHeal: false` and `argocd-heal-check.sh` still switches it on for one
+  test. Building this is a slice of its own (called 5.1d): the `ignoreDifferences` block, `selfHeal: true` in Git, the heal
+  check no longer toggling it, and a check that the executor's rollback and scale survive self-heal. It changes behaviour
+  under the workflow's own checks (`executor-check.sh`, `hpa-check.sh`, `pod-kill-check.sh`), so it needs several `k8s`
+  runs and a go of its own. Option (b), the rollback as a Git revert, is left unbuilt and is Phase 10's to change.
 
