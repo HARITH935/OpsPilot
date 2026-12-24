@@ -126,7 +126,7 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
   (a) leave self-heal off for Deployments' pod templates (`ignoreDifferences`) and keep it for the rest, or (b) make the
   executor's rollback a Git change (a revert PR), which is slower and is Phase 10's design to change. Neither is built.
 
-## Addendum: the self-heal question, decided on paper (2026-12-24)
+## Addendum: the self-heal question, decided on paper (2026-12-24) — WITHDRAWN, see the next addendum
 - **Decision: option (a), `ignoreDifferences`.** Harith answered "go" to a message that listed the two options and named
   this one as my pick; that is the only basis for the choice, so it is cheap to change before anything is built on it.
   Argo may self-heal the apps chart **except** what the executor (ADR 0032) and the autoscalers change on purpose:
@@ -143,4 +143,27 @@ in the `k8s` workflow. Reading the repository first turned up five facts that de
   check no longer toggling it, and a check that the executor's rollback and scale survive self-heal. It changes behaviour
   under the workflow's own checks (`executor-check.sh`, `hpa-check.sh`, `pod-kill-check.sh`), so it needs several `k8s`
   runs and a go of its own. Option (b), the rollback as a Git revert, is left unbuilt and is Phase 10's to change.
+
+## Addendum: option (a) rejected after research; self-heal stays off (2026-12-24)
+Before building 5.1d I read how Argo CD treats `ignoreDifferences` and the earlier addendum's choice did not survive it.
+- **Ignoring the pod template needs `RespectIgnoreDifferences=true`, and that option is unreliable on our Argo CD.** Without
+  it, any sync overwrites the ignored fields with Git's, which would undo an executor rollback at the next sync. With it,
+  reports describe diffs that are never applied and apps stuck OutOfSync
+  ([#26588](https://github.com/argoproj/argo-cd/issues/26588), [#9678](https://github.com/argoproj/argo-cd/issues/9678)), and
+  one chart dropped it as a default because "Failed to normalize target resources" appeared on Argo CD 3.6, the version
+  here, with the upstream fix still open
+  ([epics-containers PR #144](https://github.com/epics-containers/ec-helm-charts/pull/144),
+  [#30674](https://github.com/argoproj/argo-cd/issues/30674)).
+- **Inferred, not tested:** if the only difference between Git and the cluster is inside the ignored template, Argo sees
+  nothing to sync, so a merged image bump might not deploy by itself (compare
+  [#4912](https://github.com/argoproj/argo-cd/issues/4912)). The workflow could not show it: each run creates the
+  Application fresh at the commit under test.
+- **Decision (Harith: "ur recommendation", 2026-12-24): self-heal stays OFF in Git; 5.1d is not built.** What exists is
+  enough and proven: Argo deploys every merged Git change, reports hand-made drift as OutOfSync, and
+  `argocd-heal-check.sh` shows it can heal when switched on (with a control). The executor's rollbacks and scaling are
+  untouched. The earlier addendum's choice of option (a) is withdrawn; it rested on a bare "go" and on not having read this.
+- **What is lost, said plainly:** nothing reverts a hand-made change in the shop on its own. Drift shows as OutOfSync and a
+  person (or the agent, reading it as evidence) acts. A real deployment that wants self-heal beside the executor needs
+  option (b), the rollback as a Git revert, which is Phase 10's design to change, or a newer Argo CD where the option works;
+  neither is built.
 
