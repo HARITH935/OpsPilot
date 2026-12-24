@@ -65,3 +65,27 @@ If a pattern has to change after a run, that is said here in an addendum.
 ## Cost
 About 25 more tool calls per look, no model calls. The prompt leaves out a comparison's PromQL and raw answer (its
 summary has the numbers), so it stays within the look's token budget; people still see both in the incident.
+
+## Addendum 1 (2026-12-24): the first look waits 3 minutes
+**The first run with Gemini off** (`chaos` 51385189666, 0 model calls): **8 of 12** show their deciding fact, so no
+graded run. C01, C03, C04, C05, C06, C08, C09 and C10 do. The other four:
+
+| Scenario | Looks after the fault | Why the fact is missing |
+|---|---|---|
+| C02 | one, 54 s in | the heap had risen in one sample only (66 → 92 MB) |
+| C11 | none: both looks came before the kill | the third alarm came 2 min after look 2, and decision 4 held it back |
+| C12 | two, 57 s and 72 s in | no payment had failed yet |
+| C07 | one, 2 min 43 s in | the lag is seen; the time per message has no "before": no orders flowed before the first alarm |
+
+**Decision** (Harith: "go"): an incident's first look happens 3 minutes after its first alarm. It examines that moment
+(event time, so a replay asks the same) and covers every service that alarmed meanwhile. Later looks don't wait.
+`INVESTIGATE_AFTER_S`, 180 by default, 0 in the `k8s` workflow, whose checks test the steps and not the timing.
+
+ADR 0030 tried a 60 s wait and withdrew it, because only another alarm could end it and sometimes none came. This wait
+ends by the clock: the consumer's thread starts a due look between messages, and a new pod finds what was waiting.
+
+**The price:** every first diagnosis comes 3 minutes later, and so do the time-to-diagnosis numbers. Runs before and
+after this can't be compared on time.
+
+**Chosen after seeing the run:** 3 minutes fits this lab's faults, which show within 1 to 4 minutes. By this run's
+alarm times it would reach C02, C11 and C12; the next run has to show it. No fact in the table was changed.

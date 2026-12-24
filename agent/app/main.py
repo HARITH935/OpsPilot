@@ -46,14 +46,14 @@ import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.cache import Cache, CacheMetrics, cache_from_env
 from app.consumer import ConsumerLoop, Counters, DecisionRefused, Handler, kafka_consumer
@@ -81,6 +81,8 @@ class Settings(BaseModel):
     timeline_topic: str = "opspilot.timeline"
     consumer_group: str = "opspilot-agent"
     port: int = 9000
+    # 9.10: the first look waits this long after an incident's first alarm (ADR 0039 addendum 1); 0: no wait
+    investigate_after_s: int = Field(default=180, ge=0, le=600)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -147,6 +149,7 @@ def build_parts(settings: Settings) -> tuple[Parts, Any]:
         publisher=KafkaPublisher(settings.kafka_bootstrap_servers, settings.timeline_topic),
         transient=(psycopg.OperationalError, psycopg_pool.PoolTimeout),
         tools=tools_factory(os.environ),
+        settle=timedelta(seconds=settings.investigate_after_s),
         llm=llm,
         tracer=tracer,
         cache=cache,

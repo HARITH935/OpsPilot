@@ -97,6 +97,7 @@ class Context:
         None  # 10.3: the pod that may change the cluster; None: approved plans aren't carried out
     )
     fixer: Fixer | None = None  # 10.4: writes an approved fix pull request's files; None: such plans go to a human
+    settle: timedelta = timedelta(0)  # 9.10: how long the first look waits after the first alarm
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -161,8 +162,21 @@ def cause_line(state: IncidentState, cause: LookCause) -> str:
 
 
 def anchor(state: IncidentState) -> datetime:
-    """The moment the evidence describes: the end of the newest alert's window."""
-    return max(a.payload.window_end for a in state.alerts)
+    """The moment the evidence describes: the end of the newest alert's window, or (9.10) the end of the wait before
+    the first look if that is later."""
+    moments = [a.payload.window_end for a in state.alerts]
+    return max([*moments, state.settled_at] if state.settled_at else moments)
+
+
+def settles_at(state: IncidentState, settle: timedelta) -> datetime:
+    """When the first look is due: `settle` after the first alarm. Event time, so a replay looks at the same moment."""
+    return min(a.payload.window_end for a in state.alerts) + settle
+
+
+def settling(state: IncidentState, settle: timedelta) -> bool:
+    """Is the incident still waiting for its first look? (9.10, ADR 0039 addendum 1: a minute into a fault a leak has
+    not climbed and a queue has not grown; in the first Gemini-off run C02, C11 and C12 were looked at too early.)"""
+    return state.looks == 0 and settle > timedelta(0) and state.settled_at is None
 
 
 def targets_of(state: IncidentState) -> list[str]:
@@ -573,7 +587,7 @@ def _rollout_line(service: str, answer: ToolAnswer, at: datetime, pods: list[dic
         changes = "the pod template changed, but not its image, resources, args or any setting listed here"
     made, before = _time(newest.get("created")), _time(older.get("created"))
     if made and before and made < before:
-        changes = f"went BACK to an earlier revision: {changes}"
+        changes = f"went BACK to an earlier revision, which UNDID the change before it: {changes}"
     moved = _time(d.get("rolled_out"))
     progress = [c for c in d.get("conditions", []) if c.startswith("Progressing: ")]  # Kubernetes' own word for it
     stuck = bool(progress) and "NewReplicaSetAvailable" not in progress[0]

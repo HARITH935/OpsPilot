@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import pytest
 from conftest import T0, graded_lines, raw_alert
 from langgraph.checkpoint.memory import InMemorySaver
+from test_investigation import FakeTools
 
 from app.consumer import ConsumerLoop, Handler, Retry
 from app.graph import build_graph, current, serializer
@@ -40,6 +42,11 @@ class FlakyStore(MemoryStore):
         if self.away:
             raise DatabaseAway("connection refused")
         return super().assign(alert)
+
+    def record(self, state, at):  # type: ignore[no-untyped-def]
+        if self.away:
+            raise DatabaseAway("connection refused")
+        super().record(state, at)
 
 
 def make_handler(store: MemoryStore | None = None, publisher: FakePublisher | None = None) -> Handler:
@@ -320,3 +327,73 @@ def test_an_answer_waits_for_the_incidents_run_and_gives_up_after_a_moment(monke
     with pytest.raises(DecisionRefused) as unknown:
         handler.decide("no-such-incident", "approved", "x", "admin")
     assert unknown.value.reason == "not_found"
+
+
+# ── The first look waits (9.10, ADR 0039 addendum 1) ─────────────────────────────────────────────────────────────────
+SETTLE = timedelta(minutes=3)
+
+
+def waiting_handler(tools: FakeTools, store: MemoryStore | None = None, graph: Any = None) -> Handler:
+    handler = make_handler(store=store)
+    handler.graph = graph or handler.graph
+    handler.tools, handler.settle = (lambda: nullcontext(tools)), SETTLE
+    return handler
+
+
+def looks_at(tools: FakeTools) -> list[str]:
+    return [a["end"] for _, t, a in tools.calls if t == "service_dependencies"]
+
+
+def test_the_first_look_waits_and_then_covers_every_service_that_alarmed() -> None:
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.handle(message("e1", "inventory-service"))
+    handler.handle(message("e2", "payment-service", seconds=60))
+    assert looks_at(tools) == [] and handler.look_if_due(T0 + timedelta(seconds=179)) is None
+
+    assert handler.look_if_due(T0 + SETTLE) == "det-e1"
+    assert looks_at(tools) == ["2026-12-14T09:03:00Z"]  # the wait's end, not the clock: a replay asks the same
+    state = current(handler.graph, "det-e1")
+    assert state.looks == 1 and {"inventory-service", "payment-service"} <= set(state.investigated)
+    assert [e.step for e in state.timeline][:3] == ["triage", "triage", "triage"]
+    assert state.timeline[2].summary.startswith("3 min after the first alarm: time to look (2 alerts")
+    assert handler.look_if_due(T0 + timedelta(hours=1)) is None and len(looks_at(tools)) == 1  # once
+
+
+def test_after_the_first_look_a_new_service_is_looked_at_at_once() -> None:
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.handle(message("e1", "api-gateway"))
+    handler.look_if_due(T0 + SETTLE)
+    handler.handle(message("e2", "payment-service", seconds=240))
+    assert looks_at(tools) == ["2026-12-14T09:03:00Z", "2026-12-14T09:04:00Z"]
+
+
+def test_a_new_pod_finds_the_looks_that_were_still_waiting() -> None:
+    store, tools = MemoryStore(), FakeTools()
+    first = waiting_handler(tools, store)
+    first.handle(message("e1"))
+    second = waiting_handler(tools, store, first.graph)  # the pod was replaced: nothing in memory
+    assert second.look_if_due(T0 + SETTLE) == "det-e1" and len(looks_at(tools)) == 1
+
+
+def test_a_look_the_database_refused_is_tried_again() -> None:
+    store, tools = FlakyStore(), FakeTools()
+    handler = waiting_handler(tools, store)
+    handler.handle(message("e1"))
+    handler.look_if_due(T0)  # reads what an earlier pod left
+    store.away = True
+    with pytest.raises(Retry):
+        handler.look_if_due(T0 + SETTLE)
+    store.away = False
+    handler.look_if_due(T0 + SETTLE)
+    assert handler._due == {}
+
+
+def test_the_loop_starts_a_due_look_between_messages() -> None:
+    tools = FakeTools()
+    loop = ConsumerLoop(FakeConsumer([FakeMessage(message("e1"), 0)]), waiting_handler(tools), rewind=rewind_fake)
+    loop.once()
+    assert looks_at(tools) == []
+    loop.once()  # T0 is long ago: due
+    assert looks_at(tools) == ["2026-12-14T09:03:00Z"]

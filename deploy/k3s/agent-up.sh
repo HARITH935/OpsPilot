@@ -55,6 +55,7 @@ fi
 extra+=(--set "llm.killSwitch=${AGENT_LLM_OFF:-false}")
 # Incident memory (Phase 11): on unless AGENT_MEMORY=false, which 11.3's chaos button sets for the "without" half
 extra+=(--set "memory.enabled=${AGENT_MEMORY:-true}")
+if [[ -n ${AGENT_LOOK_AFTER_S:-} ]]; then extra+=(--set "investigateAfterSeconds=$AGENT_LOOK_AFTER_S"); fi   # 9.10
 # Langfuse Cloud (step 9.5), if both keys are set: in CI the repository's secrets (Harith's free Hobby account). Every
 # incident becomes a trace; without them nothing is traced. LANGFUSE_BASE_URL: the account's region (default EU).
 if [[ -n ${LANGFUSE_PUBLIC_KEY:-} && -n ${LANGFUSE_SECRET_KEY:-} ]]; then

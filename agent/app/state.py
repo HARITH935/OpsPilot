@@ -154,6 +154,9 @@ class IncidentState(BaseModel):
     # 9.7, ADR 0028: an incident is looked at again (at most 3 times) when a new service alarms or its alarms continue
     looks: int = 0  # looks started
     look_at: datetime | None = None  # the moment the latest look examined: its newest alert's window end
+    # 9.10, ADR 0039 addendum 1: the first look waits a few minutes after the first alarm, so a fault's effects show.
+    # The moment it then examines; None while it waits (or when it doesn't: a wait of 0)
+    settled_at: datetime | None = None
     look_step: int = 0  # step_count when the latest look began: its 25 steps count from here
     look_evidence: int = 0  # how many evidence items came before the latest look (earlier looks', shown in short)
     look_tokens: int = 0  # token_usage when the latest look began: its token budget counts from here (9.8, ADR 0030)

@@ -127,7 +127,8 @@ def test_a_change_that_cannot_be_named_is_not_called_the_first_revision() -> Non
 def test_a_rollback_is_named_and_dated_by_its_rollout_not_its_old_replicaset() -> None:
     a = rollout(rev(3, -90, "env KEY: bad → good"), rev(2, -25, "env KEY: good → bad"), rolled=timedelta(minutes=-14))
     text = _rollout_line("s", a, T0, [])
-    assert "rolled out 14 min before the alarm; went BACK to an earlier revision: changed env KEY: bad → good" in text
+    assert "rolled out 14 min before the alarm; went BACK to an earlier revision, which UNDID" in text
+    assert text.endswith("changed env KEY: bad → good")
 
 
 def test_a_pod_started_without_a_rollout() -> None:
