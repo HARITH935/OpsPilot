@@ -20,7 +20,9 @@ run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.m
 budget per look. **The third graded run: 3 of 12, missed a third time** ([results](results/chaos-2026-12-18/README.md)).
 Then (9.9, ADR 0035) "transient" only once the alarm's signals are back to normal: **3 of 12 again**
 ([results](results/chaos-2026-12-23/README.md)).
-**Phase 9 closed (2026-12-19) with its target missed three times, reported** (ADR 0030 addendum 2).
+**Phase 9 is open again** (9.10, [ADR 0039](../docs/adr/0039-now-against-before.md)): every metric now against before
+the trouble, every rollout dated against the alarm. No graded run until `factcheck.py` finds the deciding fact of at
+least 10 of the 12 scenarios in the evidence of a run with Gemini off.
 
 **Phase 10 (acting on a diagnosis):** a plan from rules with a risk score anyone can redo, and an admin's yes or no
 through a LangGraph interrupt (10.1 + 10.2, [ADR 0031](../docs/adr/0031-plan-and-approval.md)); then the approved plan
@@ -69,6 +71,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/graph.py` | the LangGraph graph (above), one thread per incident, the checkpoint serializer with an allow-list of our classes; with a tracer, a span around every node |
 | `app/dependencies.py` | who calls whom (Jaeger's links) as a NetworkX graph: the blast radius (BFS against the arrows) and the root candidates (the deepest failing services, on the graph's condensation: the saga's services call each other in a circle) |
 | `app/investigation.py` | the investigation's nodes: dependency analysis, the five specialists' fixed queries → `Evidence` (exact query, one-line summary, the tool's answer), gather; when to look again (9.7, 9.8) and why, on the timeline; logs and traces for the last 5 minutes and the 15 before, each error "new" or "×N before" |
+| `app/comparison.py` | 23 metrics for every service, now against the median before the trouble; what moved, ranked; the heap over 20 min (9.10, [ADR 0039](../docs/adr/0039-now-against-before.md)) |
 | `app/signals.py`, `app/features.yaml` | each alarmed signal against its normal before the alarm (9.9, [ADR 0035](../docs/adr/0035-still-out-of-normal.md)): the detector's own PromQL (`features.yaml` is a copy of `ml/anomaly-detector/features.yaml`, kept equal by a test), two queries at the alarm's moment → back to normal, recovering, or still out of normal (rising / falling); `ongoing()`: the signals that keep "transient" off the table |
 | `app/tools.py` | the agent's side of the tool servers: one MCP client per server, started on first use, callable from any thread; a failed call is an answer with the reason; `describe()` lists every tool as its server declares it (for the probe) |
 | `app/llm.py` | Gemini through `google-genai` (temperature 0, a fixed seed, JSON-schema answers or one function call), behind the guardrails: the cache, the kill switch, the look's and the day's token budgets (Postgres tables `agent_llm_cache`, `agent_llm_usage`); each question a Langfuse generation; the cassette's model half (`LlmRecorder` in CI, `ReplayModel` in tests) |

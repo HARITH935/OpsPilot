@@ -124,8 +124,9 @@ def test_an_incident_is_one_trace_a_span_per_node_and_the_calls_inside_them(
     tools = [r for r in rows if r["type"] == "tool"]
     assert {r["parent"] for r in tools} == {"dependency_analysis", *SPECIALISTS, "probe"}  # also parallel threads
     assert one(rows, "jaeger.service_dependencies")["parent"] == "dependency_analysis"
-    get_pods = next(r for r in tools if r["name"] == "kubernetes.get_pods")
-    assert get_pods["parent"] == "k8s_agent" and get_pods["a"]["langfuse.observation.output"]
+    get_pods = [r for r in tools if r["name"] == "kubernetes.get_pods"]  # since 9.10 also asked beside each rollout
+    assert {r["parent"] for r in get_pods} == {"k8s_agent", "changes_agent"}
+    assert all(r["a"]["langfuse.observation.output"] for r in get_pods)
 
     hyp, probe = one(rows, "llm hypotheses"), one(rows, "llm probe")
     assert (hyp["type"], hyp["parent"], probe["parent"]) == ("generation", "hypotheses", "probe")

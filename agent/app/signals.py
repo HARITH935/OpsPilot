@@ -7,10 +7,10 @@ going on then looked healed: pods ready again, nothing to compare the numbers wi
 fix pull requests. The prompt already said "alarms that continue contradict transient"; the model didn't follow it.
 
 So code now measures it. For each alarmed signal, two Prometheus queries at the alarm's moment (event time: a replay
-asks the same; two because the tool takes at most 2000 characters of PromQL) give its normal band, from the 10 minutes
-before the incident's first alarm window, and its average over the last minute; then its farthest values since and
-its slope over the last 5 minutes. A `Reading` says what that means: back to normal, recovering (more than halfway
-back), or still out of normal, and whether it is still moving away (rising or falling).
+asks the same; two because the tool takes at most 2000 characters of PromQL) give its normal band, from 10 minutes
+that end 5 minutes before the incident's first alarm (9.10, ADR 0039), and its average over the last minute; then its
+farthest values since and its slope over the last 5 minutes. A `Reading` says what that means: back to normal,
+recovering (more than halfway back), or still out of normal, and whether it is still moving away (rising or falling).
 
 Two uses (app/investigation.py, app/reasoning.py):
 - each reading is a piece of evidence, so the model sees the shape and not only one number;
@@ -39,7 +39,10 @@ from mcp_servers.common import iso
 
 FEATURES_FILE = Path(__file__).with_name("features.yaml")
 PLACEHOLDER = "{service}"
-BAND = timedelta(minutes=10)  # the normal band: the 10 minutes before the incident's first alarm window
+BAND = timedelta(minutes=10)  # the normal band: 10 minutes ...
+LEAD = timedelta(
+    minutes=5
+)  # ... that end 5 minutes before the first alarm (9.10): a fault alarms 1-3 min after it starts
 STEP = "15s"  # the detector's step (features.yaml step_seconds)
 SLOPE_MIN = 5  # the slope is fitted over the last 5 minutes (PromQL deriv: least squares)
 MAX_SIGNALS = 4  # signals read per look: two queries each
@@ -53,7 +56,7 @@ _STATS = ("low", "high", "now", "max", "min", "slope")
 
 @dataclass(frozen=True)
 class Reading:
-    """One alarmed signal: its normal band (the 5th to the 95th percentile before), its last minute's average, its
+    """One alarmed signal: its normal band (the 10th to the 90th percentile before), its last minute's average, its
     extremes since the band and its slope per second."""
 
     column: str  # "<service>.<feature>"
@@ -107,8 +110,8 @@ class Reading:
                 verdict += f"; {way} {u(abs(self.slope) * 60)}/min"
         far = self.max if self.away(self.max) >= self.away(self.min) else self.min
         return (
-            f"alarm signal {self.column}: normal {u(self.low)} to {u(self.high)} in the {_minutes(BAND)} min before "
-            f"the first alarm; farthest since then {u(far)}; at the alarm's end {u(self.now)}: {verdict}"
+            f"alarm signal {self.column}: normal {u(self.low)} to {u(self.high)} in {_minutes(BAND)} min before "
+            f"the trouble; farthest since then {u(far)}; at the alarm's end {u(self.now)}: {verdict}"
         )
 
 
@@ -130,8 +133,10 @@ def columns_of(alerts: list[Alert]) -> list[str]:
 
 
 def band_end(alerts: list[Alert]) -> datetime:
-    """Where "before" ends: the start of the incident's first alarm window (the detector saw nothing wrong before)."""
-    return min(a.payload.window_start for a in alerts)
+    """Where "before the trouble" ends: LEAD before the incident's first alarm. Until 9.10 it was the start of that
+    alarm's 10-minute window, so the band lay 20 to 10 minutes back, where a start-up or the previous trouble often
+    was: C08's CPU got "normal 0.06 to 1.84 cores" and its 1.0 looked normal (ADR 0039)."""
+    return min(a.payload.window_end for a in alerts) - LEAD
 
 
 def queries(column: str, at: datetime, since: datetime) -> tuple[str, str]:
@@ -143,8 +148,8 @@ def queries(column: str, at: datetime, since: datetime) -> tuple[str, str]:
     span = max(60, back)  # a subquery needs a range: at least a minute
     band = f"[{_minutes(BAND)}m:{STEP}] offset {back}s"
     first = {
-        "low": f"quantile_over_time(0.05, ({e}){band})",
-        "high": f"quantile_over_time(0.95, ({e}){band})",
+        "low": f"quantile_over_time(0.1, ({e}){band})",
+        "high": f"quantile_over_time(0.9, ({e}){band})",
         "now": f"avg_over_time(({e})[1m:{STEP}])",
     }
     second = {
@@ -152,7 +157,7 @@ def queries(column: str, at: datetime, since: datetime) -> tuple[str, str]:
         "min": f"min_over_time(({e})[{span}s:{STEP}])",
         "slope": f"deriv(({e})[{SLOPE_MIN}m:{STEP}])",
     }
-    return _labelled(first), _labelled(second)
+    return labelled(first, "stat"), labelled(second, "stat")
 
 
 def read(tools: Tools, column: str, at: datetime, since: datetime) -> tuple[list[ToolAnswer], Reading | None]:
@@ -177,10 +182,10 @@ def no_reading_line(column: str, answers: list[ToolAnswer]) -> str:
     return f"alarm signal {column}: not enough data before or during the alarm to compare (no normal band)"
 
 
-def _labelled(parts: dict[str, str]) -> str:
-    """One query whose series are `parts`, each with the label stat=<its name>: label_replace copies `.*` of a label
-    the aggregated series doesn't have (__name__, empty), so it always matches and sets stat."""
-    return " or ".join(f'label_replace({p}, "stat", "{name}", "__name__", ".*")' for name, p in parts.items())
+def labelled(parts: dict[str, str], label: str) -> str:
+    """One query whose series are `parts`, each with `label`=<its name>: label_replace copies `.*` of a label the
+    aggregated series doesn't have (__name__, empty), so it always matches and sets the label."""
+    return " or ".join(f'label_replace({p}, "{label}", "{name}", "__name__", ".*")' for name, p in parts.items())
 
 
 @cache

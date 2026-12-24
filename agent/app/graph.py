@@ -28,6 +28,7 @@ app/tracing.py) every alert's run is traced: a span per node, the tool calls and
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -48,7 +49,7 @@ from app.execution import (
 )
 from app.executor_client import Executor
 from app.fixer import Fixer
-from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, should_investigate
+from app.investigation import SPECIALISTS, Context, dependency_analysis, gather, settling, should_investigate
 from app.llm import Guarded
 from app.memory import Memory, recall_memory_node, store_memory_node
 from app.postmortem import postmortem
@@ -136,6 +137,8 @@ def _after_triage(state: IncidentState, runtime: Runtime[Context]) -> str:
     # it waits at; they start no look, which would plan again while the fix is still taking (10.3, ADR 0032)
     if (waiting := remediating(state)) is not None:
         return waiting
+    if runtime.context.tools is not None and settling(state, runtime.context.settle):
+        return END  # 9.10: the first look waits; ConsumerLoop starts it when it is due (run_settled)
     if should_investigate(state, runtime.context.tools):
         return "dependency_analysis"
     # A plan waiting for an admin stays waiting when one more alert of the same trouble arrives: a run that
@@ -157,6 +160,7 @@ def run_alert(
     llm: Guarded | None = None,
     tracer: Tracer | None = None,
     on_progress: Callable[[IncidentState], None] | None = None,
+    settle: timedelta = timedelta(0),
 ) -> IncidentState:
     """One alert through the graph, on its incident's thread. For a new incident this starts the state; for one that
     joins, the reducer adds it to the alerts already there and triage looks at all of them again. With `tools` the
@@ -170,7 +174,7 @@ def run_alert(
     with tracer.alert(
         incident_id, alert.event_id, alert.payload.service, alert.model_dump(mode="json", by_alias=True)
     ) as root:
-        context = Context(tools=tools, llm=llm)
+        context = Context(tools=tools, llm=llm, settle=settle)
         start = {"incident_id": incident_id, "alerts": [alert]}
         if on_progress is None:
             graph.invoke(start, config(incident_id), context=context)
@@ -179,6 +183,31 @@ def run_alert(
             # step). Not read back from the checkpoint: LangGraph writes checkpoints in the background while the next
             # step already runs, so a read right after a step can still show the one before (found by a test)
             for values in graph.stream(start, config(incident_id), context=context, stream_mode="values"):
+                on_progress(IncidentState.model_validate(values))
+        state = current(graph, incident_id)
+        root.update(output=outcome(state))
+    return state
+
+
+def run_settled(
+    graph: Any,
+    incident_id: str,
+    at: datetime,
+    tools: Tools,
+    llm: Guarded | None = None,
+    tracer: Tracer | None = None,
+    on_progress: Callable[[IncidentState], None] | None = None,
+) -> IncidentState:
+    """The first look, once its wait is over (9.10): no new alert, only the moment `at` it examines. All the alerts
+    that arrived meanwhile are in the state, so this one look covers every service that alarmed."""
+    tracer = tracer or Tracer()
+    if tracer.enabled:
+        tools = TracedTools(tools, tracer)
+    with tracer.alert(incident_id, "first look", "agent", {"at": at.isoformat()}) as root:
+        start = {"incident_id": incident_id, "settled_at": at}
+        context = Context(tools=tools, llm=llm)
+        for values in graph.stream(start, config(incident_id), context=context, stream_mode="values"):
+            if on_progress is not None:
                 on_progress(IncidentState.model_validate(values))
         state = current(graph, incident_id)
         root.update(output=outcome(state))

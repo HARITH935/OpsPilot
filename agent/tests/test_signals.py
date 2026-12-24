@@ -86,7 +86,7 @@ def test_a_leak_is_still_out_and_rising() -> None:
     leak = reading(now=170e6, max=172e6, min=90e6, slope=0.5e6)
     assert leak.state == "out" and leak.moving_away
     assert leak.line() == (
-        "alarm signal inventory-service.heap_bytes: normal 80 MB to 115 MB in the 10 min before the first alarm; "
+        "alarm signal inventory-service.heap_bytes: normal 80 MB to 115 MB in 10 min before the trouble; "
         "farthest since then 172 MB; at the alarm's end 170 MB: still out of normal, not recovering; rising 30 MB/min"
     )
 
@@ -147,7 +147,7 @@ def test_the_newest_alerts_signals_come_first_each_once() -> None:
             "order-service.cpu_cores",
         ][:MAX_SIGNALS]
     )
-    assert band_end([old, new, again]) == T0 - timedelta(minutes=10)  # the first alarm window's start
+    assert band_end([old, new, again]) == T0 - timedelta(minutes=5)  # 5 minutes before the first alarm (9.10)
 
 
 class Answers:

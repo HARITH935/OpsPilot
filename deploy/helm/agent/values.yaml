@@ -48,6 +48,10 @@ llm:
   lookTokens: 200000                # per look (ADR 0030), ≤ 3 looks an incident: ~25 pieces of evidence read ~4 times
   dailyTokens: 3000000              # per day (UTC), all incidents together
 
+# 9.10: seconds the first look waits after an incident's first alarm, so the fault's effects show (ADR 0039 addendum 1).
+# 0 = it looks at once (the k8s workflow, whose checks test the steps, not the timing)
+investigateAfterSeconds: 180
+
 # Incident memory (Phase 11, ADR 0034): the runbooks and earlier incidents recalled as background evidence. On by default.
 # false = no recall and nothing stored: 11.3 runs each scenario with it on and off to measure whether it helps.
 memory:

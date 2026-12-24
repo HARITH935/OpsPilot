@@ -100,6 +100,8 @@ spec:
                   name: {{ . }}
                   key: key
             {{- end }}
+            - name: INVESTIGATE_AFTER_S   # the first look waits this long after the first alarm (9.10)
+              value: {{ .Values.investigateAfterSeconds | int | quote }}
             - name: GEMINI_MODEL
               value: {{ .Values.llm.model | quote }}
             - name: LLM_KILL_SWITCH     # true: not one model call (CLAUDE.md §9); incidents are escalated instead

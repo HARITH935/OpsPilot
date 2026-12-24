@@ -1,7 +1,7 @@
 {
-  "what": "A whole investigation recorded in CI after step 9.9 (ADR 0035): what the five real systems answered and what Gemini (gemini-3.5-flash-lite) answered, while the agent investigated the alert deploy/k3s/investigation-check.sh planted on the CI cluster after the load test and the pod kills (pods killed and replaced, everything healthy again); with that alert and the incident the agent produced (diagnosed: order-service, transient, 0.85, after one probe and a second review; both alarm signals read back to normal, so transient stayed on offer); artifact investigation-recorded. Replaces the recording of run 49975348457 (step 9.7), which lacks 9.9's alarm-signal questions",
-  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/51044470194",
-  "commit": "5a06e6a6319918f6b75690aabe02eede8be5ef3d",
-  "recorded_at": "2026-12-22T11:53:50Z",
+  "what": "A whole investigation recorded in CI for step 9.10 (ADR 0039): what the five real systems answered and what Gemini (gemini-3.5-flash-lite) answered, while the agent investigated the alert deploy/k3s/investigation-check.sh planted on the CI cluster after the load test and the pod kills (pods killed and replaced, everything healthy again); with that alert and the incident the agent produced (escalated to a human: its one hypothesis, inventory-service resource_saturation, was refuted by its own review; 9.9's recording of the same kind of case was diagnosed as order-service, transient, 0.85); artifact investigation-recorded. Replaces the recording of run 51044470194 (step 9.9), which lacks 9.10's questions",
+  "run": "https://github.com/HARITH935/OpsPilot/actions/runs/51603923234",
+  "commit": "1950901d0c2d37614a621eeff07e893e2baf7b68",
+  "recorded_at": "2026-12-24T14:59:51Z",
   "changed_after_download": "nothing"
 }

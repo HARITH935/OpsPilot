@@ -156,6 +156,7 @@ jobs:
           # agent then stops at the evidence. Installed with the kill switch on: agent-check.sh asks it nothing.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AGENT_LLM_OFF: "true"
+          AGENT_LOOK_AFTER_S: "0"   # no wait before the first look (9.10): these checks test the steps, not the timing
           # Tracing (9.5): the incidents as traces in Langfuse Cloud; without these secrets nothing is traced
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}

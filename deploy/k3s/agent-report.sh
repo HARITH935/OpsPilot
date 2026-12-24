@@ -8,7 +8,7 @@
 #   1. 150 s have passed since the last fault's revert in <results> (an alert up to 120 s after it still belongs to
 #      the fault, ADR 0023),
 #   2. the agent has read every alert on opspilot.incidents (its consumer group's lag is 0), and
-#   3. no incident is still open or being investigated (only with a model: without one a round ends at the evidence).
+#   3. no incident still waits for its first look (9.10), or (with a model) is still being investigated.
 # Fails only if the agent itself is broken: it doesn't answer.
 #   deploy/k3s/agent-report.sh <folder> [<results folder with C01.json, …>]
 set -euo pipefail
@@ -72,10 +72,9 @@ ids_and_status() {   # every incident as "<id> <STATUS>", all pages
 with_model=$(get /status | jq -r 'if .llm then "yes" else "no" end')
 while :; do
   unread=$(lag || echo "?")
-  busy=0
-  if [[ $with_model == yes ]]; then
-    busy=$(ids_and_status | grep -cE ' (OPEN|INVESTIGATING)$' || true)
-  fi
+  # OPEN: its first look still waits (9.10), with or without a model
+  if [[ $with_model == yes ]]; then unfinished=' (OPEN|INVESTIGATING)$'; else unfinished=' OPEN$'; fi
+  busy=$(ids_and_status | grep -cE "$unfinished" || true)
   if [[ $unread == 0 && $busy == 0 ]]; then break; fi
   if (($(left) <= 0)); then
     echo "::warning::after ${budget} s: ${unread} alerts unread, ${busy} incidents not concluded; reporting them as they are"
