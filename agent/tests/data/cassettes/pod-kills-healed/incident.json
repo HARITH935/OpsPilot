@@ -1,15 +1,15 @@
 {
-  "incident_id": "4d02934a-8b8f-4dca-83a4-2d9a1b130cd2",
+  "incident_id": "ba704e21-1c6f-4f61-afe6-8317f27baf08",
   "alerts": [
     {
-      "event_id": "c57c9704-c002-4473-9293-5dd8fe5fcfab",
+      "event_id": "8689fbed-5c9a-4889-882e-ba0d1a990781",
       "event_type": "AnomalyDetected",
-      "aggregate_id": "4d02934a-8b8f-4dca-83a4-2d9a1b130cd2",
-      "occurred_at": "2026-12-22T11:52:45Z",
+      "aggregate_id": "ba704e21-1c6f-4f61-afe6-8317f27baf08",
+      "occurred_at": "2026-12-24T14:59:34Z",
       "trace_id": null,
       "version": 1,
       "payload": {
-        "incident_id": "4d02934a-8b8f-4dca-83a4-2d9a1b130cd2",
+        "incident_id": "ba704e21-1c6f-4f61-afe6-8317f27baf08",
         "service": "api-gateway",
         "score": 1.5,
         "threshold": 0.01,
@@ -27,21 +27,21 @@
             "ratio": 1000.0
           }
         ],
-        "window_start": "2026-12-22T11:52:45Z",
-        "window_end": "2026-12-22T11:52:45Z",
+        "window_start": "2026-12-24T14:59:34Z",
+        "window_end": "2026-12-24T14:59:34Z",
         "model_version": "agent-check"
       }
     }
   ],
   "alert": {
-    "eventId": "c57c9704-c002-4473-9293-5dd8fe5fcfab",
+    "eventId": "8689fbed-5c9a-4889-882e-ba0d1a990781",
     "eventType": "AnomalyDetected",
-    "aggregateId": "4d02934a-8b8f-4dca-83a4-2d9a1b130cd2",
-    "occurredAt": "2026-12-22T11:52:45Z",
+    "aggregateId": "ba704e21-1c6f-4f61-afe6-8317f27baf08",
+    "occurredAt": "2026-12-24T14:59:34Z",
     "traceId": null,
     "version": 1,
     "payload": {
-      "incidentId": "4d02934a-8b8f-4dca-83a4-2d9a1b130cd2",
+      "incidentId": "ba704e21-1c6f-4f61-afe6-8317f27baf08",
       "service": "api-gateway",
       "score": 1.5,
       "threshold": 0.01,
@@ -59,13 +59,13 @@
           "ratio": 1000.0
         }
       ],
-      "windowStart": "2026-12-22T11:52:45Z",
-      "windowEnd": "2026-12-22T11:52:45Z",
+      "windowStart": "2026-12-24T14:59:34Z",
+      "windowEnd": "2026-12-24T14:59:34Z",
       "modelVersion": "agent-check"
     }
   },
   "severity": "SEV1",
-  "status": "diagnosed",
+  "status": "escalated",
   "affected_services": [
     "api-gateway"
   ],
@@ -83,312 +83,365 @@
     {
       "source": "metrics",
       "summary": "the detector (agent-check) alarmed on api-gateway, score 1.5 > 0.01: api-gateway.error_share_5xx 1e+03× its normal error, order-service.restarts 1e+03× its normal error",
-      "query": "opspilot.incidents eventId=c57c9704-c002-4473-9293-5dd8fe5fcfab",
-      "data_ref": "alert:c57c9704",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "query": "opspilot.incidents eventId=8689fbed-5c9a-4889-882e-ba0d1a990781",
+      "data_ref": "alert:8689fbed",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "traces",
-      "summary": "who calls whom, last 15 min: 4 services, 8 links; calling each other in a circle: inventory-service, order-service, payment-service",
-      "query": "jaeger.service_dependencies({\"end\": \"2026-12-22T11:52:45Z\", \"minutes\": 15})",
-      "data_ref": "traces:17c3db41",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "who calls whom, last 15 min: 4 services, 9 links; calling each other in a circle: inventory-service, order-service, payment-service",
+      "query": "jaeger.service_dependencies({\"end\": \"2026-12-24T14:59:34Z\", \"minutes\": 15})",
+      "data_ref": "traces:bfd5c9cc",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "share of 5xx answers (SLO < 1 %): order-service 0 %, api-gateway 0 %, inventory-service 0 %, payment-service n/a",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"(sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[5m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\"})",
-      "data_ref": "metrics:b72a3e48",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "share of 5xx answers (SLO < 1 %): api-gateway 0 %, inventory-service 0 %, order-service 0 %, payment-service n/a",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"(sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[5m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\"})",
+      "data_ref": "metrics:3d48a7f0",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "p95 latency in s (SLO < 0.3): api-gateway 0.0519, order-service 0.0332, inventory-service 0.0275, payment-service n/a",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m])))\"})",
-      "data_ref": "metrics:e5005574",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "p95 latency in s (SLO < 0.3): api-gateway 0.0713, order-service 0.0348, inventory-service 0.0191, payment-service n/a",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"histogram_quantile(0.95, sum by (job, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m])))\"})",
+      "data_ref": "metrics:576932d7",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "changes",
-      "summary": "order-service: revision 2, 3/3 ready; newest revision 2 from 2026-12-22T11:36:06Z: restarted at: (none) → 2026-12-22T11:36:06+00:00",
+      "summary": "order-service: revision 2, 3/3 ready, rolled out 16 min before the alarm; changed restarted at: (none) → 2026-12-24T14:42:56+00:00. Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): order-service-67dc59b684-42tz2 7 min before the alarm, order-service-67dc59b684-85dr9 3 min before the alarm, order-service-67dc59b684-8wl7n 3 min before the alarm",
       "query": "kubernetes.rollout_history({\"deployment\": \"order-service\"})",
-      "data_ref": "changes:b3b57265",
-      "timestamp": "2026-12-22T11:53:00.547302Z"
+      "data_ref": "changes:ba4a75a4",
+      "timestamp": "2026-12-24T14:59:50.667515Z"
     },
     {
       "source": "changes",
-      "summary": "api-gateway: revision 1, 1/1 ready; newest revision 1 from 2026-12-22T11:27:07Z: first revision",
+      "summary": "api-gateway: revision 1, 1/1 ready, rolled out 28 min before the alarm; the first revision, nothing changed since. Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): api-gateway-6cb54b4578-gkcxw 12 min before the alarm",
       "query": "kubernetes.rollout_history({\"deployment\": \"api-gateway\"})",
-      "data_ref": "changes:0d8a2f2c",
-      "timestamp": "2026-12-22T11:53:00.547302Z"
+      "data_ref": "changes:c7d95ffc",
+      "timestamp": "2026-12-24T14:59:50.667515Z"
     },
     {
       "source": "changes",
-      "summary": "2 commits on main in 24 h, newest: feat(agent): recall_memory — runbooks and earlier incidents as cited evidence (11.2) (#143) (a57bfb2e9f2b, 2026-12-22T10:21:11Z)",
+      "summary": "inventory-service: revision 1, 3/3 ready, rolled out 28 min before the alarm; the first revision, nothing changed since. Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): inventory-service-7684b994fc-jwmft 3 min before the alarm, inventory-service-7684b994fc-rjnpq 7 min before the alarm, inventory-service-7684b994fc-stzxt 3 min before the alarm",
+      "query": "kubernetes.rollout_history({\"deployment\": \"inventory-service\"})",
+      "data_ref": "changes:2fbc0204",
+      "timestamp": "2026-12-24T14:59:50.667515Z"
+    },
+    {
+      "source": "changes",
+      "summary": "payment-service: revision 3, 1/1 ready, rolled out 17 min before the alarm; went BACK to an earlier revision, which UNDID the change before it: changed env DB_URL: jdbc:postgresql://postgres-rw-typo.opspilot-data.svc:5432/payments → (none). Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): payment-service-55566c676d-kjnm5 6 min before the alarm",
+      "query": "kubernetes.rollout_history({\"deployment\": \"payment-service\"})",
+      "data_ref": "changes:f02bb003",
+      "timestamp": "2026-12-24T14:59:50.667515Z"
+    },
+    {
+      "source": "changes",
+      "summary": "9 commits on main in 24 h, newest: docs(adr): option (a) for self-heal rejected after research; self-heal stays off (5.1d not built) (#172) (b5795bf4d6ad, 2026-12-24T02:56:30Z)",
       "query": "github.recent_commits({\"hours\": 24, \"limit\": 10})",
-      "data_ref": "changes:67e8c933",
-      "timestamp": "2026-12-22T11:53:00.547302Z"
+      "data_ref": "changes:9d0f0ad7",
+      "timestamp": "2026-12-24T14:59:50.667515Z"
     },
     {
       "source": "k8s",
-      "summary": "all 10 pods in opspilot-apps ready, none restarted (2 finished run-once pods left out)",
+      "summary": "the 9 pods that exist in opspilot-apps are ready, none restarted (2 finished run-once pods left out); started lately: api-gateway-6cb54b4578-gkcxw 12 min before the alarm, inventory-service-7684b994fc-jwmft 3 min before the alarm, inventory-service-7684b994fc-rjnpq 7 min before the alarm, inventory-service-7684b994fc-stzxt 3 min before the alarm, order-service-67dc59b684-42tz2 7 min before the alarm, order-service-67dc59b684-85dr9 3 min before the alarm",
       "query": "kubernetes.get_pods({})",
-      "data_ref": "k8s:72243594",
-      "timestamp": "2026-12-22T11:53:00.548431Z"
+      "data_ref": "k8s:e72951b5",
+      "timestamp": "2026-12-24T14:59:50.668347Z"
     },
     {
       "source": "k8s",
-      "summary": "16 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7684b994fc-s9tls; Unhealthy ×1 on Pod/inventory-service-7684b994fc-s9tls; Unhealthy ×1 on Pod/order-service-8c5b968dc-4jgm2; Unhealthy ×1 on Pod/order-service-8c5b968dc-4jgm2",
+      "summary": "16 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7684b994fc-stzxt; Unhealthy ×1 on Pod/inventory-service-7684b994fc-jwmft; Unhealthy ×1 on Pod/order-service-67dc59b684-8wl7n; Unhealthy ×16 on Pod/inventory-service-7684b994fc-jwmft",
       "query": "kubernetes.get_events({\"minutes\": 30})",
-      "data_ref": "k8s:df696a69",
-      "timestamp": "2026-12-22T11:53:00.548431Z"
+      "data_ref": "k8s:8c54d0d6",
+      "timestamp": "2026-12-24T14:59:50.668347Z"
     },
     {
       "source": "logs",
-      "summary": "order-service: 2 kinds of error/warning in the last 5 min (3 lines): ×2 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques… (×8 in the 15 min before); ×1 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items (×4 in the 15 min before)",
-      "query": "loki.top_errors({\"end\": \"2026-12-22T11:52:45Z\", \"minutes\": 5, \"service\": \"order-service\"})",
-      "data_ref": "logs:9dac976d",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "order-service: 2 kinds of error/warning in the last 5 min (6 lines): ×4 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques… (×6 in the 15 min before); ×2 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items (×3 in the 15 min before)",
+      "query": "loki.top_errors({\"end\": \"2026-12-24T14:59:34Z\", \"minutes\": 5, \"service\": \"order-service\"})",
+      "data_ref": "logs:47c18170",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "logs",
-      "summary": "order-service, the 15 min before: 8 kinds of error/warning (54 lines); most often ×8: HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques…",
-      "query": "loki.top_errors({\"end\": \"2026-12-22T11:47:45Z\", \"limit\": 30, \"minutes\": 15, \"service\": \"order-service\"})",
-      "data_ref": "logs:cc2babd5",
-      "timestamp": "2026-12-22T11:47:45Z"
+      "summary": "order-service, the 15 min before: 8 kinds of error/warning (48 lines); most often ×7: [Consumer clientId=consumer-order-service-#, groupId=order-service] Bootstrap broker kafka-kafka-bootstrap.opspilot-data.svc:# (id: -# rack: null isFenced: fal…",
+      "query": "loki.top_errors({\"end\": \"2026-12-24T14:54:34Z\", \"limit\": 30, \"minutes\": 15, \"service\": \"order-service\"})",
+      "data_ref": "logs:308135ee",
+      "timestamp": "2026-12-24T14:54:34Z"
     },
     {
       "source": "logs",
-      "summary": "api-gateway: no error or warning lines in the last 5 min",
-      "query": "loki.top_errors({\"end\": \"2026-12-22T11:52:45Z\", \"minutes\": 5, \"service\": \"api-gateway\"})",
-      "data_ref": "logs:b93729c0",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "api-gateway: 1 kinds of error/warning in the last 5 min (1 lines): ×1 Redis can't be reached, so requests are NOT rate limited until it is back (fail-open): io.lettuce.core.RedisCommandTimeoutException: Command timed out after # … (new)",
+      "query": "loki.top_errors({\"end\": \"2026-12-24T14:59:34Z\", \"minutes\": 5, \"service\": \"api-gateway\"})",
+      "data_ref": "logs:1ed09030",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "logs",
       "summary": "api-gateway, the 15 min before: 1 kinds of error/warning (1 lines); most often ×1: Cannot reconnect to [redis/<unresolved>:#]: Connection refused (connect failed): redis.opspilot-apps.svc.cluster.local/#.#:#",
-      "query": "loki.top_errors({\"end\": \"2026-12-22T11:47:45Z\", \"limit\": 30, \"minutes\": 15, \"service\": \"api-gateway\"})",
-      "data_ref": "logs:164b6da6",
-      "timestamp": "2026-12-22T11:47:45Z"
+      "query": "loki.top_errors({\"end\": \"2026-12-24T14:54:34Z\", \"limit\": 30, \"minutes\": 15, \"service\": \"api-gateway\"})",
+      "data_ref": "logs:8c3bd2e6",
+      "timestamp": "2026-12-24T14:54:34Z"
     },
     {
       "source": "metrics",
-      "summary": "requests per second: api-gateway 46.3, inventory-service 25.7, order-service 10.7, payment-service 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[5m]))\"})",
-      "data_ref": "metrics:97f8245c",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "what changed most against before the trouble: orders cancelled per minute, by reason: OUT_OF_STOCK UP to 32.9 (before no data); requests per second: api-gateway UP to 31.4 (before 0); requests per second: inventory-service UP to 17.9 (before 0); requests per second: order-service UP to 8.2 (before 0.019); CPU cores: inventory-service UP to 0.78 (before 0.0434); CPU cores: order-service UP to 0.593 (before 0.0392); time a database connection is held: order-service UP to 16.6 ms (before 2.5 ms); time a database connection is held: inventory-service UP to 11.7 ms (before 1.55 ms) (10 smaller changes in the metrics below)",
+      "query": "compared: every metric of this look, now and before the trouble",
+      "data_ref": "metrics:e06ba70f",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "container restarts in 15 min: order-service 3.11, payment-service 3.09, redis 0, api-gateway 0, inventory-service 0, test 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (container) (increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\"}[15m]))\"})",
-      "data_ref": "metrics:ae372b5b",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "requests per second: api-gateway UP to 31.4 (before 0); inventory-service UP to 17.9 (before 0); order-service UP to 8.2 (before 0.019); payment-service 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:3ca4aeb4",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "pods available: order-service 3, inventory-service 3, payment-service 2, api-gateway 1",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (deployment) (kube_deployment_status_replicas_available{namespace=\\\"opspilot-apps\\\"})\"})",
-      "data_ref": "metrics:81d54a4e",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "share of 5xx answers: api-gateway 0 % (before no data); inventory-service 0 % (before no data); order-service 0 % (before 0 %)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(((sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[2m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, ((sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[2m])) or 0 * sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m]))) / sum by (job) (rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:34a51239",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "CPU cores: inventory-service 0.695, order-service 0.42, api-gateway 0.239, payment-service 0.117, redis 0.0228",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}[5m]))\"})",
-      "data_ref": "metrics:e2258a90",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "p95 latency per endpoint: order-service GET /api/orders/{id} UP to 28.6 ms (before 9.65 ms); api-gateway GET /api/orders/** 67.1 ms (before no data); api-gateway GET /api/products/** 66.8 ms (before no data); api-gateway GET UNKNOWN 24.3 ms (before no data); api-gateway POST /api/orders/** 78.1 ms (before no data); api-gateway POST UNKNOWN 20.7 ms (before no data); inventory-service GET /api/products 12.7 ms (before no data); inventory-service GET /api/products/{sku} 21.1 ms (before no data); 1 more",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((histogram_quantile(0.95, sum by (job, method, uri, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m])))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (histogram_quantile(0.95, sum by (job, method, uri, le) (rate(http_server_requests_seconds_bucket{namespace=\\\"opspilot-apps\\\", uri!~\\\"/actuator.*\\\"}[2m]))))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:f82ef98e",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "memory in use (bytes): inventory-service 1.61e+09, order-service 1.5e+09, payment-service 9.63e+08, api-gateway 4.41e+08, redis 4.12e+06",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (container) (container_memory_working_set_bytes{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"})\"})",
-      "data_ref": "metrics:7b19b7fa",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "container restarts in 5 min: api-gateway 0 (before 0); intruder no data (before 0); inventory-service 0 (before 0); order-service 0 (before 0); payment-service 0 (before 0); redis 0 (before 0); test 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (container) (increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\"}[5m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (container) (increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\"}[5m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:baab4f2a",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "JVM heap (bytes): inventory-service 3.41e+08, order-service 3.07e+08, payment-service 1.67e+08, api-gateway 9.29e+07",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (jvm_memory_used_bytes{namespace=\\\"opspilot-apps\\\", area=\\\"heap\\\"})\"})",
-      "data_ref": "metrics:d4abcdda",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "pods ready: inventory-service UP to 3 (before 1); order-service UP to 3 (before 1); api-gateway 1 (before 1); payment-service 1 (before 1); redis 1 (before 1)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (deployment) (kube_deployment_status_replicas_available{namespace=\\\"opspilot-apps\\\"}) or sum by (statefulset) (kube_statefulset_status_replicas_ready{namespace=\\\"opspilot-apps\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (deployment) (kube_deployment_status_replicas_available{namespace=\\\"opspilot-apps\\\"}) or sum by (statefulset) (kube_statefulset_status_replicas_ready{namespace=\\\"opspilot-apps\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:a9521405",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "share of time in GC pauses: api-gateway 0.00209, inventory-service 0.00127, order-service 0.000914, payment-service 0.000453",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m]))\"})",
-      "data_ref": "metrics:e39ef315",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "pods wanted: inventory-service UP to 3 (before 1); order-service UP to 3 (before 1); api-gateway 1 (before 1); payment-service 1 (before 1); redis 1 (before 1)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (deployment) (kube_deployment_spec_replicas{namespace=\\\"opspilot-apps\\\"}) or sum by (statefulset) (kube_statefulset_replicas{namespace=\\\"opspilot-apps\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (deployment) (kube_deployment_spec_replicas{namespace=\\\"opspilot-apps\\\"}) or sum by (statefulset) (kube_statefulset_replicas{namespace=\\\"opspilot-apps\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:4d8276d6",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "database connections in use: order-service 0, payment-service 0, inventory-service 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (hikaricp_connections_active{namespace=\\\"opspilot-apps\\\"})\"})",
-      "data_ref": "metrics:f8951232",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "CPU cores: inventory-service UP to 0.78 (before 0.0434); order-service UP to 0.593 (before 0.0392); api-gateway UP to 0.112 (before 0.0116); payment-service 0.0451 (before 0.0277); redis 0.0194 (before 0.0146); intruder no data (before 0.00207)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (container) (rate(container_cpu_usage_seconds_total{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:a7d953f8",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "wait for a database connection (s): payment-service 0.000334, order-service 0.000211, inventory-service 0.000206",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\\\"opspilot-apps\\\"}[5m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\\\"opspilot-apps\\\"}[5m]))\"})",
-      "data_ref": "metrics:99b0e3b4",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "memory in use: order-service UP to 1512 MB (before 466 MB); inventory-service UP to 1603 MB (before 515 MB); api-gateway 431 MB (before 379 MB); payment-service 486 MB (before 480 MB); redis 4 MB (before 4 MB); intruder no data (before 0 MB)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (container) (container_memory_working_set_bytes{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (container) (container_memory_working_set_bytes{namespace=\\\"opspilot-apps\\\", container!=\\\"\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:66bffdc0",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "Kafka consumer lag (messages): inventory-service 0, order-service 0, payment-service 0, opspilot-agent 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (consumergroup) (kafka_consumergroup_lag >= 0)\"})",
-      "data_ref": "metrics:eaac3cb2",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "share of time in GC pauses: inventory-service 0.758 % (before 0.00611 %); order-service 0.426 % (before 0.0133 %); api-gateway 0.265 % (before 0.019 %); payment-service 0.0457 % (before 0.00762 %)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:427f42ab",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "outbox backlog (events not yet sent): order-service 0, payment-service 0, inventory-service 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job) (outbox_backlog_events{namespace=\\\"opspilot-apps\\\"})\"})",
-      "data_ref": "metrics:633a5fac",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "database connections in use: inventory-service 0 (before 0); order-service 0 (before 0); payment-service 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (hikaricp_connections_active{namespace=\\\"opspilot-apps\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (hikaricp_connections_active{namespace=\\\"opspilot-apps\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:7e4129e8",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "open circuit breakers: api-gateway/graphql 0, api-gateway/incidents 0, api-gateway/orders 0, api-gateway/payments 0, api-gateway/products 0, payment-service/payment-provider 0",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"sum by (job, name) (resilience4j_circuitbreaker_state{namespace=\\\"opspilot-apps\\\", state!=\\\"closed\\\"})\"})",
-      "data_ref": "metrics:7e3d1df3",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "database connections allowed (the pool's size, per pod): inventory-service 10 (before 10); order-service 10 (before 10); payment-service 10 (before 10)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((max by (job) (hikaricp_connections_max{namespace=\\\"opspilot-apps\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (max by (job) (hikaricp_connections_max{namespace=\\\"opspilot-apps\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:8bdcd06b",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "alarm signal api-gateway.error_share_5xx: normal 0 % to 0 % in the 10 min before the first alarm; farthest since then 0 %; at the alarm's end 0 %: back to normal",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"label_replace(quantile_over_time(0.05, ((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[10m:15s] offset 0s), \\\"stat\\\", \\\"low\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.95, ((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[10m:15s] offset 0s), \\\"stat\\\", \\\"high\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(avg_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[1m:15s]), \\\"stat\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\")\"}) + prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"label_replace(max_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[60s:15s]), \\\"stat\\\", \\\"max\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(min_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[60s:15s]), \\\"stat\\\", \\\"min\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(deriv(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[5m:15s]), \\\"stat\\\", \\\"slope\\\", \\\"__name__\\\", \\\".*\\\")\"})",
-      "data_ref": "metrics:aa371b05",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "wait for a database connection: payment-service 0.229 ms (before 0.33 ms); order-service 0.395 ms (before 0.361 ms); inventory-service 0.236 ms (before 0.213 ms)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate(hikaricp_connections_acquire_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(hikaricp_connections_acquire_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:08bc8387",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "metrics",
-      "summary": "alarm signal order-service.restarts: normal 0 to 2.29 in the 10 min before the first alarm; farthest since then 0; at the alarm's end 0: back to normal",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"label_replace(quantile_over_time(0.05, (sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[10m:15s] offset 0s), \\\"stat\\\", \\\"low\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.95, (sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[10m:15s] offset 0s), \\\"stat\\\", \\\"high\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(avg_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[1m:15s]), \\\"stat\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\")\"}) + prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"label_replace(max_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[60s:15s]), \\\"stat\\\", \\\"max\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(min_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[60s:15s]), \\\"stat\\\", \\\"min\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(deriv((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[5m:15s]), \\\"stat\\\", \\\"slope\\\", \\\"__name__\\\", \\\".*\\\")\"})",
-      "data_ref": "metrics:fbb6a966",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "time a database connection is held: order-service UP to 16.6 ms (before 2.5 ms); inventory-service UP to 11.7 ms (before 1.55 ms); payment-service UP to 8.05 ms (before 1.73 ms)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate(hikaricp_connections_usage_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(hikaricp_connections_usage_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate(hikaricp_connections_usage_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(hikaricp_connections_usage_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:7e9ad9ca",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "rows read per second, per database: orders 839 (before 123); inventory 523 (before 27.6); payments 29.6 (before 23.5); agent 17.8 (before 22); all 9.94 (before 8.36)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (datname) (rate(cnpg_pg_stat_database_tup_returned{datname!~\\\"template.*|postgres\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (datname) (rate(cnpg_pg_stat_database_tup_returned{datname!~\\\"template.*|postgres\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:50977216",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "Kafka consumer lag (messages): inventory-service 0 (before 0); opspilot-agent 0 (before 0); order-service 0 (before 0); payment-service 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (consumergroup) (kafka_consumergroup_lag >= 0)), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (consumergroup) (kafka_consumergroup_lag >= 0))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:410fafd9",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "time to handle one Kafka message: order-service 19.5 ms (before 12.2 ms); payment-service 30.4 ms (before 37.4 ms); inventory-service 16.1 ms (before no data)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate(spring_kafka_listener_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(spring_kafka_listener_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate(spring_kafka_listener_seconds_sum{namespace=\\\"opspilot-apps\\\"}[2m])) / sum by (job) (rate(spring_kafka_listener_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:ea49e956",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "time for one send request to Kafka and its answer: inventory-service 6.47 ms (before no data); order-service 5.59 ms (before no data); payment-service 2.03 ms (before no data)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((max by (job) (kafka_producer_request_latency_avg{namespace=\\\"opspilot-apps\\\"}) / 1000), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (max by (job) (kafka_producer_request_latency_avg{namespace=\\\"opspilot-apps\\\"}) / 1000)[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:d80df473",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "outbox backlog (events not yet sent): inventory-service 0 (before 0); order-service 0 (before 0); payment-service 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (outbox_backlog_events{namespace=\\\"opspilot-apps\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (outbox_backlog_events{namespace=\\\"opspilot-apps\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:f9c0291f",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "failed Redis calls per second: api-gateway 0.0348 (before 0); inventory-service 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job) (rate({__name__=~\\\"gateway_ratelimit_redis_errors_total|cache_errors_total\\\", namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job) (rate({__name__=~\\\"gateway_ratelimit_redis_errors_total|cache_errors_total\\\", namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:8d0f76ff",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "share of failed calls, per circuit breaker (what the service calls): api-gateway orders 0 % (before no data); api-gateway products 0 % (before no data); payment-service payment-provider 0 % (before 0 %)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(((sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\", kind=\\\"failed\\\"}[2m])) or 0 * sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))) / sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, ((sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\", kind=\\\"failed\\\"}[2m])) or 0 * sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m]))) / sum by (job, name) (rate(resilience4j_circuitbreaker_calls_seconds_count{namespace=\\\"opspilot-apps\\\"}[2m])))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:f585f376",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "open circuit breakers: api-gateway graphql 0 (before 0); api-gateway incidents 0 (before 0); api-gateway orders 0 (before 0); api-gateway payments 0 (before 0); api-gateway products 0 (before 0); payment-service payment-provider 0 (before 0)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (job, name) (resilience4j_circuitbreaker_state{namespace=\\\"opspilot-apps\\\", state!=\\\"closed\\\"})), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (job, name) (resilience4j_circuitbreaker_state{namespace=\\\"opspilot-apps\\\", state!=\\\"closed\\\"}))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:32b8c9bd",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "orders cancelled per minute, by reason: OUT_OF_STOCK UP to 32.9 (before no data)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((sum by (reason) (rate(saga_orders_total{namespace=\\\"opspilot-apps\\\", outcome=\\\"cancelled\\\"}[2m])) * 60), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (sum by (reason) (rate(saga_orders_total{namespace=\\\"opspilot-apps\\\", outcome=\\\"cancelled\\\"}[2m])) * 60)[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:3a0cce71",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "p95 time to decide an order: order-service UP to 2.4 s (before 975 ms)",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace((histogram_quantile(0.95, sum by (job, le) (rate(saga_duration_seconds_bucket{namespace=\\\"opspilot-apps\\\"}[2m])))), \\\"when\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.5, (histogram_quantile(0.95, sum by (job, le) (rate(saga_duration_seconds_bucket{namespace=\\\"opspilot-apps\\\"}[2m]))))[10m:30s] offset 300s), \\\"when\\\", \\\"before\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:9241976c",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "heap that garbage collection can't free, over the last 20 min: order-service 73 → 73 → 73 → 77 → 71 → 73 → 69 → 73 → 77 → 69 → 74 → 92 MB; inventory-service 80 → 79 → 83 → 88 → 83 → 81 → 86 → 82 → 106 → 75 → 77 → 89 MB; payment-service 77 → 82 → 77 → 78 → 78 → 90 → 76 → 77 → 85 → 77 → 77 → 77 MB; api-gateway 65 → 73 → 67 → 65 → 76 → 72 → 74 → 73 → 78 → 65 → 59 → 65 MB",
+      "query": "prometheus.query_range({\"end\": \"2026-12-24T14:59:34Z\", \"minutes\": 20, \"query\": \"max by (job) (min_over_time((sum by (job, pod) (jvm_memory_used_bytes{namespace=\\\"opspilot-apps\\\", area=\\\"heap\\\"}))[2m:15s]))\"})",
+      "data_ref": "metrics:e66b557c",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "alarm signal api-gateway.error_share_5xx: normal 0 % to 0 % in 10 min before the trouble; farthest since then 0 %; at the alarm's end 0 %: back to normal",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(quantile_over_time(0.1, ((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[10m:15s] offset 300s), \\\"stat\\\", \\\"low\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.9, ((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[10m:15s] offset 300s), \\\"stat\\\", \\\"high\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(avg_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[1m:15s]), \\\"stat\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\")\"}) + prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(max_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[300s:15s]), \\\"stat\\\", \\\"max\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(min_over_time(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[300s:15s]), \\\"stat\\\", \\\"min\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(deriv(((((sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\", status=~\\\"5..\\\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{namespace=\\\"opspilot-apps\\\", job=\\\"api-gateway\\\", uri!~\\\"/actuator.*\\\"}[1m]))) >= 0 or vector(0)))[5m:15s]), \\\"stat\\\", \\\"slope\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:a35e7ad2",
+      "timestamp": "2026-12-24T14:59:34Z"
+    },
+    {
+      "source": "metrics",
+      "summary": "alarm signal order-service.restarts: normal 0 to 0 in 10 min before the trouble; farthest since then 0; at the alarm's end 0: back to normal",
+      "query": "prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(quantile_over_time(0.1, (sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[10m:15s] offset 300s), \\\"stat\\\", \\\"low\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(quantile_over_time(0.9, (sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[10m:15s] offset 300s), \\\"stat\\\", \\\"high\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(avg_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[1m:15s]), \\\"stat\\\", \\\"now\\\", \\\"__name__\\\", \\\".*\\\")\"}) + prometheus.query_promql({\"at\": \"2026-12-24T14:59:34Z\", \"query\": \"label_replace(max_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[300s:15s]), \\\"stat\\\", \\\"max\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(min_over_time((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[300s:15s]), \\\"stat\\\", \\\"min\\\", \\\"__name__\\\", \\\".*\\\") or label_replace(deriv((sum(increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[2m])))[5m:15s]), \\\"stat\\\", \\\"slope\\\", \\\"__name__\\\", \\\".*\\\")\"})",
+      "data_ref": "metrics:7369a247",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "traces",
-      "summary": "order-service: 19 failing traces in the last 5 min (17 in the 15 min before); e.g. order-service POST: status ERROR (also before)",
-      "query": "jaeger.find_error_traces({\"end\": \"2026-12-22T11:52:45Z\", \"limit\": 20, \"minutes\": 5, \"service\": \"order-service\"})",
-      "data_ref": "traces:9af5a32a",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "summary": "order-service: 20 or more failing traces in the last 5 min (19 in the 15 min before); e.g. order-service POST: status ERROR (also before)",
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-24T14:59:34Z\", \"limit\": 20, \"minutes\": 5, \"service\": \"order-service\"})",
+      "data_ref": "traces:f7ef2986",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "traces",
-      "summary": "order-service, the 15 min before: 17 failing traces; e.g. order-service POST: status ERROR",
-      "query": "jaeger.find_error_traces({\"end\": \"2026-12-22T11:47:45Z\", \"limit\": 20, \"minutes\": 15, \"service\": \"order-service\"})",
-      "data_ref": "traces:313caedd",
-      "timestamp": "2026-12-22T11:47:45Z"
+      "summary": "order-service, the 15 min before: 19 failing traces; e.g. order-service POST: status ERROR",
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-24T14:54:34Z\", \"limit\": 20, \"minutes\": 15, \"service\": \"order-service\"})",
+      "data_ref": "traces:d3d1f503",
+      "timestamp": "2026-12-24T14:54:34Z"
     },
     {
       "source": "traces",
       "summary": "api-gateway: no failing traces in the last 5 min (0 in the 15 min before)",
-      "query": "jaeger.find_error_traces({\"end\": \"2026-12-22T11:52:45Z\", \"limit\": 20, \"minutes\": 5, \"service\": \"api-gateway\"})",
-      "data_ref": "traces:7714353c",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-24T14:59:34Z\", \"limit\": 20, \"minutes\": 5, \"service\": \"api-gateway\"})",
+      "data_ref": "traces:9d110ca3",
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "traces",
       "summary": "api-gateway, the 15 min before: no failing traces",
-      "query": "jaeger.find_error_traces({\"end\": \"2026-12-22T11:47:45Z\", \"limit\": 20, \"minutes\": 15, \"service\": \"api-gateway\"})",
-      "data_ref": "traces:41c88fe2",
-      "timestamp": "2026-12-22T11:47:45Z"
+      "query": "jaeger.find_error_traces({\"end\": \"2026-12-24T14:54:34Z\", \"limit\": 20, \"minutes\": 15, \"service\": \"api-gateway\"})",
+      "data_ref": "traces:e6690e78",
+      "timestamp": "2026-12-24T14:54:34Z"
     },
     {
       "source": "memory",
       "summary": "runbook C05, \"Where to look\": | Dashboard › panel | What it shows here | |---|---| | Service Overview › Errors (5xx), share of requests | one service's share jumps and stays (the SLO is 1%) | | Service Overview › Errors (5xx), all",
-      "query": "runbook_sections(k=3) distance 0.25",
+      "query": "runbook_sections(k=3) distance 0.26",
       "data_ref": "memory:C05:where-to-look",
-      "timestamp": "2026-12-22T11:52:45Z"
-    },
-    {
-      "source": "memory",
-      "summary": "runbook C01, \"Where to look\": | Dashboard › panel | What it shows here | |---|---| | Service Overview › Container restarts, last hour | the new pod's container, climbing | | Service Overview › Pods ready, per deployment | usually ",
-      "query": "runbook_sections(k=3) distance 0.31",
-      "data_ref": "memory:C01:where-to-look",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
       "source": "memory",
       "summary": "runbook C10, \"Where to look\": | Dashboard › panel | What it shows here | |---|---| | Service Overview › Container restarts, last hour | `api-gateway` climbing | | Service Overview › Pods ready, per deployment | api-gateway still 1",
       "query": "runbook_sections(k=3) distance 0.32",
       "data_ref": "memory:C10:where-to-look",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "timestamp": "2026-12-24T14:59:34Z"
     },
     {
-      "source": "metrics",
-      "summary": "probe 1: {\"query\":\"increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[1h])\",\"at\":\"2026-12-22T11:52:45Z\",\"series\":[{\"labels\":{\"container\":\"order-service\",\"endpoint\":\"http\",\"instance\":\"10.244.2…",
-      "query": "prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[1h])\"})",
-      "data_ref": "metrics:400a106f",
-      "timestamp": "2026-12-22T11:52:45Z"
+      "source": "memory",
+      "summary": "runbook C10, \"What you see\": - The API gateway's new pod restarts again and again (`CrashLoopBackOff`); the rollout doesn't finish. - The old gateway pod keeps the front door open (rolling update), so the shop still works, for no",
+      "query": "runbook_sections(k=3) distance 0.33",
+      "data_ref": "memory:C10:what-you-see",
+      "timestamp": "2026-12-24T14:59:34Z"
     }
   ],
-  "hypotheses": [
-    {
-      "id": "h1",
-      "statement": "order-service experienced a transient restart loop and Kafka connectivity issues during a rollout, but services have fully recovered and are currently healthy.",
-      "root_service": "order-service",
-      "category": "transient",
-      "confidence": 0.85,
-      "supporting": [
-        "alert:c57c9704",
-        "changes:b3b57265",
-        "k8s:df696a69",
-        "logs:cc2babd5",
-        "metrics:fbb6a966"
-      ],
-      "contradicting": [
-        "metrics:b72a3e48",
-        "metrics:e5005574",
-        "k8s:72243594",
-        "metrics:eaac3cb2"
-      ]
-    }
-  ],
-  "root_cause": {
-    "id": "h1",
-    "statement": "order-service experienced a transient restart loop and Kafka connectivity issues during a rollout, but services have fully recovered and are currently healthy.",
-    "root_service": "order-service",
-    "category": "transient",
-    "confidence": 0.85,
-    "supporting": [
-      "alert:c57c9704",
-      "changes:b3b57265",
-      "k8s:df696a69",
-      "logs:cc2babd5",
-      "metrics:fbb6a966"
-    ],
-    "contradicting": [
-      "metrics:b72a3e48",
-      "metrics:e5005574",
-      "k8s:72243594",
-      "metrics:eaac3cb2"
-    ]
-  },
-  "probes": 1,
-  "next_check": "prometheus.query_promql({\"query\": \"increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[10m])\"})",
-  "alternative": "service: order-service, category: faulty_release, why: a bad image version caused persistent crash looping rather than transient startup issues.",
+  "hypotheses": [],
+  "root_cause": null,
+  "probes": 0,
+  "next_check": "",
+  "alternative": "",
   "looks": 1,
-  "look_at": "2026-12-22T11:52:45Z",
+  "look_at": "2026-12-24T14:59:34Z",
+  "settled_at": null,
   "look_step": 1,
   "look_evidence": 0,
   "look_tokens": 0,
   "look_cause": "first_alert",
   "concluded": [
-    "look 1, at 2026-12-22T11:52:45Z: root cause: order-service, transient (0.85): order-service experienced a transient restart loop and Kafka connectivity issues during a rollout, but services have fully recovered and are currently healthy. [alert:c57c9704, changes:b3b57265, k8s:df696a69, logs:cc2babd5, metrics:fbb6a966]"
+    "look 1, at 2026-12-24T14:59:34Z: escalated to a human: no hypothesis the evidence supports"
   ],
   "ongoing": [],
   "similar_incidents": [],
-  "plan": {
-    "action": "NO_ACTION",
-    "target": "order-service",
-    "params": {},
-    "risk": "low",
-    "rationale": "transient: it healed by itself; a change now could only make it worse. Risk low."
-  },
+  "plan": null,
   "approval": null,
   "recovered": null,
   "executed_at": null,
@@ -398,89 +451,74 @@
   "fix_passed": false,
   "pull_request": "",
   "postmortem": "",
-  "step_count": 15,
-  "token_usage": 78179,
+  "step_count": 13,
+  "token_usage": 42536,
   "timeline": [
     {
-      "at": "2026-12-22T11:52:59.114444Z",
+      "at": "2026-12-24T14:59:49.232624Z",
       "step": "triage",
       "summary": "SEV1: api-gateway alarmed (error_share_5xx, restarts)"
     },
     {
-      "at": "2026-12-22T11:53:00.542485Z",
+      "at": "2026-12-24T14:59:50.663173Z",
       "step": "dependency_analysis",
       "summary": "look 1, because the first alert: failing: api-gateway (1e+03×), order-service (1e+03×); root candidates: order-service; blast radius: api-gateway; looking at: order-service, api-gateway"
     },
     {
-      "at": "2026-12-22T11:53:02.393578Z",
+      "at": "2026-12-24T14:59:52.658454Z",
       "step": "changes_agent",
-      "summary": "3 pieces of evidence: order-service: revision 2, 3/3 ready; newest revision 2 from 2026-12-22T11:36:06Z: restarted at: (none) → 2026-12-22T11:36:06+00:00 | api-gateway: revision 1, 1/1 ready; newest revision 1 from 2026-12-22T11:27:07Z: first revision | 2 commits on main in 24 h, newest: feat(agent): recall_memory — runbooks and earlier incidents as cited evidence (11.2) (#143) (a57bfb2e9f2b, 2026-12-22T10:21:11Z)"
+      "summary": "5 pieces of evidence: order-service: revision 2, 3/3 ready, rolled out 16 min before the alarm; changed restarted at: (none) → 2026-12-24T14:42:56+00:00. Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): order-service-67dc59b684-42tz2 7 min before the alarm, order-service-67dc59b684-85dr9 3 min before the alarm, order-service-67dc59b684-8wl7n 3 min before the alarm | api-gateway: revision 1, 1/1 ready, rolled out 28 min before the alarm; the first revision, nothing changed since. Started WITHOUT a rollout (every pod; an old pod was replaced, or one was added): a"
     },
     {
-      "at": "2026-12-22T11:53:01.422931Z",
+      "at": "2026-12-24T14:59:51.671005Z",
       "step": "k8s_agent",
-      "summary": "2 pieces of evidence: all 10 pods in opspilot-apps ready, none restarted (2 finished run-once pods left out) | 16 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7684b994fc-s9tls; Unhealthy ×1 on Pod/inventory-service-7684b994fc-s9tls; Unhealthy ×1 on Pod/order-service-8c5b968dc-4jgm2; Unhealthy ×1 on Pod/order-service-8c5b968dc-4jgm2"
+      "summary": "2 pieces of evidence: the 9 pods that exist in opspilot-apps are ready, none restarted (2 finished run-once pods left out); started lately: api-gateway-6cb54b4578-gkcxw 12 min before the alarm, inventory-service-7684b994fc-jwmft 3 min before the alarm, inventory-service-7684b994fc-rjnpq 7 min before the alarm, inventory-service-7684b994fc-stzxt 3 min before the alarm, order-service-67dc59b684-42tz2 7 min before the alarm, order-service-67dc59b684-85dr9 3 min before the alarm | 16 warning events in 30 min: Unhealthy ×1 on Pod/inventory-service-7684b994fc-stzxt; Unhealthy ×1 on Pod/inventory-ser"
     },
     {
-      "at": "2026-12-22T11:53:01.461011Z",
+      "at": "2026-12-24T14:59:51.642960Z",
       "step": "logs_agent",
-      "summary": "4 pieces of evidence: order-service: 2 kinds of error/warning in the last 5 min (3 lines): ×2 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques… (×8 in the 15 min before); ×1 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items (×4 in the 15 min before) | order-service, the 15 min before: 8 kinds of error/warning (54 lines); most often ×8: HV#: Using `@Valid` on a container (java.util.List) i"
+      "summary": "4 pieces of evidence: order-service: 2 kinds of error/warning in the last 5 min (6 lines): ×4 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: CreateOrderReques… (×6 in the 15 min before); ×2 HV#: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: items (×3 in the 15 min before) | order-service, the 15 min before: 8 kinds of error/warning (48 lines); most often ×7: [Consumer clientId=consumer-order-service-#, groupId="
     },
     {
-      "at": "2026-12-22T11:53:00.718031Z",
+      "at": "2026-12-24T14:59:51.004250Z",
       "step": "metrics_agent",
-      "summary": "14 pieces of evidence: requests per second: api-gateway 46.3, inventory-service 25.7, order-service 10.7, payment-service 0 | container restarts in 15 min: order-service 3.11, payment-service 3.09, redis 0, api-gateway 0, inventory-service 0, test 0 | pods available: order-service 3, inventory-service 3, payment-service 2, api-gateway 1 | CPU cores: inventory-service 0.695, order-service 0.42, api-gateway 0.239, payment-service 0.117, redis 0.0228 | memory in use (bytes): inventory-service 1.61e+09, order-service 1.5e+09, payment-service 9.63e+08, api-gateway 4.41e+08, redis 4.12e+06 | JVM hea"
+      "summary": "27 pieces of evidence: what changed most against before the trouble: orders cancelled per minute, by reason: OUT_OF_STOCK UP to 32.9 (before no data); requests per second: api-gateway UP to 31.4 (before 0); requests per second: inventory-service UP to 17.9 (before 0); requests per second: order-service UP to 8.2 (before 0.019); CPU cores: inventory-service UP to 0.78 (before 0.0434); CPU cores: order-service UP to 0.593 (before 0.0392); time a database connection is held: order-service UP to 16.6 ms (before 2.5 ms); time a database connection is held: inventory-service UP to 11.7 ms (before 1."
     },
     {
-      "at": "2026-12-22T11:53:00.744173Z",
+      "at": "2026-12-24T14:59:50.857553Z",
       "step": "traces_agent",
-      "summary": "4 pieces of evidence: order-service: 19 failing traces in the last 5 min (17 in the 15 min before); e.g. order-service POST: status ERROR (also before) | order-service, the 15 min before: 17 failing traces; e.g. order-service POST: status ERROR | api-gateway: no failing traces in the last 5 min (0 in the 15 min before) | api-gateway, the 15 min before: no failing traces"
+      "summary": "4 pieces of evidence: order-service: 20 or more failing traces in the last 5 min (19 in the 15 min before); e.g. order-service POST: status ERROR (also before) | order-service, the 15 min before: 19 failing traces; e.g. order-service POST: status ERROR | api-gateway: no failing traces in the last 5 min (0 in the 15 min before) | api-gateway, the 15 min before: no failing traces"
     },
     {
-      "at": "2026-12-22T11:53:02.402515Z",
+      "at": "2026-12-24T14:59:52.663304Z",
       "step": "gather",
-      "summary": "31 pieces of evidence (changes 3, k8s 2, logs 4, metrics 17, traces 5); 0 calls without an answer"
+      "summary": "46 pieces of evidence (changes 5, k8s 2, logs 4, metrics 30, traces 5); 0 calls without an answer"
     },
     {
-      "at": "2026-12-22T11:53:02.405901Z",
+      "at": "2026-12-24T14:59:52.666018Z",
       "step": "recall_memory",
-      "summary": "recalled 3 runbook sections (C05, C01, C10) and 0 earlier incidents"
+      "summary": "recalled 3 runbook sections (C05, C10) and 0 earlier incidents"
     },
     {
-      "at": "2026-12-22T11:53:10.770740Z",
+      "at": "2026-12-24T15:00:03.654696Z",
       "step": "hypotheses",
-      "summary": "1 hypotheses: h1 order-service transient 0.85 (21231 tokens)"
+      "summary": "1 hypotheses: h1 inventory-service resource_saturation 0.70 (21256 tokens)"
     },
     {
-      "at": "2026-12-22T11:53:18.813882Z",
+      "at": "2026-12-24T15:00:09.664943Z",
       "step": "verifier",
-      "summary": "h1 order-service transient 0.85; why: Order-service experienced restarts during a rollout and kafka connectivity warnings earlier, but current metrics, logs, and pod statuses show complete recovery.; alternative: order-service, faulty_release, an ongoing issue with container logic causing recurring silent failures. (21241 tokens)"
+      "summary": "none left (out: h1 refuted: Although resource usage and out-of-stock cancellations increased, the readiness and startup probe failures pointing to connection refused errors on liveness/re…) (21280 tokens)"
     },
     {
-      "at": "2026-12-22T11:53:27.444312Z",
-      "step": "probe",
-      "summary": "probe 1: {\"query\":\"increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[1h])\",\"at\":\"2026-12-22T11:52:45Z\",\"series\":[{\"labels\":{\"container\":\"order-service\",\"endpoint\":\"http\",\"instance\":\"10.244.2… [metrics:400a106f] ← prometheus.query_promql({\"at\": \"2026-12-22T11:52:45Z\", \"query\": \"increase(kube_pod_container_status_restarts_total{namespace=\\\"opspilot-apps\\\", container=\\\"order-service\\\"}[1h])\"}) (13475 tokens)"
-    },
-    {
-      "at": "2026-12-22T11:53:29.236231Z",
-      "step": "verifier",
-      "summary": "h1 order-service transient 0.85; why: order-service experienced startup and connectivity issues during a rollout but has fully recovered, as confirmed by current zero error rates and ready pods.; alternative: service: order-service, category: faulty_release, why: a bad image version caused persistent crash looping rather than transient startup issues. (22232 tokens)"
-    },
-    {
-      "at": "2026-12-22T11:53:29.239283Z",
+      "at": "2026-12-24T15:00:09.668181Z",
       "step": "conclude",
-      "summary": "root cause: order-service, transient (0.85): order-service experienced a transient restart loop and Kafka connectivity issues during a rollout, but services have fully recovered and are currently healthy. [alert:c57c9704, changes:b3b57265, k8s:df696a69, logs:cc2babd5, metrics:fbb6a966]"
+      "summary": "escalated to a human: no hypothesis the evidence supports"
     },
     {
-      "at": "2026-12-22T11:53:29.241523Z",
+      "at": "2026-12-24T15:00:09.670710Z",
       "step": "plan",
-      "summary": "no action: transient: it healed by itself; a change now could only make it worse. Risk low."
-    },
-    {
-      "at": "2026-12-22T11:53:29.244068Z",
-      "step": "store_memory",
-      "summary": "remembered: no_action"
+      "summary": "no plan: escalated to a human"
     }
   ],
-  "plan_id": "134c27add3f0"
+  "plan_id": null
 }
