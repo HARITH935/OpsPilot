@@ -17,7 +17,16 @@ from test_investigation import AT, HEALED, FakeTools
 from app.graph import build_graph, config, current, run_alert, serializer
 from app.investigation import Context
 from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
-from app.reasoning import MAX_STEPS, after_gather, after_verifier, look_steps
+from app.reasoning import (
+    MAX_LISTED_IDS,
+    MAX_STEPS,
+    _grounded,
+    _hypotheses_schema,
+    _reviews_schema,
+    after_gather,
+    after_verifier,
+    look_steps,
+)
 from app.state import Hypothesis, IncidentState
 
 Step = dict[str, Any] | Callable[[LlmRequest], dict[str, Any]] | LlmUnavailable
@@ -201,6 +210,28 @@ def test_invented_ids_unknown_services_and_categories_are_dropped() -> None:
     assert "h1: cites no evidence that exists" in made and "h2: unknown service 'mystery-service'" in made
     assert state.root_cause is not None and state.root_cause.id == "h3"
     assert len(state.root_cause.supporting) == 1  # the invented ids are gone, the real one stays
+
+
+def test_a_long_incidents_schema_doesnt_list_its_ids_but_invented_ones_are_still_dropped() -> None:
+    """The approved run of 2026-12-25: Gemini refused a third look's schema with 160 ids ("too many states")."""
+
+    def cites(count: int) -> list[dict[str, Any]]:
+        ids = [f"metrics:{n:08x}" for n in range(count)]
+        hypothesis_ = _hypotheses_schema(["order-service"], ids, ["code_bug"])["properties"]["hypotheses"]["items"]
+        review_ = _reviews_schema(["h1"], ids)["properties"]["reviews"]["items"]
+        return [s["properties"][k]["items"] for s in (hypothesis_, review_) for k in ("supporting", "contradicting")]
+
+    assert all(len(c["enum"]) == MAX_LISTED_IDS for c in cites(MAX_LISTED_IDS))
+    assert all(c == {"type": "string"} for c in cites(MAX_LISTED_IDS + 1))
+
+    base = {"statement": "s", "root_service": "order-service", "category": "code_bug"}
+    answer = {"confidence": 0.9, "supporting": ["metrics:real", "metrics:invented"], "contradicting": []}
+    kept, _ = _grounded("h1", base, answer, ["order-service"], {"metrics:real"})
+    assert kept is not None and kept.supporting == ["metrics:real"]
+    nothing, why = _grounded(
+        "h1", base, {**answer, "supporting": ["metrics:invented"]}, ["order-service"], {"metrics:real"}
+    )
+    assert nothing is None and "cites no evidence that exists" in why
 
 
 def test_unsure_is_never_confident_so_a_probe_asks_one_more_question() -> None:

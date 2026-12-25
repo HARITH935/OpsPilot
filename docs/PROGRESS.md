@@ -217,6 +217,7 @@
   - [x] 9.10b-1 The first run with Gemini off (`chaos` 51385189666): **8 of 12** show their deciding fact (needed: 10); C02, C11 and C12 were looked at too early, C07 has no "before" for one number
   - [x] 9.10b-2 The first look waits 3 minutes after the first alarm (Harith, 2026-12-24: "go"; [ADR 0039](adr/0039-now-against-before.md) addendum 1)
   - [x] 9.10b-3 The second run with Gemini off (`chaos` 51495028482): **10 of 12**, the gate is met (C06 half seen; C07 alarmed only after the fault was reverted)
+  - [x] 9.10b-4 A third look no longer fails when an incident has more than 100 pieces of evidence: Gemini refused the answer format that listed them all ([ADR 0039](adr/0039-now-against-before.md) addendum 2)
   - [ ] 9.10c The graded run (only with Harith's yes)
 - **Acceptance:** [ ] correct root cause with cited evidence on ≥ 8/12 scenarios (first graded run: **2 of 12, missed**; second, after 9.7: **3 of 12, missed**; third, after 9.8: **3 of 12, missed**; after 9.9: **3 of 12, missed**, reported)
 
