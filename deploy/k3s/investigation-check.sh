@@ -166,7 +166,8 @@ else
   for _ in $(seq 18); do   # Langfuse stores what it receives within seconds, usually
     # The timeline is read again every time: the memory step (11.1) can still be at work (the first embedding loads the
     # model, a minute on a CI CPU) and adds its line, and its span, when it is done
-    steps=$(get "/api/incidents/$incident" | jq '.timeline | length')
+    # A plan that waits for an admin: the paused human_approval step has its span already, its line only with the answer
+    steps=$(get "/api/incidents/$incident" | jq '(.timeline | length) + (if .approval == "pending" then 1 else 0 end)')
     want="{\"AGENT\":1,\"SPAN\":$steps,\"GENERATION\":$asked}"
     if line=$(kubectl exec --namespace opspilot-agent deploy/agent -- python -m app.tracing "$incident"); then
       got=$(echo "$line" | jq -c '.types | with_entries(.key |= ascii_upcase) | {AGENT, SPAN, GENERATION} | map_values(. // 0)')
