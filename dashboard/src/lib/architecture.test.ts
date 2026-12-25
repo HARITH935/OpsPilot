@@ -52,12 +52,15 @@ describe('the diagram is consistent', () => {
   })
 
   it('never shows a planned part as built: a planned part names its phase and has no code link', () => {
-    const planned = PARTS.filter((p) => p.status === 'planned')
-    expect(planned.length).toBeGreaterThan(0)
-    for (const p of planned) {
+    // none is planned today (the last three were built in phases 5, 10 and 11); the rule stays for the next one
+    for (const p of PARTS.filter((x) => x.status === 'planned')) {
       expect(p.phase, `${p.id} names no phase`).toMatch(/^Phase \d+$/)
       expect(p.repo, `${p.id} links code that doesn't exist yet`).toBeUndefined()
     }
+  })
+
+  it('shows what phases 5, 10 and 11 built as built', () => {
+    for (const id of ['argocd', 'executor', 'memory']) expect(part(id).status, id).toBe('built')
   })
 
   it('does not name a phase on a built part', () => {
