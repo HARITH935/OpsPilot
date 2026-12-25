@@ -18,18 +18,30 @@ kubectl apply -f deploy/k8s/network-policies.yaml   # closed by default; the cha
 # Each install waits until its pods are ready, at most 10 minutes: the first time, their images are downloaded, which
 # on a slow connection takes minutes.
 
+# An install that fails is tried again, at most 3 times: each needs an outside registry and a cluster that is still
+# starting. On 2026-12-25 Helm gave up on Strimzi's object types after a minute and a graded run lost 3 scenarios.
+# Running "upgrade --install" again is safe: it continues from whatever the failed attempt left.
+helm_install() {
+  local attempt
+  for attempt in 1 2 3; do
+    helm upgrade --install "$@" && return 0
+    if ((attempt < 3)); then echo "helm install of $1 failed (attempt $attempt of 3), again in 20 s"; sleep 20; fi
+  done
+  return 1
+}
+
 # metrics-server from its own chart repository, at a fixed chart version
-helm upgrade --install metrics-server metrics-server \
+helm_install metrics-server metrics-server \
   --repo https://kubernetes-sigs.github.io/metrics-server/ --version 3.14.0 \
   --namespace kube-system --values deploy/k3s/metrics-server-values.yaml --wait --timeout 10m
 
 # The CloudNativePG operator (runs PostgreSQL for us, step 4.2a), also at a fixed chart version
-helm upgrade --install cnpg cloudnative-pg \
+helm_install cnpg cloudnative-pg \
   --repo https://cloudnative-pg.github.io/charts --version 0.29.1 \
   --namespace opspilot-data --values deploy/k3s/cnpg-values.yaml --wait --timeout 10m
 
 # The Strimzi operator (runs Kafka for us, step 4.3); its chart is published as an OCI image on quay.io
-helm upgrade --install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version 1.3.0 \
+helm_install strimzi oci://quay.io/strimzi-helm/strimzi-kafka-operator --version 1.3.0 \
   --namespace opspilot-data --values deploy/k3s/strimzi-values.yaml --wait --timeout 10m
 
 # The Gateway API's object types (GatewayClass, Gateway, HTTPRoute, ...; step 4.6a, ADR 0013), v1.6.3: the version
@@ -46,7 +58,7 @@ kubectl apply --server-side -f "$gateway_api"
 
 # Traefik, the front door (step 4.6a): serves the Gateway API, listens on the node's port 80. In kube-system, like
 # on k3s; --skip-crds: not Traefik's own object types, only the standard Gateway API above.
-helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --version 42.1.3 \
+helm_install traefik traefik --repo https://traefik.github.io/charts --version 42.1.3 \
   --namespace kube-system --values deploy/k3s/traefik-values.yaml --skip-crds --wait --timeout 10m
 
 kubectl get nodes -o wide

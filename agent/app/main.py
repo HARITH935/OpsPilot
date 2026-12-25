@@ -81,7 +81,8 @@ class Settings(BaseModel):
     timeline_topic: str = "opspilot.timeline"
     consumer_group: str = "opspilot-agent"
     port: int = 9000
-    # 9.10: the first look waits this long after an incident's first alarm (ADR 0039 addendum 1); 0: no wait
+    # 9.10: the first look waits this long after an incident's first alarm (ADR 0039 addendum 1); 0: no wait,
+    # and only alarms start later looks (addendum 4)
     investigate_after_s: int = Field(default=180, ge=0, le=600)
 
     @classmethod

@@ -118,3 +118,24 @@ C04–C06 failed during its set-up, so at best it would have been 7
 - **A visible fact is not enough.** In C03 and C11 it was in view and the model did not use it.
 - **What the gate did not test:** whether the right answer can be *given*. In C09 "redis" was not among the services the
   answer may name, because its pod was gone. `factcheck.py` found the fact in the evidence and passed it.
+
+## Addendum 4 (2026-12-25): what the graded run showed was broken in our code
+
+Harith: "go", after the reasons for the misses.
+
+1. **A workload with no pod can be named.** `root_service` may only be a name the evidence holds, and the shop's workloads
+   came from the pods that exist. `known_services()` now also reads "pods wanted", which names every Deployment and
+   StatefulSet of opspilot-apps, also at 0. The model gets no hint: the names are those of the workloads there.
+2. **An alarm that started no look gets one.** An alarm soon after a look starts nothing unless it brings a new service or
+   contradicts "transient". Only one more alarm, 5 minutes on, could start the next look, and in C07 none came: the third
+   look was never used. Now the clock starts it, 5 minutes after the last look's moment (`due_at`), as it does for the
+   first look since addendum 1. Still at most 3 looks. None starts while an approved plan is carried out, for an alarm
+   that only repeats a repaired fault, or with `INVESTIGATE_AFTER_S=0`. A new pod finds a waiting look again unless it
+   has been due for more than 5 minutes.
+3. **The cluster's Helm installs are tried 3 times** (`kind-up.sh`).
+
+**The price of 2:** more model calls. By their alarm times, the graded runs of 12-18, 12-23 and 12-25 would have had 5, 0
+and 2 more looks, of about 4 calls each. A later look can also replace a right answer with a wrong one, as before.
+
+**Chosen after seeing the run,** like the rest of this ADR: a better score on these 12 scenarios proves less than one on
+new ones.

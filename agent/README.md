@@ -190,8 +190,10 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
     ConfigMap in `opspilot-sandbox` (the executor has no delete verb; the Job and its pod go after an hour). Not yet
     shown on a chaos scenario end to end (10.4c).
 11. **A dependency with no pod can't be named** (graded run of 2026-12-25, C09). `root_service` may only be a name from
-    `known_services()`, and Redis gets there through the pods that exist. Scaled to 0 it is missing from the list, so the
-    agent wrote "Redis is down" and had to blame inventory-service. Not fixed yet.
+    `known_services()`, and Redis got there through the pods that exist. Scaled to 0 it was missing from the list, so the
+    agent wrote "Redis is down" and had to blame inventory-service. Fixed for the shop's own workloads (ADR 0039
+    addendum 4): "pods wanted" names them with 0 pods too. PostgreSQL and Kafka run in another namespace and still
+    can't be named.
 
 ## Commands
 ```bash

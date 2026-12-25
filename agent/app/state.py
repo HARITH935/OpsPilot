@@ -155,7 +155,8 @@ class IncidentState(BaseModel):
     looks: int = 0  # looks started
     look_at: datetime | None = None  # the moment the latest look examined: its newest alert's window end
     # 9.10, ADR 0039 addendum 1: the first look waits a few minutes after the first alarm, so a fault's effects show.
-    # The moment it then examines; None while it waits (or when it doesn't: a wait of 0)
+    # The moment it then examines; None while it waits (or when it doesn't: a wait of 0). Addendum 4: also the moment of
+    # a later look that the clock started, 5 minutes after the one before
     settled_at: datetime | None = None
     look_step: int = 0  # step_count when the latest look began: its 25 steps count from here
     look_evidence: int = 0  # how many evidence items came before the latest look (earlier looks', shown in short)

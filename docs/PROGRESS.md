@@ -219,7 +219,8 @@
   - [x] 9.10b-3 The second run with Gemini off (`chaos` 51495028482): **10 of 12**, the gate is met (C06 half seen; C07 alarmed only after the fault was reverted)
   - [x] 9.10b-4 A third look no longer fails when an incident has more than 100 pieces of evidence: Gemini refused the answer format that listed them all ([ADR 0039](adr/0039-now-against-before.md) addendum 2)
   - [x] 9.10c The graded run, 2026-12-25 (`chaos` 51757429024): **4 correct of the 9 scenarios that ran, target missed** (C04–C06's cluster failed while installing Kafka, never tested; at best 7 of 12). C09 could not be answered right: "redis" is not on the list of allowed answers once its pod is gone ([results](../agent/results/chaos-2026-12-25/README.md))
-  - [ ] 9.10d What comes next: Harith decides
+  - [x] 9.10d Three repairs after the graded run (Harith, 2026-12-25: "go"; [ADR 0039](adr/0039-now-against-before.md) addendum 4): a workload with no pod can be named (C09), an alarm that started no look gets one 5 minutes after the last (C07), a failed Helm install is tried again (C04–C06)
+  - [ ] 9.10e A rough check of `gemini-3.8-flash` on the saved facts; then Harith decides about another graded run
 - **Acceptance:** [ ] correct root cause with cited evidence on ≥ 8/12 scenarios (first graded run: **2 of 12, missed**; second, after 9.7: **3 of 12, missed**; third, after 9.8: **3 of 12, missed**; after 9.9: **3 of 12, missed**; after 9.10: **4 of the 9 that ran, missed**, reported)
 
 ## Phase 10 — Autonomous Remediation
