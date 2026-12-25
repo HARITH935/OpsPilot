@@ -95,3 +95,14 @@ with nothing to spare and in one run. C02, C11 and C12 now show their fact, as e
 - **C06:** the pool's size is seen (10 → 2), but the wait for a connection was not up at the moment of its one look.
 - **C07:** the detector's first alarm came 101 s after the fault was reverted, so there was nothing left to see. In the
   first run it alarmed in time. This is the detector's timing, not the agent's evidence.
+
+## Addendum 2 (2026-12-25): a third look's answer format was too long for Gemini
+
+In the remediate run `chaos` 51662158444 an incident's third look got no answer: Gemini refused the request with "400:
+the specified schema produces a constraint that has too many states". The answer's JSON schema listed every evidence id
+as an allowed citation, and by the third look there were 160. A third look with 146 went through. The measures added
+here (about 50 pieces of evidence per look) make such incidents more common.
+
+**Decision:** above 100 ids the schema no longer lists them. Code still drops every cited id that doesn't exist and
+rejects a hypothesis left without support, as it did before. The prompt, the evidence and the rules are unchanged, and
+so is a first look (about 55 ids). This repairs a lost answer; it does not make an answer more right.

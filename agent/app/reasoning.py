@@ -22,11 +22,11 @@ and sees their evidence as one-line summaries and its own in full. Each look has
 
 What code enforces, not the model: an answer's shape is a JSON schema in which root_service can only be a service
 the evidence names, category one of the chaos scenarios' categories, and a cited id one of the evidence ids
-(constrained output). Then, again in code: ids that don't exist are removed, a hypothesis left without support is
-rejected, "unsure" can't count as confident. Since 9.9 (ADR 0035): while an alarmed signal is still out of normal
-and not recovering (app/signals.py), "transient" is not among the categories offered at all. If the model can't be
-asked (kill switch, budget, an error), the incident is escalated and the reason is on its timeline: the agent never
-guesses without the model.
+(constrained output; the ids only up to MAX_LISTED_IDS). Then, again in code: ids that don't exist are removed, a
+hypothesis left without support is rejected, "unsure" can't count as confident. Since 9.9 (ADR 0035): while an alarmed
+signal is still out of normal and not recovering (app/signals.py), "transient" is not among the categories offered at
+all. If the model can't be asked (kill switch, budget, an error), the incident is escalated and the reason is on its
+timeline: the agent never guesses without the model.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ CONFIDENT = 0.7  # B5.2: below this the verifier loop probes
 MAX_PROBES = 3  # B5.2: "loops < 3", per look
 MAX_STEPS = 25  # B5.2 / CLAUDE.md §9: graph steps per look (per incident until 9.7; at most 3 looks, ADR 0028)
 MAX_HYPOTHESES = 3
+MAX_LISTED_IDS = 100  # above this the schema stops listing the evidence ids: Gemini refused one with 160 (400)
 
 # The categories of the chaos scenarios' ground truth (chaos/scenarios/C01-C12, B6), what 9.6 grades against. The
 # meanings are general SRE ones, not the scenarios' injections. 9.7 (ADR 0028): each says WHAT is wrong (a value,
@@ -377,8 +378,18 @@ def _grounded(
     return h, ""
 
 
+def _cite_schema(ids: list[str]) -> dict[str, Any]:
+    """A list of evidence ids. While they are few the schema allows only those. A third look's 160 made a schema Gemini
+    refuses ("too many states"), and the look ended without an answer; then any text passes and _grounded(), which
+    drops ids that don't exist in both cases, is the check."""
+    item: dict[str, Any] = {"type": "string"}
+    if len(ids) <= MAX_LISTED_IDS:
+        item["enum"] = ids
+    return {"type": "array", "items": item}
+
+
 def _hypotheses_schema(services: list[str], ids: list[str], categories: list[str]) -> dict[str, Any]:
-    cite = {"type": "array", "items": {"type": "string", "enum": ids}}
+    cite = _cite_schema(ids)
     hypothesis = {
         "type": "object",
         "properties": {
@@ -399,7 +410,7 @@ def _hypotheses_schema(services: list[str], ids: list[str], categories: list[str
 
 
 def _reviews_schema(hids: list[str], ids: list[str]) -> dict[str, Any]:
-    cite = {"type": "array", "items": {"type": "string", "enum": ids}}
+    cite = _cite_schema(ids)
     review = {
         "type": "object",
         "properties": {
