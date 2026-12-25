@@ -88,9 +88,12 @@ def triage(state: IncidentState) -> dict[str, object]:
     newest = alerts[-1]
     level = severity(alerts)
     services = affected_services(alerts)
-    if state.settled_at is not None and state.looks == 0:  # 9.10: no new alert, the wait before the first look is over
-        waited = round((state.settled_at - min(a.payload.window_end for a in alerts)).total_seconds() / 60, 1)
-        summary = f"{waited:g} min after the first alarm: time to look ({len(alerts)} alerts, {level})"
+    if state.settled_at is not None and (state.look_at is None or state.settled_at > state.look_at):
+        # 9.10: no new alert, the wait before a look is over (investigation.due_at)
+        since = state.look_at or min(a.payload.window_end for a in alerts)
+        waited = round((state.settled_at - since).total_seconds() / 60, 1)
+        after = f"look {state.looks}, with an alarm since" if state.look_at else "the first alarm"
+        summary = f"{waited:g} min after {after}: time to look ({len(alerts)} alerts, {level})"
     elif len(alerts) == 1:
         summary = (
             f"{level}: {newest.payload.service} alarmed ({', '.join(s.feature for s in newest.payload.top_signals)})"

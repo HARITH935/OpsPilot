@@ -369,6 +369,73 @@ def test_after_the_first_look_a_new_service_is_looked_at_at_once() -> None:
     assert looks_at(tools) == ["2026-12-14T09:03:00Z", "2026-12-14T09:04:00Z"]
 
 
+def test_an_alarm_that_started_no_look_gets_one_five_minutes_after_the_last_look() -> None:
+    """C07 in the sixth graded run (ADR 0039 addendum 4): false alarms opened the incident, the fault alarmed 90 s after
+    look 2, no alarm followed, and nobody looked during the fault."""
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.handle(message("e1", "api-gateway"))
+    handler.look_if_due(T0 + SETTLE)
+    handler.handle(message("e2", "payment-service", seconds=240))  # look 2, at once: a new service
+    assert handler._due == {}  # nothing has alarmed since
+    handler.handle(message("e3", "payment-service", seconds=330))
+    assert len(looks_at(tools)) == 2 and handler.look_if_due(T0 + timedelta(seconds=539)) is None
+
+    assert handler.look_if_due(T0 + timedelta(minutes=9)) == "det-e1"
+    assert looks_at(tools)[2:] == ["2026-12-14T09:09:00Z"]
+    state = current(handler.graph, "det-e1")
+    assert state.looks == 3 and state.look_cause == "alarms_went_on"
+    told = [e.summary for e in state.timeline if e.step in ("triage", "dependency_analysis")][-2:]
+    assert told[0].startswith("5 min after look 2, with an alarm since: time to look (3 alerts")
+    assert told[1].startswith("look 3, because an alarm came after look 2, and 5 min have passed since its moment:")
+
+    handler.handle(message("e4", "payment-service", seconds=600))  # three looks are the most
+    assert handler._due == {} and handler.look_if_due(T0 + timedelta(hours=1)) is None
+
+
+def test_an_alarm_that_starts_a_look_itself_ends_the_wait() -> None:
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.handle(message("e1", "api-gateway"))
+    handler.look_if_due(T0 + SETTLE)
+    handler.handle(message("e2", "api-gateway", seconds=200))
+    assert handler._due == {"det-e1": T0 + timedelta(minutes=8)}
+    handler.handle(message("e3", "api-gateway", seconds=490))  # past the 5 minutes: 9.7's look
+    assert looks_at(tools) == ["2026-12-14T09:03:00Z", "2026-12-14T09:08:10Z"] and handler._due == {}
+
+
+def test_without_a_wait_only_alarms_start_looks() -> None:
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.settle = timedelta(0)  # the k8s workflow's setting
+    handler.handle(message("e1", "api-gateway"))
+    handler.handle(message("e2", "api-gateway", seconds=60))
+    assert handler._due == {} and handler.look_if_due(T0 + timedelta(hours=1)) is None and len(looks_at(tools)) == 1
+
+
+def test_no_look_starts_by_the_clock_while_an_approved_plan_is_carried_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    tools = FakeTools()
+    handler = waiting_handler(tools)
+    handler.handle(message("e1", "api-gateway"))
+    handler.look_if_due(T0 + SETTLE)
+    handler.handle(message("e2", "api-gateway", seconds=200))
+    monkeypatch.setattr("app.consumer.remediating", lambda state: "verify_recovery")
+    handler.look_if_due(T0 + timedelta(minutes=8))
+    assert len(looks_at(tools)) == 1 and handler._due == {}
+
+
+def test_a_new_pod_finds_a_later_look_too_but_not_an_old_one() -> None:
+    store, tools = MemoryStore(), FakeTools()
+    first = waiting_handler(tools, store)
+    first.handle(message("e1", "api-gateway"))
+    first.look_if_due(T0 + SETTLE)
+    first.handle(message("e2", "api-gateway", seconds=200))
+    late = waiting_handler(tools, store, first.graph)
+    assert late.look_if_due(T0 + timedelta(hours=2)) is None and len(looks_at(tools)) == 1
+    second = waiting_handler(tools, store, first.graph)
+    assert second.look_if_due(T0 + timedelta(minutes=8)) == "det-e1" and len(looks_at(tools)) == 2
+
+
 def test_a_new_pod_finds_the_looks_that_were_still_waiting() -> None:
     store, tools = MemoryStore(), FakeTools()
     first = waiting_handler(tools, store)

@@ -23,7 +23,8 @@ and checks hypotheses from it.
 Metrics, logs and traces are asked at the end of the alert's window, not "now": the evidence describes the alarm,
 and a replay gets the same answers. An incident gets up to 3 such looks (9.7, ADR 0028): its first alert, an alert
 from a service no look has seen, or alarms that go on past the last look's 5 minutes; since 9.8 (ADR 0030) also an
-alarm after the newest look concluded "transient". Kubernetes and GitHub keep
+alarm after the newest look concluded "transient". An alarm that starts none of these gets its look 5 minutes after the
+last one's moment (9.10, `due_at`). Kubernetes and GitHub keep
 their own history (restarts, events, revisions).
 Every answer becomes an `Evidence` item with the exact query and the tool's answer (`detail`); a failed call too
 ("no answer: ..."), so a missing source is visible instead of silent.
@@ -97,7 +98,7 @@ class Context:
         None  # 10.3: the pod that may change the cluster; None: approved plans aren't carried out
     )
     fixer: Fixer | None = None  # 10.4: writes an approved fix pull request's files; None: such plans go to a human
-    settle: timedelta = timedelta(0)  # 9.10: how long the first look waits after the first alarm
+    settle: timedelta = timedelta(0)  # 9.10: how long the first look waits after the first alarm (0: no clock looks)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -157,20 +158,40 @@ def cause_line(state: IncidentState, cause: LookCause) -> str:
             return f"a service no look has seen alarmed ({', '.join(new)})"
         case "after_transient":
             return f'an alarm after look {state.looks} concluded "transient"'
+        case "alarms_went_on" if wait_over(state):
+            return f"an alarm came after look {state.looks}, and {RECENT_MIN} min have passed since its moment"
         case "alarms_went_on":
             return f"the alarms went on {RECENT_MIN} min past look {state.looks}'s moment"
 
 
 def anchor(state: IncidentState) -> datetime:
     """The moment the evidence describes: the end of the newest alert's window, or (9.10) the end of the wait before
-    the first look if that is later."""
+    a look if that is later."""
     moments = [a.payload.window_end for a in state.alerts]
     return max([*moments, state.settled_at] if state.settled_at else moments)
 
 
-def settles_at(state: IncidentState, settle: timedelta) -> datetime:
-    """When the first look is due: `settle` after the first alarm. Event time, so a replay looks at the same moment."""
-    return min(a.payload.window_end for a in state.alerts) + settle
+def due_at(state: IncidentState, settle: timedelta) -> datetime | None:
+    """When the clock starts the next look, if no alarm does before; None: it doesn't. Event time, so a replay looks
+    at the same moment. A `settle` of 0 switches this off: then only alarms start looks.
+
+    - The first look: `settle` after the first alarm.
+    - A later one (9.10, ADR 0039 addendum 4): RELOOK after the newest look, if an alarm came after that look and
+      started none. Until then only one more alarm, 5 minutes on, could start it. In the sixth graded run C07's fault
+      alarmed 90 s after look 2, no alarm followed, and nobody looked during the fault. Still at most MAX_LOOKS."""
+    if settle <= timedelta(0) or not state.alerts:
+        return None
+    if settling(state, settle):
+        return min(a.payload.window_end for a in state.alerts) + settle
+    if state.look_at is None or state.looks >= MAX_LOOKS or echo(state):
+        return None
+    newest = max(a.payload.window_end for a in state.alerts)
+    return state.look_at + RELOOK if newest > state.look_at else None
+
+
+def wait_over(state: IncidentState) -> bool:
+    """Did the clock start this run, not an alert? `settled_at` is then later than anything a look has examined."""
+    return state.settled_at is not None and (state.look_at is None or state.settled_at > state.look_at)
 
 
 def settling(state: IncidentState, settle: timedelta) -> bool:

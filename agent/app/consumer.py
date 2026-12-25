@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from pydantic import ValidationError
 
 from app.cache import Cache
+from app.execution import remediating
 from app.executor_client import Executor
 from app.fixer import Fixer
 from app.graph import (
@@ -33,7 +34,7 @@ from app.graph import (
     waiting_at,
     waiting_for_approval,
 )
-from app.investigation import settles_at, settling
+from app.investigation import RELOOK, due_at, settling
 from app.llm import Guarded
 from app.recovery import fix_verdict
 from app.remediation import FIX_ACTIONS, plan_id
@@ -104,7 +105,7 @@ class Handler:
     on_approved: Callable[[str], None] | None = None  # 10.3: told an approved plan now waits (the Remediator's watch)
     fixer: Fixer | None = None  # 10.4: writes an approved fix pull request's files; None: those go to a human
     settle: timedelta = timedelta(0)  # 9.10: the first look waits this long after the first alarm; 0: it doesn't
-    _due: dict[str, datetime] = field(default_factory=dict, repr=False)  # incident → when its first look is due
+    _due: dict[str, datetime] = field(default_factory=dict, repr=False)  # incident → when its next look is due
     _due_read: bool = field(default=False, repr=False)  # incidents an earlier pod left waiting were picked up
     # One run at a time per incident (10.2): the consumer's alert and an admin's answer both write the incident's
     # checkpoint, and two writers at once could lose one of the writes. Different incidents never wait for each other.
@@ -165,19 +166,28 @@ class Handler:
         return "new_incident" if created else "joined"
 
     def _wait_for(self, state: IncidentState) -> None:
-        if self.tools is not None and state.alerts and settling(state, self.settle):
-            self._due[state.incident_id] = settles_at(state, self.settle)
+        """Note when the clock starts the incident's next look, or that it doesn't (any more)."""
+        at = due_at(state, self.settle) if self.tools is not None and remediating(state) is None else None
+        if at is None:
+            self._due.pop(state.incident_id, None)
+        else:
+            self._due[state.incident_id] = at
 
     def look_if_due(self, now: datetime) -> str | None:
-        """The first look of one incident whose wait is over (9.10), the longest due first; its id, or None. Called by
-        the consumer's own thread between messages, so investigations still run one after another. What waits is kept
-        in memory only: a new pod finds it again among the incidents that are still "open"."""
+        """The look of one incident whose wait is over (9.10), the longest due first; its id, or None. Called by the
+        consumer's own thread between messages, so investigations still run one after another. What waits is kept in
+        memory only: a new pod finds it again, first looks among the incidents still "open", later ones among the
+        others, if not due for more than 5 minutes already (an old incident must not be looked at again)."""
         if self.tools is None or self.settle <= timedelta(0):
             return None
         try:
             if not self._due_read:
-                for row in self.store.list_incidents(IncidentFilter(status="open"), first=50, after=None):
-                    self._wait_for(current(self.graph, row.incident_id))
+                for status in ("open", "investigating", "diagnosed", "escalated"):
+                    for row in self.store.list_incidents(IncidentFilter(status=status), first=50, after=None):
+                        state = current(self.graph, row.incident_id)
+                        self._wait_for(state)
+                        if not settling(state, self.settle) and self._due.get(row.incident_id, now) < now - RELOOK:
+                            del self._due[row.incident_id]
                 self._due_read = True
             ready = [i for i, at in sorted(self._due.items(), key=lambda d: d[1]) if at <= now]
             if not ready:
@@ -185,12 +195,13 @@ class Handler:
             incident_id = ready[0]
             with self._lock(incident_id), self.tools() as tools:
                 state = current(self.graph, incident_id)
-                if settling(state, self.settle):
+                at = due_at(state, self.settle) if remediating(state) is None else None
+                if at is not None and at <= now:
                     before = len(state.timeline)
                     done = run_settled(
                         self.graph,
                         incident_id,
-                        settles_at(state, self.settle),
+                        at,
                         tools,
                         self.llm,
                         self.tracer,
@@ -198,7 +209,7 @@ class Handler:
                     )
                     self.counters.investigations += 1
                     self._publish(done, incident_id, before)
-            del self._due[incident_id]
+            self._due.pop(incident_id, None)
         except self.transient as e:
             self.counters.retries += 1
             raise Retry(str(e)) from e
@@ -393,7 +404,7 @@ class ConsumerLoop:
 
     def once(self) -> None:
         try:
-            self._handler.look_if_due(datetime.now(UTC))  # 9.10: a first look whose wait is over
+            self._handler.look_if_due(datetime.now(UTC))  # 9.10: a look whose wait is over
         except Retry as e:
             log.warning("will start this look again in %.0f s: %s", self._backoff, e)
             self._stop.wait(self._backoff)

@@ -5,6 +5,7 @@ the probe loop, the limits, escalation."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import timedelta
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
 from test_investigation import AT, HEALED, FakeTools
 
+from app.comparison import MEASURES
 from app.graph import build_graph, config, current, run_alert, serializer
 from app.investigation import Context
 from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
@@ -25,9 +27,10 @@ from app.reasoning import (
     _reviews_schema,
     after_gather,
     after_verifier,
+    known_services,
     look_steps,
 )
-from app.state import Hypothesis, IncidentState
+from app.state import Evidence, Hypothesis, IncidentState
 
 Step = dict[str, Any] | Callable[[LlmRequest], dict[str, Any]] | LlmUnavailable
 
@@ -232,6 +235,27 @@ def test_a_long_incidents_schema_doesnt_list_its_ids_but_invented_ones_are_still
         "h1", base, {**answer, "supporting": ["metrics:invented"]}, ["order-service"], {"metrics:real"}
     )
     assert nothing is None and "cites no evidence that exists" in why
+
+
+def test_a_dependency_that_has_no_pod_left_can_still_be_named() -> None:
+    """C09 in the sixth graded run: Redis scaled to 0, "pods wanted: redis DOWN to 0 (before 1)" in the evidence, and
+    "redis" not among the services the answer could name."""
+    series = [
+        {"labels": {"deployment": "inventory-service", "when": "now"}, "last": 1},
+        {"labels": {"statefulset": "redis", "when": "now"}, "last": 0},
+        {"labels": {"statefulset": "redis", "when": "before"}, "last": 1},
+    ]
+    wanted = next(m for m in MEASURES if m.what == "pods wanted")
+    item = Evidence(
+        source="metrics",
+        query=f'prometheus.query_promql({{"query": "{wanted.query}"}})',
+        timestamp=T0,
+        summary="pods wanted: redis DOWN to 0 (before 1)",
+        detail=json.dumps({"series": series}),
+        data_ref="metrics:1",
+    )
+    state = IncidentState(incident_id="i", alerts=[make_alert("e1", service="api-gateway")], evidence=[item])
+    assert {"redis", "inventory-service"} <= set(known_services(state))
 
 
 def test_unsure_is_never_confident_so_a_probe_asks_one_more_question() -> None:

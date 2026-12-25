@@ -198,12 +198,12 @@ def run_settled(
     tracer: Tracer | None = None,
     on_progress: Callable[[IncidentState], None] | None = None,
 ) -> IncidentState:
-    """The first look, once its wait is over (9.10): no new alert, only the moment `at` it examines. All the alerts
-    that arrived meanwhile are in the state, so this one look covers every service that alarmed."""
+    """A look whose wait is over (9.10: the first, or a later one no alarm started): no new alert, only the moment `at`
+    it examines. All the alerts that arrived meanwhile are in the state, so it covers every service that alarmed."""
     tracer = tracer or Tracer()
     if tracer.enabled:
         tools = TracedTools(tools, tracer)
-    with tracer.alert(incident_id, "first look", "agent", {"at": at.isoformat()}) as root:
+    with tracer.alert(incident_id, "a look that waited", "agent", {"at": at.isoformat()}) as root:
         start = {"incident_id": incident_id, "settled_at": at}
         context = Context(tools=tools, llm=llm)
         for values in graph.stream(start, config(incident_id), context=context, stream_mode="values"):

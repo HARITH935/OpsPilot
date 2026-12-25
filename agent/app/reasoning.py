@@ -319,7 +319,8 @@ def after_verifier(state: IncidentState) -> str:
 
 # ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def known_services(state: IncidentState) -> list[str]:
-    """Every service the incident's evidence names: what root_service may be."""
+    """Every service the incident's evidence names: what root_service may be. Also one that is gone: in the sixth
+    graded run Redis (C09) had no pod left, so the agent wrote "Redis is down" and could not name it."""
     names = set(state.affected_services) | set(state.blast_radius) | set(state.root_candidates)
     for alert in state.alerts:
         names |= {signal.column.split(".", 1)[0] for signal in alert.payload.top_signals}
@@ -329,6 +330,11 @@ def known_services(state: IncidentState) -> list[str]:
             names |= {name for edge in data.get("edges", []) for name in (edge.get("caller"), edge.get("callee"))}
         if item.query.startswith("kubernetes.get_pods("):
             names |= {pod.get("app") for pod in data.get("pods", [])}
+        if (
+            "kube_statefulset_replicas" in item.query
+        ):  # "pods wanted": a workload scaled to 0 has no pod, but this names it
+            labels = [series.get("labels", {}) for series in data.get("series", [])]
+            names |= {found.get("deployment") or found.get("statefulset") for found in labels}
     return sorted(name for name in names if isinstance(name, str) and name)
 
 

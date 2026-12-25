@@ -21,8 +21,9 @@ budget per look. **The third graded run: 3 of 12, missed a third time** ([result
 Then (9.9, ADR 0035) "transient" only once the alarm's signals are back to normal: **3 of 12 again**
 ([results](results/chaos-2026-12-23/README.md)).
 **Phase 9 is open again** (9.10, [ADR 0039](../docs/adr/0039-now-against-before.md)): every metric now against before
-the trouble, every rollout dated against the alarm. No graded run until `factcheck.py` finds the deciding fact of at
-least 10 of the 12 scenarios in the evidence of a run with Gemini off.
+the trouble, every rollout dated against the alarm. `factcheck.py` found the deciding fact of 10 of 12 scenarios in a
+run with Gemini off. **The sixth graded run: 4 correct of the 9 scenarios that ran, missed; three were never tested**
+([results](results/chaos-2026-12-25/README.md)). One miss (C09) was impossible to answer: known gap 11.
 
 **Phase 10 (acting on a diagnosis):** a plan from rules with a risk score anyone can redo, and an admin's yes or no
 through a LangGraph interrupt (10.1 + 10.2, [ADR 0031](../docs/adr/0031-plan-and-approval.md)); then the approved plan
@@ -188,6 +189,11 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
     so. A pull request opened with the workflow's token gets no CI until a human pushes to it. Each fix leaves its
     ConfigMap in `opspilot-sandbox` (the executor has no delete verb; the Job and its pod go after an hour). Not yet
     shown on a chaos scenario end to end (10.4c).
+11. **A dependency with no pod can't be named** (graded run of 2026-12-25, C09). `root_service` may only be a name from
+    `known_services()`, and Redis got there through the pods that exist. Scaled to 0 it was missing from the list, so the
+    agent wrote "Redis is down" and had to blame inventory-service. Fixed for the shop's own workloads (ADR 0039
+    addendum 4): "pods wanted" names them with 0 pods too. PostgreSQL and Kafka run in another namespace and still
+    can't be named.
 
 ## Commands
 ```bash
