@@ -20,10 +20,11 @@ run: 3 of 12, target missed again** ([results](results/chaos-2026-12-17/README.m
 budget per look. **The third graded run: 3 of 12, missed a third time** ([results](results/chaos-2026-12-18/README.md)).
 Then (9.9, ADR 0035) "transient" only once the alarm's signals are back to normal: **3 of 12 again**
 ([results](results/chaos-2026-12-23/README.md)).
-**Phase 9 is open again** (9.10, [ADR 0039](../docs/adr/0039-now-against-before.md)): every metric now against before
+Then (9.10, [ADR 0039](../docs/adr/0039-now-against-before.md)): every metric now against before
 the trouble, every rollout dated against the alarm. `factcheck.py` found the deciding fact of 10 of 12 scenarios in a
 run with Gemini off. **The sixth graded run: 4 correct of the 9 scenarios that ran, missed; three were never tested**
 ([results](results/chaos-2026-12-25/README.md)). One miss (C09) was impossible to answer: known gap 11.
+**Phase 9 closed 2026-12-25 with its target missed** (ADR 0039, addendum 5).
 
 **Phase 10 (acting on a diagnosis):** a plan from rules with a risk score anyone can redo, and an admin's yes or no
 through a LangGraph interrupt (10.1 + 10.2, [ADR 0031](../docs/adr/0031-plan-and-approval.md)); then the approved plan
