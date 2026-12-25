@@ -106,3 +106,15 @@ here (about 50 pieces of evidence per look) make such incidents more common.
 **Decision:** above 100 ids the schema no longer lists them. Code still drops every cited id that doesn't exist and
 rejects a hypothesis left without support, as it did before. The prompt, the evidence and the rules are unchanged, and
 so is a first look (about 55 ids). This repairs a lost answer; it does not make an answer more right.
+
+## Addendum 3 (2026-12-25): the graded run
+
+`chaos` 51757429024, Gemini on: **4 correct of the 9 scenarios that ran; the target of 8 of 12 is missed.** The cluster of
+C04–C06 failed during its set-up, so at best it would have been 7
+([results](../../agent/results/chaos-2026-12-25/README.md)).
+
+- **Did the evidence help?** C08 and C12, whose facts were made visible here, were answered right for the first time. One
+  run can't show that this is the reason.
+- **A visible fact is not enough.** In C03 and C11 it was in view and the model did not use it.
+- **What the gate did not test:** whether the right answer can be *given*. In C09 "redis" was not among the services the
+  answer may name, because its pod was gone. `factcheck.py` found the fact in the evidence and passed it.

@@ -1,0 +1,37 @@
+{
+  "id": "C03",
+  "root_service": "order-service",
+  "category": "missing_index",
+  "passed": true,
+  "started_at": "2026-12-25T09:42:51+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-25T09:54:51+00:00",
+  "signal_before": 0.0014898513124999987,
+  "pods_before": {
+    "order-service": 1
+  },
+  "signal_value": 0.0292902221875,
+  "seconds_to_signal": 15.0,
+  "signal_during": [
+    0.06350270477261499,
+    0.03103784875,
+    0.028987300250000014,
+    0.028055232749999978,
+    0.02631925703125,
+    0.025405497999999995,
+    0.024326962749999993,
+    0.02187748936,
+    0.0216130015,
+    0.0220340767,
+    0.022166260818181814,
+    0.021810380499999997,
+    0.02510989945,
+    0.023935494399999997
+  ],
+  "reverted_at": "2026-12-25T10:02:06+00:00",
+  "seconds_to_recover": 21.1,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": null
+}
