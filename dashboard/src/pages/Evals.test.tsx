@@ -15,15 +15,28 @@ describe('EvalsView', () => {
   })
 
   it('headlines the newest run of each, with its numbers', () => {
-    expect(html).toContain('Agent names the real root cause (newest: Run 2, 2026-12-17)')
-    expect(html).toContain('Anomaly detector detects (newest: Sample 3, 2026-12-17)')
-    expect(html).toContain('3 <span')
+    expect(html).toContain('Agent names the real root cause (newest: Run 6, 2026-12-25)')
+    expect(html).toContain('Anomaly detector detects (newest: Sample 7, 2026-12-23)')
+    expect(html).toContain('4 <span class="text-lg font-normal text-slate-400">of 9')
+    expect(html).toContain('3 of the 12 scenarios never ran; the target counts all 12.')
   })
 
   it('links every graded run to its CI run, so a visitor can check it', () => {
     for (const run of [...real.detector, ...real.agent].map((r) => r.run)) {
       expect(html).toContain(`href="${run.url}"`)
     }
+  })
+
+  it('puts the newest agent run first in the scenario table, heading and cells alike', () => {
+    expect(html.indexOf('>Agent run 6<')).toBeLessThan(html.indexOf('>Agent run 1<'))
+    const row = html.slice(html.indexOf('>C04</span>'), html.indexOf('>C05</span>')) // C04 never ran in run 6, was wrong in run 1
+    expect(row.indexOf('>not run<')).toBeGreaterThan(0)
+    expect(row.indexOf('>not run<')).toBeLessThan(row.indexOf('>wrong<'))
+  })
+
+  it('marks the run the quota spoiled and the scenarios that never ran', () => {
+    expect(html).toContain('free daily quota ran out')
+    expect(html).toContain('>not run<')
   })
 
   it('shows wrong answers as wrong, not only the right ones', () => {

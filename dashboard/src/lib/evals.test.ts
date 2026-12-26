@@ -17,8 +17,8 @@ describe('parseEvals', () => {
 
   it('reads the committed recording', () => {
     const report = parseEvals(real)
-    expect(report.detector).toHaveLength(3)
-    expect(report.agent).toHaveLength(2)
+    expect(report.detector).toHaveLength(7)
+    expect(report.agent).toHaveLength(6)
     expect(report.scenarios).toHaveLength(12)
   })
 
@@ -50,7 +50,7 @@ describe('parseEvals', () => {
 describe('recordedEvals', () => {
   it('loads and parses the recording', async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify(real)))
-    expect((await recordedEvals('e.json', fetchFn).load()).agent).toHaveLength(2)
+    expect((await recordedEvals('e.json', fetchFn).load()).agent).toHaveLength(6)
   })
   it('says what could not be read', async () => {
     await expect(recordedEvals('e.json', vi.fn().mockResolvedValue(new Response('', { status: 404 }))).load()).rejects.toThrow('e.json answered 404')
@@ -89,6 +89,9 @@ describe('answerText', () => {
   it('says an escalation named nothing', () => {
     expect(answerText({ outcome: 'escalated', service: null, category: null, secondsToConclusion: null })).toBe('no root cause (escalated)')
   })
+  it('says a scenario never ran', () => {
+    expect(answerText({ outcome: 'not run', service: null, category: null, secondsToConclusion: null })).toBe('the scenario never ran')
+  })
   it('says there was nothing to investigate when no alert came', () => {
     expect(answerText({ outcome: 'no alert', service: null, category: null, secondsToConclusion: null })).toBe('no alert, nothing to investigate')
   })
@@ -97,8 +100,8 @@ describe('answerText', () => {
 // The recording against the committed grades it was made from: a script that read a field wrongly would show up here
 describe('the committed recording agrees with the graded results it came from', () => {
   const report = parseEvals(real)
-  const agentFolders = ['agent/results/chaos-2026-12-16', 'agent/results/chaos-2026-12-17']
-  const detectorFolders = ['ml/anomaly-detector/results/model-v1-chaos-2026-12-14', 'agent/results/chaos-2026-12-16', 'agent/results/chaos-2026-12-17']
+  const agentFolders = ['16', '17', '18', '22', '23'].map((day) => `agent/results/chaos-2026-12-${day}`)
+  const detectorFolders = ['ml/anomaly-detector/results/model-v1-chaos-2026-12-14', ...agentFolders, 'ml/anomaly-detector/results/model-v2-chaos-2026-12-23']
 
   it.each(agentFolders.map((folder, i) => [folder, i] as const))('agent %s: the summary and the 12 rows tell the same story', (folder, i) => {
     const summary = (read(`../${folder}/grades/agent-grades.json`) as { summary: Record<string, number> }).summary
@@ -118,9 +121,30 @@ describe('the committed recording agrees with the graded results it came from', 
     expect(report.scenarios.filter((s) => at(s.detector, i).rulesDetected)).toHaveLength(sample.rules.detected)
   })
 
+  // Run 6 has no common grade file (one of its clusters failed): the script adds up the three that ran
+  it('run 6 is the sum of its three clusters, and C04-C06 are "not run"', () => {
+    const run = at(report.agent, 5)
+    const parts = ['C01-C03', 'C07-C09', 'C10-C12'].map(
+      (cluster) => (read(`../agent/results/chaos-2026-12-25/${cluster}/agent-grades/agent-grades.json`) as { summary: Record<string, number> }).summary,
+    )
+    const sum = (key: string) => parts.reduce((total, part) => total + (part[key] ?? NaN), 0)
+    expect([run.graded, run.correct, run.rightService, run.modelCalls, run.citationsFound]).toEqual([9, 4, 7, 102, 127]) // as its README says
+    expect(run.tokens).toBe(sum('tokens'))
+    expect(run.incidents).toBe(sum('incidents'))
+    expect(run.medianSecondsToConclusion).toBeCloseTo(172.65) // the middle of its four right answers: 107.5, 115.8, 229.5, 270.9
+    expect(report.scenarios.filter((s) => at(s.agent, 5).outcome === 'correct').map((s) => s.id)).toEqual(['C01', 'C08', 'C10', 'C12'])
+    expect(report.scenarios.filter((s) => at(s.agent, 5).outcome === 'not run').map((s) => s.id)).toEqual(['C04', 'C05', 'C06'])
+  })
+
+  it('says which runs can not be compared as they are', () => {
+    expect(report.agent.map((r) => r.run.note !== null)).toEqual([false, false, false, true, false, true])
+    expect(at(report.agent, 3).run.note).toContain('not a valid measure')
+    expect(report.detector.map((s) => s.run.note !== null)).toEqual([false, false, false, false, false, false, true]) // the quota is the agent's problem
+  })
+
   it('links every run to its own CI run, never the same one twice', () => {
     const urls = [...report.detector, ...report.agent].map((r) => r.run.url)
-    expect(new Set(urls).size).toBe(3) // 3 distinct runs: the detector was graded in both agent runs too
+    expect(new Set(urls).size).toBe(8) // 13 rows, 8 runs: the detector was graded in five of the agent's runs too
     expect(urls.every((u) => /^https:\/\/github\.com\/.+\/actions\/runs\/\d+$/.test(u))).toBe(true)
   })
 
