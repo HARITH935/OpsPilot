@@ -284,7 +284,8 @@
 ## Phase 14 — Showcase
 - [x] README: problem, live link, architecture diagram, results, stack, local setup, a screenshot — rewritten 2026-12-25 for someone who sees the project for the first time; the results table shows the missed targets too. The long parts moved word for word to [RUNNING.md](RUNNING.md) (every way to run it) and [PROOF.md](PROOF.md) (what each phase showed, the CI checks)
 - ~~2-minute demo video~~: dropped by Harith on 2026-12-26. The public page replays the same path (break → detect → diagnose → approve → recover) from a recorded incident
-- [ ] Resume bullets + LinkedIn post; optional blog write-up
+- ~~Resume bullets~~: dropped by Harith on 2026-12-26
+- [ ] LinkedIn post (draft written, not posted); optional blog write-up
 - **Acceptance:** [ ] understandable in 60 s · [ ] runnable locally in 15 min
 
 ---
@@ -456,3 +457,4 @@
 | 2026-12-25 | Phase 14 started (Harith: "gooo"): the README rewritten | All links in the three pages checked. The replay page started on the laptop from a clean `npm ci` and answered 200; the command that makes the settings file was tried and gives 9 different passwords. **Not run here:** the Docker part on a laptop (the `e2e` check builds and starts the same Compose files, last green on main in run [51790924235](https://github.com/HARITH935/OpsPilot/actions/runs/51790924235)), so "runnable locally in 15 min" stays open |
 | 2026-12-26 | Three checks that failed without a fault in the change, traced and fixed; the public Architecture page corrected | **`k8s`** (#174, #176): Amazon's public registry refused Argo CD's Redis image (429, data limit); it now comes from Docker Hub, same digest (#178). Then, once, `agent-check.sh` reached its own dying port-forward after replacing the pod (curl 56); it now waits for the old one to end (#180). **`python-ml`** (red on main 5 times): the serving test read the alarm before the first poll was scored; reproduced with slowed scoring, the test now waits for the published alarm (#179). **Architecture page:** Argo CD, the incident memory and the executor were still shown as planned (#177). **Evals page:** it stopped at 2026-12-17 and showed 3 of 12; now all 7 detector and 6 agent runs, the partial and the spoiled one marked (#181) |
 | 2026-12-26 | Phase 14: the demo video dropped (Harith: no video needed); the GitHub repo got a description, the live link and topics | Docs only. [ADR 0016](adr/0016-publish-without-a-cloud-vm.md) counted on the video in two places and has a dated note. Drafts of the resume bullets and the LinkedIn post exist, not published. "Runnable locally in 15 min" was never timed on a laptop and stays open |
+| 2026-12-26 | Phase 14: the resume bullets dropped too (Harith) | Docs only. Left in Phase 14: the LinkedIn post, and the two acceptance points |
