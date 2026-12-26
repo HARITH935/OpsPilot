@@ -452,9 +452,11 @@ def test_the_app_serves_health_metrics_and_status(release: Release, segment: dat
     thread.start()
     try:
         base = f"http://127.0.0.1:{port}"
-        for _ in range(100):  # until it answers and its first poll is done
+        # Until it answers and its first poll is done. "polls ok" is not enough: it counts the fetch, before the
+        # scoring, so on a slow machine the alarm isn't set yet. Publishing the alarm is a poll's last step.
+        for _ in range(200):
             try:
-                if json.loads(_get(f"{base}/status")[1])["polls"]["ok"] >= 1:
+                if json.loads(_get(f"{base}/status")[1])["services"][FAULTY]["published"] >= 1:
                     break
             except OSError:
                 pass
