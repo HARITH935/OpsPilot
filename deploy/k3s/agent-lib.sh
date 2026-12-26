@@ -7,10 +7,11 @@ uuid() { cat /proc/sys/kernel/random/uuid 2> /dev/null || uuidgen | tr 'A-Z' 'a-
 
 forward=""
 connect() {   # a port-forward to the agent's pod (the network rules let only Prometheus in; this enters the pod directly)
-  [[ -n $forward ]] && kill "$forward" 2> /dev/null || true
+  # Wait until the old one is gone: it holds the port a moment longer and resets whoever connects (curl's exit code 56)
+  if [[ -n $forward ]]; then kill "$forward" 2> /dev/null || true; wait "$forward" 2> /dev/null || true; fi
   kubectl port-forward --namespace opspilot-agent deploy/agent 19000:9000 > /tmp/agent-forward.log 2>&1 &
   forward=$!
-  curl -sf --retry 15 --retry-delay 1 --retry-connrefused -m 5 http://localhost:19000/healthz/ready > /dev/null
+  curl -sf --retry 15 --retry-delay 1 --retry-all-errors -m 5 http://localhost:19000/healthz/ready > /dev/null
 }
 trap '[[ -n $forward ]] && kill $forward 2> /dev/null || true' EXIT
 get() { curl -sf -m 5 "http://localhost:19000$1"; }
