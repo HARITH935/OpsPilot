@@ -13,9 +13,9 @@ rows open the **incident detail page** (12.6c: summary, the hypotheses with conf
 injected and what really breaks; **Replay it** steps through the recorded incident's timeline (one step every 0.6 s, each with
 its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** is shown but off, with
 the reason (the Pages build has no cluster; live injection needs a Chaos API that is not built). **Step 12.8b:** the **Evals** page: the
-anomaly detector's 3 graded runs and the agent's 2, side by side, with the targets said in words ("target ≥ 8: missed") and
+anomaly detector's 7 graded runs and the agent's 6, side by side, with the targets said in words ("target ≥ 8: missed") and
 every run linked to the CI run that made it. A table lists every scenario: what really broke, whether the detector alarmed
-in each run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario
+in its newest run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario
 was graded once per run, not five times, so the page says what it does not measure yet.
 
 ```bash

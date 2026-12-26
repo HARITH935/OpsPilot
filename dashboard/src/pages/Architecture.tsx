@@ -82,9 +82,11 @@ export function Architecture() {
         <h1 className="text-2xl font-semibold text-white">Architecture</h1>
         <p className="mt-2 max-w-3xl text-slate-400">
           Two planes: the <strong className="text-slate-200">data plane</strong> is the demo shop that is being watched; the{' '}
-          <strong className="text-slate-200">control plane</strong> watches it, diagnoses what goes wrong and, later, fixes it
-          once a human approves. {built} of {PARTS.length} parts are built; the rest are marked with the phase that builds
-          them.
+          <strong className="text-slate-200">control plane</strong> watches it, diagnoses what goes wrong and fixes it once
+          a human approves.{' '}
+          {built === PARTS.length
+            ? `All ${String(PARTS.length)} parts shown here are built.`
+            : `${String(built)} of ${String(PARTS.length)} parts are built; the rest are marked with the phase that builds them.`}
         </p>
         <p className="mt-2 max-w-3xl text-sm text-slate-500">
           This is a design that is proven on a Kubernetes cluster in CI on every push, not a production system running 24/7 (

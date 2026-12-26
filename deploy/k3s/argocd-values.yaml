@@ -47,7 +47,9 @@ repoServer:
 
 redis:
   image:
-    repository: ecr-public.aws.com/docker/library/redis
+    # Docker Hub, like our own Redis, not the chart's default (Amazon's public registry): that one refused CI's shared
+    # machines twice ("429 toomanyrequests: Data limit exceeded"). The same image: the digest below is on both.
+    repository: docker.io/library/redis
     tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
   resources:
     requests: {cpu: 10m, memory: 32Mi}
