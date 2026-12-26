@@ -1,7 +1,7 @@
 # ADR 0039 — Phase 9 reopened again: the evidence must show the deciding fact before the model is graded
 
 - **Status:** Accepted (Harith, 2026-12-23: "go ahead", to: build the evidence fixes, check the facts with Gemini off,
-  ask before any graded run)
+  ask before any graded run). Phase 9 closed 2026-12-25 with its target missed: addendum 5
 - **Date:** 2026-12-23
 - **Builds on:** [ADR 0027](0027-grading-the-agent.md) (grading rules, **unchanged**; target still 8 of 12),
   [ADR 0028](0028-a-second-look.md), [ADR 0035](0035-still-out-of-normal.md)
@@ -139,3 +139,34 @@ and 2 more looks, of about 4 calls each. A later look can also replace a right a
 
 **Chosen after seeing the run,** like the rest of this ADR: a better score on these 12 scenarios proves less than one on
 new ones.
+
+## Addendum 5 (2026-12-25): three stronger models asked, and Phase 9 stopped
+
+**The check.** Are the facts there and the model the limit? Ten saved questions from the two runs of 2026-12-25 (the
+agent's own "hypotheses" question: six it had got wrong, four right) were put to three stronger Gemini models on the
+free tier, one try each, with no reviewer, no probe and no cluster. Harith approved the calls; 20 were made.
+
+| Model | Calls | Refused (503/504, "high demand") | Answered | Right |
+|---|---|---|---|---|
+| `gemini-3.8-flash` | 9 | 7 | 2 | 1 (C02 of the graded run; C02 of the fix run wrong) |
+| `gemini-3.6-flash` | 7 | 4 | 3 | 1 (C03 of the fix run; C11 wrong; C02 of the fix run: nothing that stood the checks) |
+| `gemini-4-hydrogen` | 4 | 4 | 0 | - |
+
+- **2 right of 5 answers is a weak sign for a stronger model, not proof.** All five were questions the current model had
+  got wrong. But it was not asked them again (a second try can differ too), and none of the questions it had got right
+  was answered, so what a change would lose is unknown.
+- **None of them can carry a graded run on the free tier:** it needs about 100 to 160 calls, and 15 of these 20 were refused.
+
+**Decision** (Harith, 2026-12-25: "gooo", to: stop Phase 9 with the honest result): **Phase 9 is closed with its target
+missed.** The last graded run stands: **4 correct of the 9 scenarios that ran**, target 8 of 12. No more graded runs and no
+paid model.
+
+**Not chosen:**
+- **One more run on the same free model.** Three scenarios never ran and the repairs of addendum 4 have never been graded,
+  so it could score higher, but 8 was not expected.
+- **A paid model** (about $2-3 per run at the prices of 2026-12-25). The weak sign above is the only evidence for it, and 8 can't be promised.
+- **A fixed rule for each fault.** It could reach 8 on these 12 scenarios by writing their answers into the code. The
+  number would then measure the rules, not the investigation.
+
+**So these stay unproven:** that addendum 4's repairs help on a live incident (they passed the tests and the CI cluster's checks, but were never graded), and
+what limits the agent now, the model or the way it is asked.
