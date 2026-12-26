@@ -25,7 +25,7 @@ function parseRun(data: unknown): RunRef {
   const run = obj(data, 'run')
   const url = str(run.url, 'run.url')
   if (!url.startsWith('https://')) throw new Error('evals: a run must link to its CI run (ADR 0016)')
-  return { label: str(run.label, 'run.label'), date: str(run.date, 'run.date'), url, commit: typeof run.commit === 'string' ? run.commit : null }
+  return { label: str(run.label, 'run.label'), date: str(run.date, 'run.date'), url, commit: typeof run.commit === 'string' ? run.commit : null, note: typeof run.note === 'string' ? run.note : null }
 }
 
 function parseDetector(data: unknown): DetectorSample {
@@ -138,6 +138,7 @@ export function targetVerdict(value: number, target: number): string {
 // The agent's answer in one cell: what it named, or why there is none
 export function answerText(cell: AgentCell): string {
   if (cell.outcome === 'no alert') return 'no alert, nothing to investigate'
+  if (cell.outcome === 'not run') return 'the scenario never ran'
   if (cell.service === null) return 'no root cause (escalated)'
   return `${cell.service} / ${cell.category ?? '?'}`
 }

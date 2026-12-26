@@ -11,6 +11,7 @@ const OUTCOME_STYLE: Record<string, string> = {
   wrong: 'text-rose-300',
   escalated: 'text-amber-300',
   'no alert': 'text-slate-400',
+  'not run': 'text-slate-400',
 }
 
 const th = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-400'
@@ -18,9 +19,12 @@ const td = 'px-3 py-2 align-top text-sm text-slate-200'
 
 function RunLink({ run }: { run: RunRef }) {
   return (
-    <a href={run.url} target="_blank" rel="noreferrer" className="text-sky-300 underline hover:text-sky-200" title={run.commit ? `commit ${run.commit}` : undefined}>
-      {run.label} · {run.date}
-    </a>
+    <>
+      <a href={run.url} target="_blank" rel="noreferrer" className="text-sky-300 underline hover:text-sky-200" title={run.commit ? `commit ${run.commit}` : undefined}>
+        {run.label} · {run.date}
+      </a>
+      {run.note !== null && <span className="block max-w-56 text-xs text-slate-400">{run.note}</span>}
+    </>
   )
 }
 
@@ -92,7 +96,7 @@ function DetectorTable({ samples, of }: { samples: DetectorSample[]; of: number 
   )
 }
 
-function AgentTable({ runs, of }: { runs: AgentRun[]; of: number }) {
+function AgentTable({ runs }: { runs: AgentRun[] }) {
   return (
     <Table
       caption="The agent's root-cause diagnosis, one row per graded run"
@@ -105,7 +109,7 @@ function AgentTable({ runs, of }: { runs: AgentRun[]; of: number }) {
           </td>
           <td className={td}>
             <span className="font-medium text-white">
-              {r.correct} of {of}
+              {r.correct} of {r.graded}
             </span>{' '}
             <span className={meetsTarget(r.correct, r.target) ? 'text-emerald-300' : 'text-rose-300'}>({targetVerdict(r.correct, r.target)})</span>
           </td>
@@ -133,7 +137,7 @@ function AgentAnswer({ cell }: { cell: AgentCell }) {
   const style = OUTCOME_STYLE[cell.outcome] ?? 'text-slate-300'
   const said = answerText(cell)
   const detail =
-    cell.outcome === 'correct' || cell.outcome === 'no alert'
+    cell.outcome === 'correct' || cell.outcome === 'no alert' || cell.outcome === 'not run'
       ? null
       : cell.service === null
         ? 'named no root cause'
@@ -148,11 +152,15 @@ function AgentAnswer({ cell }: { cell: AgentCell }) {
   )
 }
 
+// Every agent run, but only the newest detector sample: with all of them the table is too wide to read. The older samples'
+// rows are one click away, in the results each run links to. The newest agent run comes first: on a narrow screen the older
+// ones are the part to scroll to.
 function ScenarioTable({ report }: { report: EvalsReport }) {
+  const newest = report.detector.length - 1
   return (
     <Table
-      caption="Every chaos scenario: what really broke, whether the detector alarmed in each graded run, and how the agent's answer was graded"
-      head={['Scenario', 'What really broke', ...report.detector.map((s) => `Detector ${s.run.label.toLowerCase()}`), ...report.agent.map((r) => `Agent ${r.run.label.toLowerCase()}`)]}
+      caption="Every chaos scenario: what really broke, whether the detector alarmed in its newest graded run, and how the agent's answer was graded in each run"
+      head={['Scenario', 'What really broke', ...report.detector.slice(newest).map((s) => `Detector ${s.run.label.toLowerCase()}`), ...report.agent.map((r) => `Agent ${r.run.label.toLowerCase()}`).reverse()]}
     >
       {report.scenarios.map((row) => {
         const truth = `${row.truthService} / ${row.truthCategory}`
@@ -162,7 +170,7 @@ function ScenarioTable({ report }: { report: EvalsReport }) {
               <span className="font-medium text-white">{row.id}</span> {row.name}
             </td>
             <td className={td}>{truth}</td>
-            {row.detector.map((cell, i) => (
+            {row.detector.slice(newest).map((cell, i) => (
               <td key={`detector-${String(i)}`} className={td}>
                 {cell.detected ? (
                   <span className="text-emerald-300">detected, {formatSeconds(cell.seconds)}</span>
@@ -171,7 +179,7 @@ function ScenarioTable({ report }: { report: EvalsReport }) {
                 )}
               </td>
             ))}
-            {row.agent.map((cell, i) => (
+            {[...row.agent].reverse().map((cell, i) => (
               <td key={`agent-${String(i)}`} className={td}>
                 <AgentAnswer cell={cell} />
               </td>
@@ -223,9 +231,11 @@ export function EvalsView({ report }: { report: EvalsReport }) {
           </p>
         </Card>
         <Card title={`Agent names the real root cause (newest: ${agent.run.label}, ${agent.run.date})`}>
-          <Verdict value={agent.correct} target={report.targets.correct} of={of} />
+          <Verdict value={agent.correct} target={report.targets.correct} of={agent.graded} />
           <p className="mt-2 text-sm text-slate-400">
-            Correct means the real service and category, with every cited evidence id present. It named the right service in {agent.rightService} of {of}.
+            {agent.graded < of && `${String(of - agent.graded)} of the ${String(of)} scenarios never ran; the target counts all ${String(of)}. `}
+            Correct means the real service and category, with every cited evidence id present. It named the right service in {agent.rightService} of{' '}
+            {agent.graded}.
           </p>
         </Card>
       </div>
@@ -241,9 +251,10 @@ export function EvalsView({ report }: { report: EvalsReport }) {
 
       <section>
         <h2 className="mb-2 text-lg font-medium text-white">Agent, {report.agent.length} graded runs</h2>
-        <AgentTable runs={report.agent} of={of} />
+        <AgentTable runs={report.agent} />
         <p className="mt-2 text-xs text-slate-400">
-          Run 2 came after fixes designed from run 1's answers, so it is weaker proof than run 1. Both missed the target and are shown as graded.
+          Every run after the first came after fixes designed from earlier answers, so it is weaker proof than run 1. All of them missed the target
+          and are shown as graded. With so few scenarios, one more right answer can be chance.
         </p>
       </section>
 
@@ -255,11 +266,10 @@ export function EvalsView({ report }: { report: EvalsReport }) {
       <section className="max-w-3xl rounded-lg border border-dashed border-slate-700 p-4 text-sm text-slate-400">
         <h2 className="font-medium text-slate-300">Not on this page yet</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Each scenario was graded once per run, not five times: top-1 / top-3 accuracy over repeats comes with Phase 13's harness.</li>
-          <li>Remediation success and end-to-end recovery time: the executor is Phase 10, not built.</li>
+          <li>A benchmark that repeats every scenario on one version of the code. So far only trial runs and one cut short by the free quota exist: evals/RESULTS.md.</li>
+          <li>Recovery after an approved plan: 2 of 3 test faults (target 3 of 3), and 0 of 2 fix pull requests. See agent/results.</li>
           <li>
-            The detector's false-alarm rate over normal days was measured in Phase 8 and missed its target (8.59 % on one more day, target under 5 %):
-            see ADR 0021.
+            The detector's false alarms on a normal day no model had seen: 1.57 % for model-v2 (target under 5 %: met), 7.23 % for model-v1 on the same day. See ADR 0021.
           </li>
         </ul>
       </section>

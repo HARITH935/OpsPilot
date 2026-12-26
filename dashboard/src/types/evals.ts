@@ -9,6 +9,7 @@ export interface RunRef {
   date: string // "2026-12-16"
   url: string
   commit: string | null
+  note: string | null // what to know before comparing it with the others ("C04-C06 never ran")
 }
 
 export interface DetectorSample {
@@ -44,7 +45,7 @@ export interface DetectorCell {
 }
 
 export interface AgentCell {
-  outcome: string // "correct", "wrong", "escalated", "no alert"
+  outcome: string // "correct", "wrong", "escalated", "no alert", "not run"
   service: string | null
   category: string | null
   secondsToConclusion: number | null
