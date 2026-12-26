@@ -1,10 +1,10 @@
 {
   "provenance": {
     "kind": "recording",
-    "capturedAt": "2026-12-17T13:21:17.249171Z",
-    "note": "The graded `chaos` runs committed in the repository: the anomaly detector 3 times and the agent 2 times, each on the same 12 scenarios, each linked below. Wrong answers and missed targets are shown as graded.",
-    "runUrl": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
-    "commit": "2e8cad7"
+    "capturedAt": "2026-12-25T10:03:17.169596Z",
+    "note": "The graded `chaos` runs committed in the repository: the anomaly detector 7 times and the agent 6 times, on the same 12 scenarios, each linked below. Wrong answers and missed targets are shown as graded.",
+    "runUrl": "https://github.com/HARITH935/OpsPilot/actions/runs/51757429024",
+    "commit": "40256a3"
   },
   "targets": {
     "detected": 10,
@@ -17,7 +17,8 @@
         "label": "Sample 1",
         "date": "2026-12-14",
         "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49250332712",
-        "commit": "8b69ca6"
+        "commit": "8b69ca6",
+        "note": null
       },
       "graded": 12,
       "model": {
@@ -36,7 +37,8 @@
         "label": "Sample 2",
         "date": "2026-12-16",
         "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49806040930",
-        "commit": "dba6cb7"
+        "commit": "dba6cb7",
+        "note": null
       },
       "graded": 12,
       "model": {
@@ -55,7 +57,8 @@
         "label": "Sample 3",
         "date": "2026-12-17",
         "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
-        "commit": "2e8cad7"
+        "commit": "2e8cad7",
+        "note": null
       },
       "graded": 12,
       "model": {
@@ -68,6 +71,86 @@
         "detected": 2,
         "medianSeconds": 352.5
       }
+    },
+    {
+      "run": {
+        "label": "Sample 4",
+        "date": "2026-12-18",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50260201359",
+        "commit": "4412a64",
+        "note": null
+      },
+      "graded": 12,
+      "model": {
+        "detected": 11,
+        "medianSeconds": 79.5,
+        "rightService": 4,
+        "noisyBefore": 3
+      },
+      "rules": {
+        "detected": 2,
+        "medianSeconds": 502.5
+      }
+    },
+    {
+      "run": {
+        "label": "Sample 5",
+        "date": "2026-12-22",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51070008904",
+        "commit": "28cc8d7",
+        "note": null
+      },
+      "graded": 12,
+      "model": {
+        "detected": 11,
+        "medianSeconds": 70.2,
+        "rightService": 6,
+        "noisyBefore": 5
+      },
+      "rules": {
+        "detected": 3,
+        "medianSeconds": 384.0
+      }
+    },
+    {
+      "run": {
+        "label": "Sample 6",
+        "date": "2026-12-23",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51315347526",
+        "commit": "4c52ee0",
+        "note": null
+      },
+      "graded": 12,
+      "model": {
+        "detected": 12,
+        "medianSeconds": 71.7,
+        "rightService": 7,
+        "noisyBefore": 3
+      },
+      "rules": {
+        "detected": 2,
+        "medianSeconds": 476.0
+      }
+    },
+    {
+      "run": {
+        "label": "Sample 7",
+        "date": "2026-12-23",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51324848977",
+        "commit": "5d1a0eb",
+        "note": "model-v2, the one in use; the samples before it are model-v1"
+      },
+      "graded": 12,
+      "model": {
+        "detected": 12,
+        "medianSeconds": 76.75,
+        "rightService": 6,
+        "noisyBefore": 8
+      },
+      "rules": {
+        "detected": 3,
+        "medianSeconds": 582.0
+      }
     }
   ],
   "agent": [
@@ -76,7 +159,8 @@
         "label": "Run 1",
         "date": "2026-12-16",
         "url": "https://github.com/HARITH935/OpsPilot/actions/runs/49806040930",
-        "commit": "dba6cb7"
+        "commit": "dba6cb7",
+        "note": null
       },
       "graded": 12,
       "correct": 2,
@@ -99,7 +183,8 @@
         "label": "Run 2",
         "date": "2026-12-17",
         "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50031850023",
-        "commit": "2e8cad7"
+        "commit": "2e8cad7",
+        "note": null
       },
       "graded": 12,
       "correct": 3,
@@ -116,6 +201,102 @@
       "modelCalls": 117,
       "citations": 100,
       "citationsFound": 100
+    },
+    {
+      "run": {
+        "label": "Run 3",
+        "date": "2026-12-18",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/50260201359",
+        "commit": "4412a64",
+        "note": null
+      },
+      "graded": 12,
+      "correct": 3,
+      "target": 8,
+      "alerted": 11,
+      "diagnosed": 9,
+      "escalated": 2,
+      "escalatedGuessRight": 0,
+      "rightService": 7,
+      "medianSecondsToConclusion": 486.3,
+      "incidents": 18,
+      "falseAlarmIncidents": 3,
+      "tokens": 2025375,
+      "modelCalls": 137,
+      "citations": 107,
+      "citationsFound": 107
+    },
+    {
+      "run": {
+        "label": "Run 4",
+        "date": "2026-12-22",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51070008904",
+        "commit": "28cc8d7",
+        "note": "not a valid measure of the agent: the model's free daily quota ran out"
+      },
+      "graded": 12,
+      "correct": 2,
+      "target": 8,
+      "alerted": 11,
+      "diagnosed": 3,
+      "escalated": 8,
+      "escalatedGuessRight": 1,
+      "rightService": 4,
+      "medianSecondsToConclusion": 172.8,
+      "incidents": 16,
+      "falseAlarmIncidents": 2,
+      "tokens": 892483,
+      "modelCalls": 44,
+      "citations": 85,
+      "citationsFound": 85
+    },
+    {
+      "run": {
+        "label": "Run 5",
+        "date": "2026-12-23",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51315347526",
+        "commit": "4c52ee0",
+        "note": null
+      },
+      "graded": 12,
+      "correct": 3,
+      "target": 8,
+      "alerted": 12,
+      "diagnosed": 10,
+      "escalated": 2,
+      "escalatedGuessRight": 0,
+      "rightService": 9,
+      "medianSecondsToConclusion": 189.2,
+      "incidents": 17,
+      "falseAlarmIncidents": 1,
+      "tokens": 3617801,
+      "modelCalls": 161,
+      "citations": 144,
+      "citationsFound": 144
+    },
+    {
+      "run": {
+        "label": "Run 6",
+        "date": "2026-12-25",
+        "url": "https://github.com/HARITH935/OpsPilot/actions/runs/51757429024",
+        "commit": "40256a3",
+        "note": "C04-C06 never ran: their cluster failed during set-up"
+      },
+      "graded": 9,
+      "correct": 4,
+      "target": 8,
+      "alerted": 9,
+      "diagnosed": 9,
+      "escalated": 0,
+      "escalatedGuessRight": 0,
+      "rightService": 7,
+      "medianSecondsToConclusion": 172.65,
+      "incidents": 16,
+      "falseAlarmIncidents": 2,
+      "tokens": 1871848,
+      "modelCalls": 102,
+      "citations": 127,
+      "citationsFound": 127
     }
   ],
   "scenarios": [
@@ -139,6 +320,26 @@
           "detected": true,
           "seconds": 65.3,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 86.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 84.3,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 72.4,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 95.2,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -153,6 +354,30 @@
           "service": "payment-service",
           "category": "config_error",
           "secondsToConclusion": 148.6
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 592.1
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 104.8
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 97.2
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "config_error",
+          "secondsToConclusion": 107.5
         }
       ]
     },
@@ -176,6 +401,26 @@
           "detected": true,
           "seconds": 69.3,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 79.3,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 82.3,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 70.2,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 59.2,
+          "rulesDetected": true
         }
       ],
       "agent": [
@@ -190,6 +435,30 @@
           "service": "inventory-service",
           "category": "dependency_down",
           "secondsToConclusion": 483.6
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 101.5
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 488.6
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "resource_saturation",
+          "secondsToConclusion": 364.9
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "resource_saturation",
+          "secondsToConclusion": 711.7
         }
       ]
     },
@@ -213,6 +482,26 @@
           "detected": true,
           "seconds": 76.3,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 81.3,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 60.4,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 72.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 72.2,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -227,6 +516,30 @@
           "service": "order-service",
           "category": "faulty_release",
           "secondsToConclusion": 146.1
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 110.7
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 608.7
+        },
+        {
+          "outcome": "escalated",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 95.2
+        },
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "transient",
+          "secondsToConclusion": 163.7
         }
       ]
     },
@@ -250,6 +563,26 @@
           "detected": true,
           "seconds": 63.2,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 85.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 67.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 94.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 105.2,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -264,6 +597,30 @@
           "service": "order-service",
           "category": "transient",
           "secondsToConclusion": 81.0
+        },
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "transient",
+          "secondsToConclusion": 445.3
+        },
+        {
+          "outcome": "escalated",
+          "service": "order-service",
+          "category": "code_bug",
+          "secondsToConclusion": 450.1
+        },
+        {
+          "outcome": "escalated",
+          "service": "payment-service",
+          "category": "misconfigured_pool",
+          "secondsToConclusion": 277.1
+        },
+        {
+          "outcome": "not run",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
         }
       ]
     },
@@ -287,6 +644,26 @@
           "detected": true,
           "seconds": 76.2,
           "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 68.1,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 74.2,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 73.1,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 64.2,
+          "rulesDetected": true
         }
       ],
       "agent": [
@@ -301,6 +678,30 @@
           "service": "order-service",
           "category": "faulty_release",
           "secondsToConclusion": 614.6
+        },
+        {
+          "outcome": "correct",
+          "service": "order-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 486.3
+        },
+        {
+          "outcome": "escalated",
+          "service": "order-service",
+          "category": "code_bug",
+          "secondsToConclusion": 676.5
+        },
+        {
+          "outcome": "correct",
+          "service": "order-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 784.1
+        },
+        {
+          "outcome": "not run",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
         }
       ]
     },
@@ -324,6 +725,26 @@
           "detected": true,
           "seconds": 84.5,
           "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 81.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 58.6,
+          "rulesDetected": true
+        },
+        {
+          "detected": true,
+          "seconds": 71.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 97.4,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -338,6 +759,30 @@
           "service": "order-service",
           "category": "misconfigured_pool",
           "secondsToConclusion": 554.3
+        },
+        {
+          "outcome": "escalated",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 239.0
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 232.1
+        },
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "transient",
+          "secondsToConclusion": 303.4
+        },
+        {
+          "outcome": "not run",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
         }
       ]
     },
@@ -361,6 +806,26 @@
           "detected": true,
           "seconds": 67.1,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 106.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 23.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 8.6,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 339.2,
+          "rulesDetected": true
         }
       ],
       "agent": [
@@ -375,6 +840,30 @@
           "service": "inventory-service",
           "category": "code_bug",
           "secondsToConclusion": 102.8
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "code_bug",
+          "secondsToConclusion": 124.7
+        },
+        {
+          "outcome": "wrong",
+          "service": "order-service",
+          "category": "transient",
+          "secondsToConclusion": 70.3
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "code_bug",
+          "secondsToConclusion": 80.5
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "dependency_down",
+          "secondsToConclusion": null
         }
       ]
     },
@@ -398,6 +887,26 @@
           "detected": true,
           "seconds": 72.2,
           "rulesDetected": false
+        },
+        {
+          "detected": false,
+          "seconds": null,
+          "rulesDetected": false
+        },
+        {
+          "detected": false,
+          "seconds": null,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 66.4,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 238.3,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -412,6 +921,30 @@
           "service": "inventory-service",
           "category": "transient",
           "secondsToConclusion": null
+        },
+        {
+          "outcome": "no alert",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
+        },
+        {
+          "outcome": "no alert",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": null
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "dependency_down",
+          "secondsToConclusion": 284.0
+        },
+        {
+          "outcome": "correct",
+          "service": "inventory-service",
+          "category": "resource_saturation",
+          "secondsToConclusion": 229.5
         }
       ]
     },
@@ -435,6 +968,26 @@
           "detected": true,
           "seconds": 60.1,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 66.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 65.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 50.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 60.2,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -449,6 +1002,30 @@
           "service": "redis",
           "category": "dependency_down",
           "secondsToConclusion": 68.4
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 84.2
+        },
+        {
+          "outcome": "escalated",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 366.2
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 78.1
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "dependency_down",
+          "secondsToConclusion": 116.4
         }
       ]
     },
@@ -472,6 +1049,26 @@
           "detected": true,
           "seconds": 76.1,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 79.5,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 83.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 65.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 71.4,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -486,6 +1083,30 @@
           "service": "api-gateway",
           "category": "config_error",
           "secondsToConclusion": 101.9
+        },
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 110.2
+        },
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 240.8
+        },
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 189.2
+        },
+        {
+          "outcome": "correct",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 115.8
         }
       ]
     },
@@ -509,6 +1130,26 @@
           "detected": true,
           "seconds": 65.1,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 67.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 70.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 74.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 73.2,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -523,6 +1164,30 @@
           "service": null,
           "category": null,
           "secondsToConclusion": 76.5
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 91.1
+        },
+        {
+          "outcome": "escalated",
+          "service": null,
+          "category": null,
+          "secondsToConclusion": 151.7
+        },
+        {
+          "outcome": "wrong",
+          "service": "api-gateway",
+          "category": "config_error",
+          "secondsToConclusion": 85.8
+        },
+        {
+          "outcome": "wrong",
+          "service": "inventory-service",
+          "category": "transient",
+          "secondsToConclusion": 226.8
         }
       ]
     },
@@ -546,6 +1211,26 @@
           "detected": true,
           "seconds": 68.1,
           "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 70.3,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 73.2,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 73.1,
+          "rulesDetected": false
+        },
+        {
+          "detected": true,
+          "seconds": 80.3,
+          "rulesDetected": false
         }
       ],
       "agent": [
@@ -560,6 +1245,30 @@
           "service": "payment-service",
           "category": "config_error",
           "secondsToConclusion": 147.2
+        },
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 614.6
+        },
+        {
+          "outcome": "escalated",
+          "service": "payment-service",
+          "category": "external_dependency",
+          "secondsToConclusion": 403.4
+        },
+        {
+          "outcome": "wrong",
+          "service": "payment-service",
+          "category": "faulty_release",
+          "secondsToConclusion": 601.3
+        },
+        {
+          "outcome": "correct",
+          "service": "payment-service",
+          "category": "external_dependency",
+          "secondsToConclusion": 270.9
         }
       ]
     }
