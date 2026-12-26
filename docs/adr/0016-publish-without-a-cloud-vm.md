@@ -121,3 +121,7 @@ chance), and if a card is required, fall back to CI for the heavy steps as Phase
   Recorded here so that a card arriving later does not quietly restore a plan that no longer fits.
 - **Phase 6 is unaffected and continues as planned** — this ADR changes nothing about the work in progress on
   `feat/6.1a-metrics-stack`.
+
+## Note, 2026-12-26: no demo video
+The Phase 14 demo video was dropped. Two consequences above mention it and no longer apply. The recorded incidents on the
+public page and the CI logs are what show the platform working. The decision itself is unchanged.
