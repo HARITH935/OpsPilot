@@ -1,17 +1,16 @@
 import type { Route } from '../../lib/router'
-import { CATEGORIES } from '../categories'
+import { categoryOf } from '../categories'
 import { CategoryLinks } from '../CategoryLinks'
 import { Shelf } from './Shelf'
 
+// All products, under the band with the page's title (Hero), or those of one category
 export function Home({ route }: { route: Extract<Route, { page: 'home' }> }) {
-  const category = CATEGORIES.find(({ id }) => id === route.category)
+  const category = categoryOf(route)
   return (
     <>
-      <h1 className="text-title lg:text-title-wide">{category?.name ?? 'Desk gear, fast'}</h1>
-      <CategoryLinks route={route} look="chips" className="-mx-4 mt-4 sm:hidden" />
-      <div className="mt-6 sm:mt-8">
-        <Shelf choose={(products) => (category ? products.filter(({ sku }) => category.skus.includes(sku)) : products)} nothing={null} />
-      </div>
+      {category !== undefined && <h1 className="mb-4 text-title sm:mb-8 lg:text-title-wide">{category.name}</h1>}
+      <CategoryLinks route={route} look="chips" className="-mx-4 mb-4 sm:hidden" />
+      <Shelf choose={(products) => (category ? products.filter(({ sku }) => category.skus.includes(sku)) : products)} nothing={null} />
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/button'
@@ -17,11 +18,11 @@ import { Delivered } from '../Delivered'
 import { LinkButton } from '../LinkButton'
 import { Notice } from '../Notice'
 import { OrderItems } from '../OrderItems'
+import { ParcelBox } from '../ParcelBox'
 import { REPLAY_LABEL } from '../RecruiterBand'
 import { StepList } from '../StepList'
 import { isUnclear, stepsOf, whereItEnded } from '../steps'
 import { LOST_TOUCH, PENDING, shortNumber, SLOW, WHY_CANCELLED } from '../texts'
-import { Trouble } from '../Trouble'
 
 const TO_MY_ORDERS = (
   <LinkButton to={{ page: 'orders' }} secondary>
@@ -51,7 +52,7 @@ export function OrderPage({ id }: { id: string }) {
       <h1 className="text-title lg:text-title-wide">Order {shortNumber(id)}</h1>
       <p className="mt-2 mb-6 text-muted tabular-nums sm:mb-8">{order === null ? 'Looking for your order…' : `Placed ${showDay(order.createdAt)}`}</p>
       <Card className="gap-0 overflow-hidden p-0">
-        <HowItGoes order={order} state={state} askAgain={askAgain} />
+        {order !== null && <HowItGoes order={order} state={state} askAgain={askAgain} />}
         <div className="grid gap-6 p-4 sm:p-8">
           {order !== null && <StepList steps={steps} {...(recruiter ? { note: toldOf } : {})} />}
           {order === null && state === 'following' && (
@@ -98,44 +99,45 @@ function Total({ order: { totalAmount, status } }: { order: Order }) {
   return status === 'PENDING' ? <span className="text-muted">Working out your total…</span> : <span>—</span>
 }
 
-function HowItGoes({ order, state, askAgain }: { order: Order | null; state: Following['state']; askAgain: () => void }) {
-  if (order?.status === 'CANCELLED') {
-    return (
-      <Trouble title="Order cancelled." body={WHY_CANCELLED[order.cancelReason ?? 'TIMEOUT']} className="max-w-none rounded-none sm:p-8">
-        <PutBack items={order.items} />
-        {TO_MY_ORDERS}
-      </Trouble>
-    )
-  }
-  if (order?.status === 'CONFIRMED') {
-    return (
-      <Calm title="Order confirmed." body={TEXT.confirmed} className="bg-mist-blue">
-        <LinkButton to={HOME}>Continue shopping</LinkButton>
-      </Calm>
-    )
-  }
-  if (state === 'slow' || state === 'lost-touch') {
-    return (
-      <Calm {...(state === 'slow' ? SLOW : LOST_TOUCH)}>
-        <Button onClick={askAgain}>Check again</Button>
-        {TO_MY_ORDERS}
-      </Calm>
-    )
-  }
-  return order !== null && <Calm {...PENDING} />
-}
-
-// Read out when it changes, and only then: not with every question the page asks
-function Calm({ title, body, className, children }: { title: string; body: string; className?: string; children?: ReactNode }) {
+// The words and the parcel beside them. The parcel stays the same one all the way, so it can move from each step to the next
+function HowItGoes({ order, state, askAgain }: { order: Order; state: Following['state']; askAgain: () => void }) {
+  const { status, cancelReason, items, progress } = order
+  const pending = status === 'PENDING'
+  const { title, body, buttons } = wordsFor(order, state, askAgain)
   return (
-    <div className={cn('flex flex-wrap items-center justify-between gap-4 bg-mist-tint p-4 sm:px-8 sm:py-6', className)}>
-      <div aria-live="polite">
-        <h2 className="text-heading leading-[1.3]">{title}</h2>
+    <div
+      className={cn(
+        'grid grid-cols-[1fr_112px] items-center gap-4 p-4 transition-colors duration-300 sm:grid-cols-[1fr_216px] sm:gap-x-8 sm:px-8 sm:py-6',
+        pending ? 'bg-mist-tint' : status === 'CONFIRMED' ? 'bg-mist-blue' : 'bg-rust-tint',
+      )}
+    >
+      {/* Read out when it changes, and only then: not with every question the page asks */}
+      <div key={status === 'CANCELLED' ? 'trouble' : 'fine'} {...(status === 'CANCELLED' ? { role: 'alert' } : { 'aria-live': 'polite' })} className={cn(buttons === undefined ? 'sm:row-span-2' : 'sm:self-end')}>
+        <h2 className={cn('flex items-start gap-2 text-heading leading-[1.3]', status === 'CANCELLED' && 'text-rust')}>
+          {status === 'CANCELLED' && <TriangleAlert aria-hidden="true" className="mt-[3px] size-[20px] shrink-0" />}
+          {title}
+        </h2>
         <p className="mt-1">{body}</p>
       </div>
-      {children !== undefined && <div className="flex flex-wrap gap-3">{children}</div>}
+      <ParcelBox
+        step={status === 'CONFIRMED' ? 4 : (progress ?? 1)}
+        working={pending && progress === undefined && state === 'following'}
+        cancelled={status === 'CANCELLED' ? (cancelReason ?? 'TIMEOUT') : null}
+        items={items}
+        className="w-full sm:row-span-2"
+      />
+      {buttons !== undefined && <div className="col-span-2 flex flex-wrap gap-3 sm:col-span-1 sm:self-start">{buttons}</div>}
     </div>
   )
+}
+
+function wordsFor(order: Order, state: Following['state'], askAgain: () => void): { title: string; body: string; buttons?: ReactNode } {
+  if (order.status === 'CANCELLED') {
+    return { title: 'Order cancelled.', body: WHY_CANCELLED[order.cancelReason ?? 'TIMEOUT'], buttons: <><PutBack items={order.items} />{TO_MY_ORDERS}</> }
+  }
+  if (order.status === 'CONFIRMED') return { title: 'Order confirmed.', body: TEXT.confirmed, buttons: <LinkButton to={HOME}>Continue shopping</LinkButton> }
+  if (state === 'slow' || state === 'lost-touch') return { ...(state === 'slow' ? SLOW : LOST_TOUCH), buttons: <><Button onClick={askAgain}>Check again</Button>{TO_MY_ORDERS}</> }
+  return PENDING
 }
 
 function PutBack({ items }: { items: OrderItem[] }) {

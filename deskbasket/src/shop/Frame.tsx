@@ -12,8 +12,8 @@ import { RecruiterBand } from './RecruiterBand'
 import { ShopFoot } from './ShopFoot'
 import { TroubleBanner } from './TroubleBanner'
 
-// What every page of the shop has around it
-export function Frame({ route, children }: { route: Route; children: ReactNode }) {
+// What every page of the shop has around it. `hero`: a band across the whole width, above the rest of the page
+export function Frame({ route, hero, children }: { route: Route; hero?: ReactNode; children: ReactNode }) {
   const main = useMotion<HTMLElement>((element, gsap) => {
     gsap.from(element, { opacity: 0, duration: 0.2, ease: 'power1.out', clearProps: 'opacity' })
   }, route.page)
@@ -33,8 +33,9 @@ export function Frame({ route, children }: { route: Route; children: ReactNode }
       <Header route={route} />
       <RecruiterBand />
       <TroubleBanner />
-      <main ref={main} id="content" tabIndex={-1} className="mx-auto w-full max-w-[1168px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
-        {children}
+      <main ref={main} id="content" tabIndex={-1} className="flex-1">
+        {hero}
+        <div className="mx-auto w-full max-w-[1168px] px-4 py-6 sm:px-6 sm:py-8">{children}</div>
       </main>
       <ShopFoot />
       <div className="sticky bottom-0 z-20">

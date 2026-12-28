@@ -4,8 +4,9 @@ import { useProductName } from '../data/catalogue'
 import { useMyOrders } from '../data/myOrders'
 import { useStorageBlocked } from '../data/storage'
 import { HOME, navigate, parseRoute, placeOnPage, rememberPlace, useHash, type Route } from '../lib/router'
-import { CATEGORIES } from './categories'
+import { categoryOf } from './categories'
 import { Frame } from './Frame'
+import { Hero } from './Hero'
 import { LinkButton } from './LinkButton'
 import { Notice } from './Notice'
 import { CartPage } from './pages/CartPage'
@@ -61,7 +62,7 @@ function PageOf({ route }: { route: Route }) {
 // What the browser's tab says
 function useTitle(route: Route): void {
   const product = useProductName(route.page === 'product' ? route.sku : '')
-  const category = route.page === 'home' ? CATEGORIES.find(({ id }) => id === route.category)?.name : undefined
+  const category = categoryOf(route)?.name
   const mine = useMyOrders().some(({ order }) => route.page === 'order' && order.id === route.id)
   const title = product ?? category ?? (route.page === 'order' && mine ? `Order ${shortNumber(route.id)}` : TITLES[route.page])
   useEffect(() => {
@@ -112,7 +113,7 @@ export function App() {
     )
   }
   return (
-    <Frame route={route}>
+    <Frame route={route} hero={route.page === 'home' && categoryOf(route) === undefined && <Hero />}>
       <PageOf route={route} />
     </Frame>
   )
