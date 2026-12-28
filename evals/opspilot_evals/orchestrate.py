@@ -1,5 +1,5 @@
-"""The steps of `run_all.py`: plan, dispatch, collect, report. Every call to GitHub goes through one function, `gh`,
-which a test replaces, so nothing here is ever tested against (or spends quota on) the real thing.
+"""The steps of `run_all.py`: plan, dispatch, next, collect, report. Every call to GitHub goes through one function,
+`gh`, which a test replaces, so nothing here is ever tested against (or spends quota on) the real thing.
 
 The injection itself is not here: the `chaos` workflow already injects each scenario, waits for the incident, collects
 the state and reverts (B7's loop). A benchmark run is one dispatch of it with grade=true.
@@ -11,9 +11,10 @@ import json
 import shutil
 import tempfile
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from opspilot_evals import metrics, report
 from opspilot_evals.runs import (
@@ -30,6 +31,11 @@ Gh = Callable[[list[str]], str]  # takes the arguments after `gh`, returns what 
 TOKENS_PER_RUN = 2_150_000  # the mean of 11.3's two graded runs (2.48 M with memory, 1.81 M without): an estimate
 HOURS_PER_RUN = 1.5  # one graded `chaos` run, its four clusters side by side (11.3: about 1.5 h)
 WORKFLOW = "chaos.yml"
+
+# The benchmark as approved on 2026-12-28 (ADR 0036 addendum 2)
+RUNS_PER_CONFIG = 5  # clean runs wanted per setting
+RUNS_APPROVED = 10  # started in all, the ones the quota cut short included; more needs a new yes
+GEMINI_DAY = ZoneInfo("America/Los_Angeles")  # the free quota's day starts at midnight there
 
 
 def real_gh(args: list[str]) -> str:
@@ -78,6 +84,52 @@ def dispatch(config: str, ref: str, go: bool, gh: Gh = real_gh) -> str:
     if busy:
         raise RuntimeError(f"a dispatched chaos run is still going ({busy}): wait for it, then dispatch")
     return gh(args).strip() or "dispatched"
+
+
+def final_branch(config: str) -> str:
+    """Both settings' branches are at the frozen commit. GitHub doesn't say which inputs a run was started with, but it
+    does say from which branch, so the branch tells the setting."""
+    return f"bench/final-{config}"
+
+
+def _gemini_day(created_at: str) -> date:
+    return datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(GEMINI_DAY).date()
+
+
+def _is_clean(run_id: str, config: str, gh: Gh) -> bool:
+    """A finished run that counts: it was graded, and no incident was cut short by the free quota."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            folder = collect(run_id, config, "benchmark", Path(tmp), gh=gh)
+        except ValueError:  # no grades: cancelled, or it broke before the grading
+            return False
+        return json.loads((folder / "meta.json").read_text())["incidents_with_429"] == 0
+
+
+def next_run(go: bool, now: datetime, gh: Gh = real_gh) -> str:
+    """Today's benchmark run, if one is due: one per Gemini day, RUNS_APPROVED in all, and the setting with fewer clean
+    runs first. Says what it did, or why it did nothing."""
+    runs: dict[str, list[dict[str, Any]]] = {}
+    for config in CONFIGS:
+        listed = gh(
+            ["run", "list", "--workflow", WORKFLOW, "--branch", final_branch(config), "--event", "workflow_dispatch"]
+            + ["--limit", "50", "--json", "databaseId,status,createdAt"]
+        )
+        runs[config] = json.loads(listed or "[]")
+    started = [run for of_config in runs.values() for run in of_config]
+    if any(run["status"] != "completed" for run in started):
+        return "nothing started: a benchmark run is still going"
+    if len(started) >= RUNS_APPROVED:
+        return f"nothing started: all {RUNS_APPROVED} approved runs have been made"
+    if any(_gemini_day(run["createdAt"]) == now.astimezone(GEMINI_DAY).date() for run in started):
+        return "nothing started: today's free quota already went into a benchmark run"
+    clean = {config: sum(_is_clean(str(r["databaseId"]), config, gh) for r in runs[config]) for config in CONFIGS}
+    so_far = ", ".join(f"{config} {clean[config]} clean of {len(runs[config])}" for config in CONFIGS)
+    missing = [config for config in CONFIGS if clean[config] < RUNS_PER_CONFIG]
+    if not missing:
+        return f"nothing started: the benchmark is complete ({so_far})"
+    config = min(missing, key=lambda c: (clean[c], len(runs[c])))
+    return f"{config} is next ({so_far}): {dispatch(config, final_branch(config), go, gh)}"
 
 
 def collect(run_id: str, config: str, kind: str, results_dir: Path, note: str = "", gh: Gh = real_gh) -> Path:

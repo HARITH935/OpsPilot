@@ -1,0 +1,38 @@
+# Phase 13's benchmark (ADR 0036 addendum 2): one graded run a day, by itself, until the ten approved ones are made.
+# Each is a normal run of the `chaos` workflow with grade=true (about 1.5 h, up to 3.2 M of the day's about 4.3 M free
+# Gemini tokens), from the branch of its setting at the frozen commit. `run_all.py next` decides: nothing while a run is
+# going, nothing twice a day, never more than ten. Delete this file when the benchmark is closed.
+name: benchmark
+
+on:
+  schedule:
+    - cron: "20 8 * * *"    # Gemini's free day has just begun (midnight in California is 08:00 UTC in winter)
+    - cron: "20 14 * * *"   # a second try, e.g. when another run was still going at the first; it never makes a second run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # start the chaos workflow, and read the finished runs' grades
+
+concurrency:
+  group: benchmark
+
+jobs:
+  next:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: evals/uv.lock
+      - name: Today's run, if one is due
+        working-directory: evals
+        shell: bash   # with pipefail: a failure of run_all.py isn't hidden by tee
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv sync --locked --no-default-groups
+          uv run --no-sync python run_all.py next --go | tee -a "$GITHUB_STEP_SUMMARY"

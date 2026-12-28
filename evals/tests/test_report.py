@@ -58,3 +58,17 @@ def test_degraded_runs_get_their_own_section_apart_from_the_headline(results):
     assert "## Degraded runs (kept, not in the headline)" in text
     assert text.index("## Benchmark") < text.index("## Degraded runs")
     assert "No benchmark run has been made yet." in text  # the only run is degraded: the headline stays empty
+
+
+def test_runs_of_an_earlier_version_are_shown_apart_and_say_when_the_quota_ran_out(results):
+    make_run(results, "1", kind="earlier", commit="old", config="memory-off")
+    make_run(results, "2", kind="earlier", commit="old", config="memory-on", incidents_with_429=6)
+    make_run(results, "3", commit="new")
+    runs = load_all(results)
+    aggregated = aggregate(runs)
+    text = render(aggregated, runs)
+    assert aggregated["benchmark"]["memory-on"]["run_ids"] == ["3"]  # the headline is the final version only
+    assert aggregated["memory_ablation"] is None  # no comparison across versions
+    earlier = text[text.index("## Runs of an earlier version") :]
+    assert "during 2, so these numbers measure the quota" in earlier
+    assert not any("needs another run" in w for w in aggregated["warnings"])  # nothing is owed for an old version

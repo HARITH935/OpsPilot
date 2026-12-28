@@ -5,6 +5,8 @@
                                                                dry run: prints the command it would run
   uv run python run_all.py dispatch --config memory-on --ref main --go
                                                                really dispatches ONE graded run (spends Gemini quota)
+  uv run python run_all.py next [--go]                         today's run of the ten approved ones, if one is due
+                                                               (the benchmark workflow does this every morning)
   uv run python run_all.py collect --run-id 123 --config memory-on --kind benchmark
   uv run python run_all.py report [--price-per-mtok 0.3]
 
@@ -15,9 +17,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
-from opspilot_evals.orchestrate import collect, dispatch, plan, write_report
+from opspilot_evals.orchestrate import collect, dispatch, next_run, plan, write_report
 from opspilot_evals.runs import CONFIGS, KINDS
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ref", required=True, help="the branch or tag to run: the frozen commit's")
     p.add_argument("--go", action="store_true", help="really dispatch: this spends Gemini quota")
 
+    p = sub.add_parser("next", help="start today's benchmark run, if one is due (dry run unless --go)")
+    p.add_argument("--go", action="store_true", help="really dispatch: this spends Gemini quota")
+
     p = sub.add_parser("collect", help="store a finished graded run")
     p.add_argument("--run-id", required=True)
     p.add_argument("--config", required=True, choices=CONFIGS)
@@ -53,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{key}: {value}")
         elif args.command == "dispatch":
             print(dispatch(args.config, args.ref, args.go))
+        elif args.command == "next":
+            print(next_run(args.go, datetime.now(UTC)))
         elif args.command == "collect":
             print(f"stored: {collect(args.run_id, args.config, args.kind, RESULTS, args.note)}")
         else:

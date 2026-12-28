@@ -1,0 +1,10 @@
+{
+ "run_id": "51596629233",
+ "config": "memory-off",
+ "kind": "earlier",
+ "commit": "fb319aafbd52f6e351c8cf83e542580b3166fc6b",
+ "date": "2026-12-24",
+ "note": "batch 2, frozen commit fb319aa",
+ "conclusion": "success",
+ "incidents_with_429": 0
+}

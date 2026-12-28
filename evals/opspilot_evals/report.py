@@ -124,6 +124,23 @@ def render(aggregate: dict[str, Any], runs: list[Run]) -> str:
         ]
         for config, stats in degraded.items():
             out += _headline(config, stats)
+    earlier = aggregate.get("earlier") or {}
+    if earlier:
+        out += [
+            "## Runs of an earlier version (not the benchmark)",
+            "",
+            "Made before the detector and the agent were changed; the benchmark then started again on the final version"
+            " (ADR 0036 addendum 2). Shown for the record, never mixed into the numbers above.",
+            "",
+        ]
+        for config, stats in earlier.items():
+            out += _headline(config, stats)
+            if stats["runs_with_429"]:
+                out += [
+                    f"Gemini answered 429 (the free quota ran out) during {', '.join(stats['runs_with_429'])}, so these"
+                    " numbers measure the quota as much as the agent.",
+                    "",
+                ]
     if pilot:
         out += [
             "## Pilot runs (not the benchmark)",

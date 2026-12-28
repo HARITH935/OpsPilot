@@ -8,7 +8,7 @@ Definitions, fixed before any benchmark run:
   static rules, graded on the same runs.
 - a run in which the model made no call at all (a 429 from Gemini, the kill switch) says nothing about the agent: it
   counts for the detector and is left out of the agent's numbers, and is listed as a warning, never silently dropped.
-- only kind "benchmark" runs are headline numbers; "pilot" runs are shown apart.
+- only kind "benchmark" runs are headline numbers; "earlier" and "pilot" runs are shown apart.
 
 Amended after the first benchmark run (ADR 0036 addendum 1; the run showed the first rule measured the quota):
 - a benchmark run in which any incident got a Gemini 429 is "degraded": kept and shown, left out of the headline.
@@ -173,6 +173,7 @@ def config_stats(runs: list[Run], price_per_mtok: float | None = None) -> dict[s
         "commits": sorted({r.commit for r in runs}),
         "runs": len(runs),
         "runs_with_model": len(used),
+        "runs_with_429": [r.run_id for r in runs if r.incidents_with_429 > 0],
         "agent": _agent(used),
         "detector": _detector(runs),
         "cost": _cost(used, price_per_mtok),
@@ -191,11 +192,12 @@ def _verdict(on: dict[str, Any], off: dict[str, Any]) -> str:
 
 
 def aggregate(runs: list[Run], price_per_mtok: float | None = None) -> dict[str, Any]:
-    """Everything RESULTS.md shows. Benchmark runs and pilot runs are kept apart; only benchmarks are the headline."""
+    """Everything RESULTS.md shows. The three kinds of run are kept apart; only benchmark runs are the headline."""
     groups: dict[tuple[str, str], list[Run]] = defaultdict(list)
     for run in runs:
         groups[(effective_kind(run), run.config)].append(run)
-    out: dict[str, Any] = {"benchmark": {}, "degraded": {}, "pilot": {}, "warnings": [], "memory_ablation": None}
+    out: dict[str, Any] = {"benchmark": {}, "degraded": {}, "earlier": {}, "pilot": {}}
+    out |= {"warnings": [], "memory_ablation": None}
     for (kind, config), group in sorted(groups.items()):
         out[kind][config] = config_stats(group, price_per_mtok)
     warnings: list[str] = out["warnings"]
@@ -230,5 +232,5 @@ def aggregate(runs: list[Run], price_per_mtok: float | None = None) -> dict[str,
             ),
         }
     if not bench:
-        warnings.append("no benchmark run yet (a clean one): every number below is from degraded or pilot runs")
+        warnings.append("no benchmark run yet (a clean one): every number below is from other runs")
     return out
