@@ -48,6 +48,7 @@ data/raw/
 # ───────── Node / Vite ─────────
 node_modules/
 dashboard/dist/
+dashboard/live-results/
 *.tsbuildinfo
 npm-debug.log*
 .vite/

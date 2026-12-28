@@ -34,12 +34,13 @@ SAMPLE = 30  # seconds between two logged signal values, while waiting and while
 
 
 class Watcher(Protocol):
-    """Phase 10's stand-in for the admin (opspilot_chaos/remediation.py), asked every SAMPLE s while the fault is in."""
+    """Asked every SAMPLE s while the fault is in, so it stays in longer than its `duration`: Phase 10's stand-in for
+    the admin (opspilot_chaos/remediation.py), and the live lab's "has somebody repaired it?" (live.py, 12.7)."""
 
-    record: Remediation
+    record: Remediation | None  # what the stand-in answered; None: nobody answers plans here
 
     def check(self) -> bool:
-        """True once the agent's verdict is in: the fault may go."""
+        """True once the fault may go: the agent's verdict is in, or somebody repaired it."""
         ...
 
 
@@ -66,6 +67,12 @@ class Result(BaseModel):
     # Phase 10's acceptance (--remediate): the agent's plan, the stand-in's answer and the agent's verdict. Not part
     # of `passed`: whether the agent fixed the fault is a result to report, not the lab's own failure
     remediation: Remediation | None = None
+
+    @classmethod
+    def begin(cls, scenario: Scenario) -> Result:
+        """An empty result. The runner fills it in as the run goes, so whoever holds it can follow the run live."""
+        truth = scenario.ground_truth
+        return cls(id=scenario.id, root_service=truth.root_service, category=truth.category, started_at=_utc())
 
 
 def _deployments(scenario: Scenario) -> list[str]:
@@ -98,7 +105,7 @@ class Runner:
         cluster: Cluster,
         prometheus: Prometheus,
         traffic: Traffic,
-        order_once: Callable[[], str],
+        order_once: Callable[[], str] | None,  # None: recovered = everything rolled out and ready, no order placed
         *,
         quiet_wait: float = 180,  # seconds the signal may take to settle before the fault
         recover_timeout: float = 300,  # seconds for rollouts + an order after the revert
@@ -127,9 +134,9 @@ class Runner:
 
     # ── the steps ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    def run(self, scenario: Scenario) -> Result:
-        truth = scenario.ground_truth
-        result = Result(id=scenario.id, root_service=truth.root_service, category=truth.category, started_at=_utc())
+    def run(self, scenario: Scenario, result: Result | None = None) -> Result:
+        """One scenario, start to end. Pass a `Result.begin(...)` of your own to follow the run while it goes."""
+        result = result or Result.begin(scenario)
         try:
             safety.check(scenario)
         except safety.NotAllowed as e:
@@ -213,6 +220,9 @@ class Runner:
         if waiting:
             result.errors.append(f"not recovered within {self.recover_timeout:g} s: {', '.join(waiting)}")
             return
+        if self.order_once is None:
+            result.seconds_to_recover = round(self.now() - start, 1)
+            return
         while True:
             result.order_after = self.order_once()
             if result.order_after == "CONFIRMED" or self.now() - start >= self.recover_timeout:
@@ -270,7 +280,7 @@ class Runner:
     def _hold(self, scenario: Scenario, result: Result, watcher: Watcher | None = None) -> None:
         """Leaves the fault on for `duration` seconds (or the run's longer hold), noting the signal every SAMPLE
         seconds: a real fault keeps it up, a one-off spike (e.g. a new pod's slow start) doesn't. With a watcher, on
-        until it has the agent's verdict, at most `watch_at_most` seconds."""
+        until it says the fault may go, at most `watch_at_most` seconds."""
         result.held_seconds = duration = max(float(scenario.duration), self.hold_at_least)
         limit = duration if watcher is None else max(duration, self.watch_at_most)
         done = watcher is None
@@ -285,11 +295,11 @@ class Runner:
             if watcher is not None and not done:
                 try:
                     done = watcher.check()
-                except Exception as e:  # noqa: BLE001 (the agent or the gateway blinked: ask again next round)
-                    self.log(f"      (the agent's incidents: {type(e).__name__}: {e})")
+                except Exception as e:  # noqa: BLE001 (what it asked blinked: ask again next round)
+                    self.log(f"      (may it go? no answer: {type(e).__name__}: {e})")
         result.held_seconds = held
         if not done:
-            self.log(f"      no verdict from the agent within {limit:g} s: the fault goes now")
+            self.log(f"      still in after {limit:g} s, the longest it may stay: the fault goes now")
 
     def _apply(self, scenario_id: str, number: int, action: Action) -> Callable[[], None]:
         """Does one action and returns how to undo exactly it."""

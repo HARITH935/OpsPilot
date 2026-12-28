@@ -153,3 +153,10 @@ export function mergeLinks(links: CallLink[], placed: Placed[]): MergedLink[] {
   }
   return [...pairs.values()].map(({ from, to, calls, forward, back }) => ({ from, to, calls, both: forward && back }))
 }
+
+// Which side of each box an arrow uses, on a map placed by `layout`. Between columns: right to left. Inside a column:
+// top to bottom between neighbours, else `round` the right side, clear of the boxes in between.
+export function arrowSides(from: Placed, to: Placed): { source: 'r' | 'b'; target: 'l' | 't' | 'r'; round: boolean } {
+  if (from.x !== to.x) return { source: 'r', target: 'l', round: false }
+  return Math.abs(from.y - to.y) <= ROW ? { source: 'b', target: 't', round: false } : { source: 'r', target: 'r', round: true }
+}

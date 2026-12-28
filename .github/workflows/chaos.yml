@@ -17,9 +17,12 @@
 # Step 10.4c (ADR 0033 addendum 1): the remediate button takes its scenarios (C02 C03 for the fix pull requests); its
 # clusters run in the job `remediate`, whose token may push a branch and open a pull request: only the executor gets
 # it. Every cluster's steps are in chaos-lab.yml, called by `chaos` (read-only) and `remediate`.
-# Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/k8s/, the shoppers
-# in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, the agent's report and
-# grading, this file, the tools script), and by hand (Actions → chaos → Run workflow).
+# Step 12.7 (ADR 0040): by hand with "live" ticked, "Break it yourself" in a real browser: a visitor breaks the shop on
+# the Chaos Lab page, the agent (Gemini on) finds out, an admin approves its plan on the incident's page. Every ordinary
+# run also installs the Chaos API behind that button and breaks something through it, without a browser or a model.
+# Runs on pull requests and pushes to main that can change it (chaos/, deploy/k3s/chaos-*, deploy/helm/chaos-api/,
+# deploy/k8s/, the shoppers in loadgen/, the lab's values-chaos.yaml, the detector's code, image, chart and scripts, the
+# agent's report and grading, this file, the tools script), and by hand (Actions → chaos → Run workflow).
 name: chaos
 
 on:
@@ -49,6 +52,10 @@ on:
         description: "With remediate: the scenarios (10.6: C01 C05 C07; 10.4c's fix pull requests: C02 C03)"
         type: string
         default: "C01 C05 C07"
+      live:
+        description: "\"Break it yourself\" in a real browser (12.7; Gemini on): a visitor breaks the shop on the page, an admin approves the fix (~1 h)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,11 +84,12 @@ jobs:
           GRADE: ${{ inputs.grade }}
           REMEDIATE: ${{ inputs.remediate }}
           REMEDIATE_SCENARIOS: ${{ inputs.remediate_scenarios }}   # typed by hand: checked below, used only as data
+          LIVE: ${{ inputs.live }}
         run: |
           # The clusters: one called "chaos" (its check keeps that name), four when grading the detector (ADR 0023),
           # one per scenario for Phase 10's acceptance (a fault held until the verdict can take 30 min)
-          if [ "$GRADE" = true ] && [ "$REMEDIATE" = true ]; then
-            echo "::error::tick one of grade and remediate: each needs its own clusters"; exit 1
+          if [ "$(printf '%s\n' "$GRADE" "$REMEDIATE" "$LIVE" | grep -c '^true$')" -gt 1 ]; then
+            echo "::error::tick one of grade, remediate and live: each needs its own clusters"; exit 1
           fi
           echo "remediate=${REMEDIATE:-false}" >> "$GITHUB_OUTPUT"
           if [ "$GRADE" = true ]; then
@@ -95,6 +103,9 @@ jobs:
             done
             if (( ${#ids[@]} == 0 || ${#ids[@]} > 4 )); then echo "::error::1 to 4 scenarios, one cluster each"; exit 1; fi
             echo "groups=$(printf '%s\n' "${ids[@]}" | sort -u | jq -Rnc '[inputs | {name: ., scenarios: .}]')" >> "$GITHUB_OUTPUT"
+          elif [ "$LIVE" = true ]; then
+            echo "grade=false" >> "$GITHUB_OUTPUT"
+            echo 'groups=[{"name":"live","scenarios":""}]' >> "$GITHUB_OUTPUT"
           else
             echo "grade=false" >> "$GITHUB_OUTPUT"
             echo 'groups=[{"name":"chaos","scenarios":""}]' >> "$GITHUB_OUTPUT"   # "": the scenarios output below
@@ -106,7 +117,7 @@ jobs:
           echo "Changed files:"; echo "$changed"
           detector='^(ml/anomaly-detector/(opspilot_detector/|serve\.py$|Dockerfile$|pyproject\.toml$|uv\.lock$)|deploy/helm/anomaly-detector/|deploy/k3s/detector-)'
           agent='^(agent/(grade\.py|app/grading\.py)$|deploy/k3s/agent-report\.sh$)'   # what only this workflow uses
-          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/chaos-|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos(-lab)?\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
+          if echo "$changed" | grep -qE '^(chaos/|deploy/k3s/(chaos|live)-|deploy/helm/chaos-api/|deploy/k8s/|loadgen/|deploy/helm/opspilot/values-chaos\.yaml$|\.github/workflows/chaos(-lab)?\.yml$|\.github/scripts/install-k8s-tools\.sh$)' \
             || echo "$changed" | grep -qE "$detector" || echo "$changed" | grep -qE "$agent"; then
             echo "chaos=true" >> "$GITHUB_OUTPUT"
           else
@@ -134,7 +145,8 @@ jobs:
       grade: ${{ needs.changes.outputs.grade || 'false' }}
       memory: ${{ format('{0}', inputs.memory) == 'false' && 'false' || 'true' }}   # a pull request has no input: on
       llm: ${{ format('{0}', inputs.llm) == 'false' && 'false' || 'true' }}   # "false" keeps the kill switch on
-    secrets: inherit   # GEMINI_API_KEY and Langfuse's keys (used only when grading)
+      live: ${{ inputs.live == true }}
+    secrets: inherit   # GEMINI_API_KEY and Langfuse's keys (used only when grading, and by the live run)
 
   # The remediate button (10.6, 10.4c): the same lab, with a token that may also push a branch and open a pull request.
   # Only the executor gets it, to open a fix that passed its tests in the sandbox (ADR 0033); nothing merges it.

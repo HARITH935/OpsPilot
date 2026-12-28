@@ -1,0 +1,6 @@
+apiVersion: v2
+name: chaos-api
+description: OpsPilot's Chaos API (Phase 12, ADR 0040) - "Break it yourself", one public scenario at a time, always repaired
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0"

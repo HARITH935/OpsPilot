@@ -63,5 +63,17 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build                          # type check (tsc, strict) + the production bundle
+      # "Break it yourself" from the button to the repaired shop, in the Chrome of this machine, against a stand-in for
+      # the gateway (12.7). The chaos workflow's "live" run does the same against the real one.
+      - run: npm run test:live
+        env:
+          LIVE_RESULTS: live-results
+      - if: failure()   # what the browser saw
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-results
+          path: dashboard/live-results/
+          if-no-files-found: ignore
+          retention-days: 7
       # The public Pages build (ADR 0016) must build too: same code, replay switch on
       - run: VITE_REPLAY=true npm run build

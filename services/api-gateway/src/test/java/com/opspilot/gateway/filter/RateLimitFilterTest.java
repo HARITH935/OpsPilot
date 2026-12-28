@@ -14,6 +14,7 @@ class RateLimitFilterTest {
         assertThat(RateLimitFilter.routeOf("/api/products/SKU-1")).isEqualTo("products");
         assertThat(RateLimitFilter.routeOf("/api/payments")).isEqualTo("payments");
         assertThat(RateLimitFilter.routeOf("/api/incidents/det-e1")).isEqualTo("incidents");
+        assertThat(RateLimitFilter.routeOf("/api/chaos/runs")).isEqualTo("chaos");
     }
 
     @Test

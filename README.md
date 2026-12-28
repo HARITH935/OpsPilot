@@ -98,7 +98,7 @@ git clone https://github.com/HARITH935/OpsPilot.git && cd OpsPilot/dashboard
 npm ci && VITE_REPLAY=true npm run dev      # then open http://localhost:5173
 ```
 
-**The shop (Docker, about 1.6 GB of memory; the first build downloads a lot and takes a few minutes).** Run from the repo root:
+**The shop (Docker, about 1.6 GB of memory).** Run from the repo root:
 ```bash
 # 1. a settings file with a random password for each entry (keeps the one you have)
 test -e deploy/docker/.env || awk '/=change-me$/{c="openssl rand -hex 16"; c|getline p; close(c); sub(/change-me$/,p)}1' \
@@ -115,6 +115,9 @@ curl localhost:8080/api/orders/PASTE-THE-ORDER-ID
 # 4. stop (keeps the data)
 docker compose -f deploy/docker/docker-compose.yml --profile apps down
 ```
+
+From `git clone` to the first confirmed order, both parts take GitHub's machine 2 min 18 s: [`quick-start`](.github/workflows/quick-start.yml)
+runs exactly these lines. At home, add the first download: 1.1 GB, about 3 minutes at 50 Mbit/s.
 
 Detection, the agents and the chaos lab need the Kubernetes cluster, which is too big for most laptops: they run in CI
 ([`chaos`](.github/workflows/chaos.yml)). Single services, a local cluster, and Grafana on your machine: [docs/RUNNING.md](docs/RUNNING.md).

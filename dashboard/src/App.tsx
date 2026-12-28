@@ -10,6 +10,7 @@ import { graphqlSource, recordedSource, withFallback } from './lib/healthSource'
 import { graphqlIncident, incidentWithFallback, recordedIncident } from './lib/incidentDetail'
 import { graphqlIncidents, incidentsWithFallback, recordedIncidents } from './lib/incidents'
 import { recordedEvals } from './lib/evals'
+import { labSource, noLab } from './lib/live'
 import { recordedScenarios } from './lib/scenarios'
 import { Architecture } from './pages/Architecture'
 import { ChaosLab } from './pages/ChaosLab'
@@ -28,6 +29,7 @@ const incidents = REPLAY_MODE ? recordedList : incidentsWithFallback(graphqlInci
 
 const recordedFile = `${import.meta.env.BASE_URL}recorded/incidents.json`
 const scenarios = recordedScenarios(`${import.meta.env.BASE_URL}recorded/scenarios.json`)
+const lab = REPLAY_MODE ? noLab : labSource() // what "Break it yourself" can do right now (12.7)
 const evals = recordedEvals(`${import.meta.env.BASE_URL}recorded/evals.json`)
 
 // One source per incident id (a new one when the URL's id changes, so the loop starts over)
@@ -36,7 +38,8 @@ function IncidentRoute({ id, viewer }: { id: string; viewer: Viewer }) {
     const recorded = recordedIncident(recordedFile, id)
     return REPLAY_MODE ? recorded : incidentWithFallback(graphqlIncident('/graphql', id), recorded)
   }, [id])
-  return <IncidentDetail source={source} viewer={viewer} />
+  // The key: another incident gets a page of its own, without the last one's plan or "Approved" still on it
+  return <IncidentDetail key={id} source={source} viewer={viewer} health={health} />
 }
 
 export function App() {
@@ -48,13 +51,14 @@ export function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Banners />
       <Header page={page} viewer={viewer} onLogout={() => void logOut()} />
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      {/* break-words: evidence holds long ids and addresses without a space, wider than a phone */}
+      <main className="mx-auto max-w-6xl px-6 py-8 break-words">
         {page === 'overview' ? (
           <Overview source={health} />
         ) : page === 'incidents' ? (
           incidentId ? <IncidentRoute id={incidentId} viewer={viewer} /> : <Incidents source={incidents} />
         ) : page === 'chaos-lab' ? (
-          <ChaosLab source={scenarios} viewer={viewer} replayMode={REPLAY_MODE} incidentsFile={recordedFile} />
+          <ChaosLab source={scenarios} viewer={viewer} replayMode={REPLAY_MODE} lab={lab} incidentsFile={recordedFile} />
         ) : page === 'evals' ? (
           <Evals source={evals} />
         ) : (

@@ -54,6 +54,8 @@ jobs:
             own="$project/"
             # 9.9 (ADR 0035): the agent carries a copy of the detector's features.yaml, and a test keeps the two equal
             [ "$project" = agent ] && own="agent/|ml/anomaly-detector/features\.yaml$"
+            # 12.7 (ADR 0040): a test keeps the Chaos API's Role equal to what the public scenarios change
+            [ "$project" = chaos ] && own="chaos/|deploy/helm/chaos-api/values\.yaml$"
             if echo "$changed" | grep -qE "^($own|\.github/workflows/ci-python\.yml$)"; then
               echo "$project=true" >> "$GITHUB_OUTPUT"
             else

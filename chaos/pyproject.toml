@@ -10,7 +10,15 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.2,<10", "ruff>=0.17,<0.18"]
+# The live lab as a service (12.7, ADR 0040): the agent's web framework and server, the same versions. Only its image
+# (Dockerfile) and the tests need them; the runner on the command line doesn't.
+serve = ["fastapi>=0.168,<0.169", "uvicorn>=0.56,<0.57"]
+dev = [
+    "pytest>=9.2,<10",
+    "ruff>=0.17,<0.18",
+    "httpx2>=2.18,<2.19",   # FastAPI's TestClient sends its requests with it; the agent's version
+    {include-group = "serve"},
+]
 
 [tool.uv]
 package = false   # a runner and its scenarios, not a library to install

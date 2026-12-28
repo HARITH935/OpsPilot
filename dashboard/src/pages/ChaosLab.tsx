@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { LiveRunPanel } from '../components/LiveRunPanel'
 import { Provenance } from '../components/Provenance'
 import { recordedIncident, stepLabel } from '../lib/incidentDetail'
-import { breakItState, nextShown, offsetLabel, publicScenarios, REPLAY_STEP_MS, replayOutcome } from '../lib/scenarios'
-import { useSource, type Source } from '../lib/useSource'
+import { breakItState, newest, startRun } from '../lib/live'
+import { nextShown, offsetLabel, publicScenarios, REPLAY_STEP_MS, replayOutcome } from '../lib/scenarios'
+import { useSource, type Loadable, type Source } from '../lib/useSource'
 import type { Viewer } from '../types/auth'
 import type { IncidentDetail } from '../types/incidents'
+import type { Lab, LiveRun } from '../types/live'
 import type { Scenario, ScenarioList } from '../types/scenarios'
 
 // One more timeline step every REPLAY_STEP_MS: the recorded run, sped up
@@ -80,16 +83,23 @@ function Loaded({ source, scenario, onAgain }: { source: Source<{ incident: Inci
   return <Run scenario={scenario} incident={state.data.incident} onAgain={onAgain} />
 }
 
-function Card({ scenario, viewer, replayMode, open, onToggle, file }: {
+interface BreakIt {
+  enabled: boolean
+  reason: string // always said, also when the button is on: what pressing it does
+  sending: boolean
+  refusal: string | null // what the last press got
+  onBreak: () => void
+}
+
+function Card({ scenario, breakIt, open, onToggle, file }: {
   scenario: Scenario
-  viewer: Viewer
-  replayMode: boolean
+  breakIt: BreakIt
   open: boolean
   onToggle: () => void
   file: string
 }) {
-  const breakIt = breakItState(viewer, replayMode)
   const replayable = scenario.incidentId !== null
+  const on = breakIt.enabled && !breakIt.sending
   return (
     <li className="rounded-lg border border-slate-800 bg-slate-900 p-4">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -110,34 +120,85 @@ function Card({ scenario, viewer, replayMode, open, onToggle, file }: {
         >
           {open ? 'Hide the replay' : 'Replay it'}
         </button>
-        <button type="button" disabled={!breakIt.enabled} className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-500 disabled:cursor-not-allowed">
-          Break it yourself
+        <button
+          type="button"
+          disabled={!on}
+          aria-describedby={`break-${scenario.id}`}
+          onClick={breakIt.onBreak}
+          className={
+            on
+              ? 'rounded border border-rose-400 bg-rose-400 px-3 py-1 text-sm font-medium text-slate-950 hover:bg-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400'
+              : 'rounded border border-slate-700 px-3 py-1 text-sm text-slate-500 disabled:cursor-not-allowed'
+          }
+        >
+          {breakIt.sending ? 'Breaking it…' : 'Break it yourself'}
         </button>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        {replayable ? breakIt.reason : 'The detector raised no alert when this was recorded, so there is nothing to replay. ' + breakIt.reason}
+      <p id={`break-${scenario.id}`} className="mt-2 text-xs text-slate-500">
+        {replayable ? '' : 'The detector raised no alert when this was recorded, so there is nothing to replay. '}
+        {breakIt.reason}
       </p>
+      {breakIt.refusal !== null && (
+        <p role="alert" className="mt-2 rounded border border-rose-400/30 bg-rose-400/10 px-3 py-2 text-sm text-rose-200">
+          {breakIt.refusal}
+        </p>
+      )}
       {open && replayable && <Replay scenario={scenario} file={file} />}
     </li>
   )
 }
 
-export function ChaosLab({ source, viewer, replayMode, incidentsFile }: {
+// "Break it yourself" for the whole page: the run to show, and what each card's button says
+function useBreakIt(viewer: Viewer, replayMode: boolean, lab: Source<Lab>) {
+  const asked = useSource(lab)
+  const [mine, setMine] = useState<LiveRun | null>(null) // started from this page, just now
+  const [sending, setSending] = useState<string | null>(null) // the scenario whose start is on its way
+  const [refusal, setRefusal] = useState<{ scenario: string; message: string } | null>(null)
+
+  const run = newest(asked.status === 'ready' ? asked.data.run : null, mine)
+  const known: Loadable<Lab> = asked.status === 'ready' ? { status: 'ready', data: { ...asked.data, run } } : asked
+
+  const start = (scenario: string) => {
+    setSending(scenario)
+    setRefusal(null)
+    void startRun(scenario, document.cookie).then((answer) => {
+      setSending(null)
+      if (answer.ok) setMine(answer.run)
+      else setRefusal({ scenario, message: answer.message })
+    })
+  }
+  const forCard = (id: string): BreakIt => ({
+    ...breakItState(viewer, replayMode, known, id),
+    sending: sending === id,
+    refusal: refusal?.scenario === id ? refusal.message : null,
+    onBreak: () => {
+      if (sending === null) start(id)
+    },
+  })
+  return { run, isMine: run !== null && run.id === mine?.id, forCard }
+}
+
+export function ChaosLab({ source, viewer, replayMode, lab, incidentsFile }: {
   source: Source<ScenarioList>
   viewer: Viewer
   replayMode: boolean
+  lab: Source<Lab>
   incidentsFile: string
 }) {
   const state = useSource(source)
+  const live = useBreakIt(viewer, replayMode, lab)
   const [openId, setOpenId] = useState<string | null>(null)
   return (
     <div>
       <h1 className="text-2xl font-semibold text-white">Chaos Lab</h1>
       <p className="mt-2 max-w-2xl text-slate-400">
         Safe failures the shop can be put through, one card each. Replay a recorded run to watch OpsPilot detect, investigate and
-        conclude, step by step, and see whether its answer matched what really broke.
+        conclude, step by step, and see whether its answer matched what really broke. Or, where the live lab is running, break the
+        test shop yourself and watch it happen.
       </p>
       <div className="mt-6 space-y-6">
+        {/* A new run gets a new panel: the last run's incident must not take this visitor along */}
+        {live.run && <LiveRunPanel key={live.run.id} run={live.run} mine={live.isMine} />}
         {state.status === 'loading' && <p className="text-slate-400">Loading…</p>}
         {state.status === 'error' && (
           <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-rose-200" title={state.message}>
@@ -152,8 +213,7 @@ export function ChaosLab({ source, viewer, replayMode, incidentsFile }: {
                 <Card
                   key={scenario.id}
                   scenario={scenario}
-                  viewer={viewer}
-                  replayMode={replayMode}
+                  breakIt={live.forCard(scenario.id)}
                   open={openId === scenario.id}
                   onToggle={() => { setOpenId(openId === scenario.id ? null : scenario.id) }}
                   file={incidentsFile}

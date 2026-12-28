@@ -100,6 +100,16 @@ def test_mttr_is_from_the_first_alert_to_resolved(world: World) -> None:
     assert node["status"] == "RESOLVED" and node["mttrSeconds"] == 420.0
 
 
+def test_an_alarm_that_joins_an_incident_moves_its_last_alarm_not_its_start(world: World) -> None:
+    """How the Chaos Lab finds the incident a fault raised, also when the shop had alarmed just before (12.7)."""
+    assert add(world, "e4", "order-service", 23) == "det-e3"  # 3 minutes after det-e3's alarm: the same incident
+    result = world.run("{ incidents(first: 1) { edges { node { id startedAt lastAlertAt } } } }")
+    assert result["errors"] == []
+    node = result["data"]["incidents"]["edges"][0]["node"]
+    assert node["startedAt"] == (T0 + timedelta(minutes=20)).isoformat()
+    assert node["lastAlertAt"] == (T0 + timedelta(minutes=23)).isoformat()
+
+
 def test_pages_follow_the_cursor_without_repeating_or_skipping(world: World) -> None:
     page1 = world.run(lst("first: 2"))
     assert ids(page1) == ["det-e3", "det-e2"]

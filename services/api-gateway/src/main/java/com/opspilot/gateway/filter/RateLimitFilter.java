@@ -46,7 +46,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     // The routes in application.yml. Any other /api path counts as "other", so a client inventing paths can't
     // create endless metric labels (each label value costs memory) or escape the limit.
-    private static final Set<String> ROUTES = Set.of("orders", "products", "payments", "incidents");
+    private static final Set<String> ROUTES = Set.of("orders", "products", "payments", "incidents", "chaos");
     private static final Duration WARN_EVERY = Duration.ofSeconds(30);
 
     private final SlidingWindowRateLimiter limiter;
