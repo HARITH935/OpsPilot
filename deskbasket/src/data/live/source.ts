@@ -1,6 +1,7 @@
+import { isOrder, isProduct, isRecord } from '../../shared/guards'
 import type { ApiErrorKind, Page, Product, ShopDataSource } from '../../shared/types'
 import { ShopError } from '../errors'
-import { isRecord } from '../storage'
+import { forget } from '../storage'
 
 // The real shop: the backend at /api on this same address
 const NO_ANSWER_AFTER = 10_000 // ms
@@ -8,12 +9,13 @@ const PAUSES = [500, 1000, 2000] // before each new try of something that only r
 const LONGEST_PAUSE = 5000 // however long the backend asks us to wait
 const LOOK_AGAIN_AFTER = 30_000
 
-async function ask(path: string): Promise<unknown> {
+// credentials: OpsPilot runs at the same address and has a login. This is a shop for guests, so it never sends that along
+async function ask(path: string, request: RequestInit = {}): Promise<unknown> {
   let answer: Response
   try {
-    answer = await fetch(`/api${path}`, { signal: AbortSignal.timeout(NO_ANSWER_AFTER) })
+    answer = await fetch(`/api${path}`, { ...request, credentials: 'omit', signal: AbortSignal.timeout(NO_ANSWER_AFTER) })
   } catch {
-    throw new ShopError('network')
+    throw new ShopError('network', { code: navigator.onLine ? 'NETWORK' : 'OFFLINE' })
   }
   if (!answer.ok) throw problemOf(answer)
   try {
@@ -44,12 +46,6 @@ async function read(path: string): Promise<unknown> {
   return ask(path)
 }
 
-const isProduct = (value: unknown): value is Product =>
-  isRecord(value) &&
-  typeof value.sku === 'string' &&
-  typeof value.name === 'string' &&
-  [value.price, value.stock, value.reserved, value.available].every((number) => typeof number === 'number')
-
 // The backend counts pages from 0 and sorts SKU-10 before SKU-2 (it compares letters)
 function asPage(answer: unknown): Page<Product> {
   if (!isRecord(answer) || !Array.isArray(answer.content) || !answer.content.every(isProduct)) throw new ShopError('unexpected', { httpStatus: 200 })
@@ -66,6 +62,22 @@ export const liveSource: ShopDataSource = {
     const product = await read(`/products/${encodeURIComponent(sku)}`)
     if (!isProduct(product)) throw new ShopError('unexpected', { httpStatus: 200 })
     return product
+  },
+  // Asked once: whether to try again is the customer's decision
+  async createOrder(input, idempotencyKey) {
+    const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }
+    const answer = await ask('/orders', { method: 'POST', headers, body: JSON.stringify(input) })
+    if (!isRecord(answer) || typeof answer.orderId !== 'string') throw new ShopError('unexpected', { httpStatus: 200 })
+    return { orderId: answer.orderId }
+  },
+  // Asked once: whoever follows an order asks again in a second anyway (following.ts)
+  async getOrder(id) {
+    const order = await ask(`/orders/${encodeURIComponent(id)}`)
+    if (!isOrder(order)) throw new ShopError('unexpected', { httpStatus: 200 })
+    return order
+  },
+  resetLocal() {
+    forget('myOrders')
   },
   // Nobody tells a web page that somebody else bought something, so it looks again: now and then, and on coming back
   watchProducts(look) {

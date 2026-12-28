@@ -15,3 +15,10 @@ export class ShopError extends Error implements ApiError {
     this.retryAfterSeconds = details.retryAfterSeconds ?? null
   }
 }
+
+// Anything else that was thrown is a mistake in our own code. The customer is told that it didn't work, the console why
+export function asShopError(error: unknown): ShopError {
+  if (error instanceof ShopError) return error
+  console.error(error)
+  return new ShopError('unexpected')
+}

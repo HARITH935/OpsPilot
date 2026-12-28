@@ -1,17 +1,22 @@
 import { useEffect, useRef } from 'react'
+import { useCart } from '../data/cart'
 import { useProductName } from '../data/catalogue'
+import { useMyOrders } from '../data/myOrders'
 import { useStorageBlocked } from '../data/storage'
 import { HOME, navigate, parseRoute, placeOnPage, rememberPlace, useHash, type Route } from '../lib/router'
-import { TEXT } from '../mode'
-import { useCart } from '../data/cart'
 import { CATEGORIES } from './categories'
 import { Frame } from './Frame'
 import { LinkButton } from './LinkButton'
 import { Notice } from './Notice'
 import { CartPage } from './pages/CartPage'
+import { Checkout } from './pages/Checkout'
 import { Home } from './pages/Home'
+import { MyOrders } from './pages/MyOrders'
+import { OrderPage } from './pages/OrderPage'
 import { ProductPage } from './pages/ProductPage'
 import { Search } from './pages/Search'
+import { TestControls } from './pages/TestControls'
+import { shortNumber } from './texts'
 import { Trouble } from './Trouble'
 
 const TITLES: Record<Route['page'], string> = {
@@ -22,6 +27,7 @@ const TITLES: Record<Route['page'], string> = {
   checkout: 'Checkout',
   orders: 'My orders',
   order: 'Your order',
+  'test-controls': import.meta.env.VITE_DESKBASKET_MODE === 'demo' ? 'For testing only' : '', // the live shop has no such page
   'not-found': 'Page not found',
 }
 
@@ -36,23 +42,13 @@ function PageOf({ route }: { route: Route }) {
     case 'cart':
       return <CartPage />
     case 'checkout':
-      return (
-        <Notice title="Checkout" body="Placing an order comes with the next part of this shop.">
-          <LinkButton to={{ page: 'cart' }}>Back to cart</LinkButton>
-        </Notice>
-      )
+      return <Checkout />
     case 'orders':
-      return (
-        <Notice title="My orders" body={TEXT.noOrders}>
-          <LinkButton to={HOME}>Browse products</LinkButton>
-        </Notice>
-      )
+      return <MyOrders />
     case 'order':
-      return (
-        <Notice title="We can't find that order." body={TEXT.orderNotFound}>
-          <LinkButton to={{ page: 'orders' }}>Go to my orders</LinkButton>
-        </Notice>
-      )
+      return <OrderPage key={route.id} id={route.id} />
+    case 'test-controls':
+      return import.meta.env.VITE_DESKBASKET_MODE === 'demo' && <TestControls />
     case 'not-found':
       return (
         <Notice title="That page doesn't exist.">
@@ -66,7 +62,8 @@ function PageOf({ route }: { route: Route }) {
 function useTitle(route: Route): void {
   const product = useProductName(route.page === 'product' ? route.sku : '')
   const category = route.page === 'home' ? CATEGORIES.find(({ id }) => id === route.category)?.name : undefined
-  const title = product ?? category ?? TITLES[route.page]
+  const mine = useMyOrders().some(({ order }) => route.page === 'order' && order.id === route.id)
+  const title = product ?? category ?? (route.page === 'order' && mine ? `Order ${shortNumber(route.id)}` : TITLES[route.page])
   useEffect(() => {
     document.title = title === '' ? 'DeskBasket' : `${title} | DeskBasket`
   }, [title])

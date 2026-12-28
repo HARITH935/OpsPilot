@@ -10,6 +10,7 @@ export type Route =
   | { page: 'checkout' }
   | { page: 'orders' }
   | { page: 'order'; id: string }
+  | { page: 'test-controls' }
   | { page: 'not-found' }
 
 export const HOME: Route = { page: 'home', category: null }
@@ -22,6 +23,7 @@ export function parseRoute(hash: string): Route {
   if (second === '') {
     if (first === 'search') return { page: 'search', query: new URLSearchParams(question).get('q') ?? '' }
     if (first === 'cart' || first === 'checkout' || first === 'orders') return { page: first }
+    if (first === 'test-controls' && import.meta.env.VITE_DESKBASKET_MODE === 'demo') return { page: first }
     return { page: 'not-found' }
   }
   const value = decoded(second)
@@ -73,7 +75,9 @@ function subscribe(listener: () => void): () => void {
 // The pages are told at once, in both cases: the browser reports a new address a moment later (a replaced one never), and
 // the second letter of a fast typist would arrive while the search box still shows the text from before the first.
 export function navigate(route: Route, { replace = false } = {}): void {
-  if (replace) window.history.replaceState(window.history.state, '', hrefOf(route))
+  // The state holds where on the page the visitor is: that means nothing on another page, which starts at its top
+  const samePage = parseRoute(window.location.hash).page === route.page
+  if (replace) window.history.replaceState(samePage ? window.history.state : null, '', hrefOf(route))
   else window.location.hash = hrefOf(route)
   tell()
 }

@@ -258,7 +258,7 @@ test.describe('the live shop', () => {
   test('shows where the products will be, then the products', async ({ page, shop }) => {
     let answer = (): void => undefined
     const asked = new Promise<void>((resolve) => { answer = resolve })
-    await shop.answerProductsWith(async (route) => {
+    shop.answerProductsWith(async (route) => {
       await asked
       await route.fulfill({ json: { content: rows({}), page: 0, size: 100, totalElements: 10, totalPages: 1 } })
     })
@@ -278,7 +278,7 @@ test.describe('the live shop', () => {
     test(`says so when the products can't be read, and tries again: ${address}`, async ({ page, shop }) => {
       let broken = true
       await shop.fillCart({ 'SKU-1': 1 })
-      await shop.answerProductsWith((route) =>
+      shop.answerProductsWith((route) =>
         broken ? route.fulfill({ status: 500 }) : route.fulfill({ json: route.request().url().endsWith('/SKU-1') ? rows({})[0] : { content: rows({}), page: 0, size: 100, totalElements: 10, totalPages: 1 } }),
       )
       await page.goto(address)
@@ -300,7 +300,7 @@ test.describe('the live shop', () => {
   })
 
   test('says so when there is nothing to sell', async ({ page, shop }) => {
-    await shop.answerProductsWith((route) => route.fulfill({ json: { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 } }))
+    shop.answerProductsWith((route) => route.fulfill({ json: { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 } }))
     await page.goto('shop/')
     await expect(page.getByRole('alert')).toContainText('No products are available right now.')
   })

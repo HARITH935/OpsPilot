@@ -7,6 +7,7 @@ const badgeLook = cva('inline-flex w-fit shrink-0 items-center gap-1 rounded-ful
   variants: {
     variant: {
       calm: 'bg-mist-blue text-abyss',
+      open: 'border border-edge bg-white text-abyss', // not decided yet
       attention: 'bg-rust text-white', // low stock, sold out, cancelled: always with its word, never colour alone
     },
   },

@@ -6,6 +6,7 @@ import type { Route } from '../lib/router'
 import { BottomBar } from './BottomBar'
 import { CartBar } from './CartBar'
 import { Header } from './Header'
+import { OrderBar } from './OrderBar'
 
 // What every page of the shop has around it
 export function Frame({ route, children }: { route: Route; children: ReactNode }) {
@@ -30,6 +31,7 @@ export function Frame({ route, children }: { route: Route; children: ReactNode }
         {children}
       </main>
       <div className="sticky bottom-0 z-20">
+        {route.page !== 'checkout' && <OrderBar route={route} />}
         {route.page !== 'cart' && route.page !== 'checkout' && <CartBar />}
         <ModeLine />
         <BottomBar route={route} />

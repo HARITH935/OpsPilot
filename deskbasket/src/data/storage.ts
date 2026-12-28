@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react'
 // and all tabs of this site share it. Pages never touch it: they use the modules next to this one.
 const PREFIX = 'dbk.'
 const VERSION = 1 // of the shape of what is stored: with another number, everything old is thrown away
+const NEWS_TRAVELS = 50 // ms
 
 const listeners = new Set<() => void>()
 const known = new Map<string, { text: string | null; value: unknown }>()
@@ -41,12 +42,29 @@ export function forget(name?: string): void {
   tell()
 }
 
+// For "read, change, write": one tab at a time, or two of them that do it at once lose one of the changes. The browser's
+// lock alone is not enough. It lets the next tab in before that tab has heard what was written: in a test with four busy
+// tabs, 2 of 100 changes were lost, and none when the lock was kept for another 10 ms.
+export async function alone<T>(work: () => T): Promise<T> {
+  const locks = (navigator as { locks?: LockManager }).locks // only on https and on localhost
+  if (locks === undefined) return work()
+  return locks.request('dbk', async () => {
+    const result = work()
+    await new Promise((resolve) => setTimeout(resolve, NEWS_TRAVELS))
+    return result
+  })
+}
+
+// Forgets everything, as if nobody had been here before
+export function startFresh(): void {
+  forget()
+  write('version', VERSION)
+}
+
 // Called once, before the first page
 export function openStorage(): void {
   const isNumber = (stored: unknown): number | null => (typeof stored === 'number' ? stored : null)
-  if (read('version', isNumber) === VERSION) return
-  forget()
-  write('version', VERSION)
+  if (read('version', isNumber) !== VERSION) startFresh()
 }
 
 export function subscribe(listener: () => void): () => void {
@@ -78,5 +96,3 @@ function parsed(text: string | null): unknown {
     return undefined
   }
 }
-
-export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
