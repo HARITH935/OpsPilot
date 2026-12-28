@@ -129,6 +129,7 @@ Detection, the agents and the chaos lab need the Kubernetes cluster, which is to
 | [`ml/anomaly-detector/`](ml/anomaly-detector/README.md) | The detector: data, training, serving, grading |
 | [`agent/`](agent/README.md) | The agents, their tool servers, the executor, graded results |
 | [`dashboard/`](dashboard/README.md) | The Command Center |
+| [`deskbasket/`](deskbasket/README.md) | The shop's own website, in the making |
 | [`chaos/`](chaos/README.md) | The 12 faults and the runner that injects and reverts them |
 | [`evals/`](evals/README.md) | The benchmark harness and its results |
 | [`loadgen/`](loadgen/README.md), [`e2e/`](e2e/README.md) | Locust traffic; end-to-end tests of the whole shop |
