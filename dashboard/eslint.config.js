@@ -4,7 +4,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'server'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked, // includes no-explicit-any: "no any" (Part A section 7)
   {

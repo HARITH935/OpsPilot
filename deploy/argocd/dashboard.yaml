@@ -1,0 +1,48 @@
+# The Command Center's page as Argo CD sees it (step 12.8, ADR 0041): its own AppProject, narrower than the shop's, and its
+# own Application. deploy/k3s/dashboard-up.sh fills the placeholders and applies this file (through argocd-app-up.sh):
+#   __REPO_URL__, __REVISION__   as in opspilot.yaml
+#   __IMAGE_TAG__                the image the same run built from the same commit and loaded into the nodes
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: command-center
+  namespace: argocd
+spec:
+  description: The Command Center's page, into opspilot-agent only
+  sourceRepos: ["__REPO_URL__"]
+  destinations:
+    - {server: "https://kubernetes.default.svc", namespace: opspilot-agent}
+  clusterResourceWhitelist: []
+  # The agent and the executor, with their rights, live in the same namespace. So this project may touch only the four
+  # kinds the page's chart is made of: a Role, a ServiceAccount or a Secret in that chart would be refused.
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: "", kind: Service}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dashboard
+  namespace: argocd
+spec:
+  project: command-center
+  source:
+    repoURL: "__REPO_URL__"
+    targetRevision: "__REVISION__"
+    path: deploy/helm/dashboard
+    helm:
+      valueFiles: [values.yaml]
+      parameters:
+        - {name: image.tag, value: "__IMAGE_TAG__"}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opspilot-agent
+  syncPolicy:
+    # selfHeal is ON, unlike the shop's (opspilot.yaml): the executor never changes this one, so whatever differs from Git
+    # is a mistake and goes back
+    automated: {prune: true, selfHeal: true}
+    retry:
+      limit: 3
+      backoff: {duration: 15s, factor: 2, maxDuration: 2m}

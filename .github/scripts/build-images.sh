@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Builds the four service images, the anomaly detector's (step 8.4), the agent's (step 9.1) and the Chaos API's (step
-# 12.7) for amd64 + arm64, scans each one with Trivy and checks it inside: a service's OpenTelemetry agent starts, the
-# detector loads its models, the agent's app and the Chaos API import. With --push, and only if every check passed, it
-# publishes them to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
-# --services / --detector / --agent / --chaos: only those (images.yml passes what a change can affect); none = all.
+# Builds the four service images, the anomaly detector's (step 8.4), the agent's (step 9.1), the Chaos API's (step 12.7)
+# and the Command Center's (step 12.8) for amd64 + arm64, scans each one with Trivy and checks it inside: a service's
+# OpenTelemetry agent starts, the detector loads its models, the agent's app and the Chaos API import, the page is handed
+# out. With --push, and only if every check passed, it publishes them to GHCR as
+# ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
+# --services / --detector / --agent / --chaos / --dashboard: only those (images.yml passes what a change can affect);
+# none = all.
 # For CI (.github/workflows/images.yml): it sets up QEMU, a BuildKit builder and Trivy on a GitHub Ubuntu runner.
 set -euo pipefail
 
@@ -12,6 +14,7 @@ SERVICES_TOO=false
 DETECTOR_TOO=false
 AGENT_TOO=false
 CHAOS_TOO=false
+DASHBOARD_TOO=false
 for arg in "$@"; do
   case "$arg" in
     --push) PUSH=true ;;
@@ -19,11 +22,12 @@ for arg in "$@"; do
     --detector) DETECTOR_TOO=true ;;
     --agent) AGENT_TOO=true ;;
     --chaos) CHAOS_TOO=true ;;
+    --dashboard) DASHBOARD_TOO=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-if ! $SERVICES_TOO && ! $DETECTOR_TOO && ! $AGENT_TOO && ! $CHAOS_TOO; then
-  SERVICES_TOO=true; DETECTOR_TOO=true; AGENT_TOO=true; CHAOS_TOO=true
+if ! $SERVICES_TOO && ! $DETECTOR_TOO && ! $AGENT_TOO && ! $CHAOS_TOO && ! $DASHBOARD_TOO; then
+  SERVICES_TOO=true; DETECTOR_TOO=true; AGENT_TOO=true; CHAOS_TOO=true; DASHBOARD_TOO=true
 fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -197,6 +201,37 @@ if $CHAOS_TOO; then
   echo "::endgroup::"
 fi
 
+DASHBOARD=opspilot-dashboard
+if $DASHBOARD_TOO; then
+  cd "$ROOT/dashboard"
+  build=(docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA")
+
+  echo "::group::dashboard: build for amd64 + arm64"
+  "${build[@]}" --platform "$PLATFORMS" .
+  echo "::endgroup::"
+
+  echo "::group::dashboard: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
+  "${build[@]}" --platform linux/amd64 --load -t "scan/$DASHBOARD:$TAG" .
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "${TRIVY_IGNORE[@]}" "scan/$DASHBOARD:$TAG"; then
+    failed+=(dashboard)
+  fi
+  echo "::endgroup::"
+
+  echo "::group::dashboard: it hands out the page and the script the page names (as the image's own user, read-only)"
+  docker run --rm --detach --read-only --name dashboard --publish 127.0.0.1:9300:9300 "scan/$DASHBOARD:$TAG"
+  page=$(curl -sf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:9300/ || true)
+  script=$(grep -oE 'assets/[^"]+\.js' <<<"$page" | head -n 1 || true)
+  handed=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:9300/$script" || true)
+  echo "the page names '$script': $handed"
+  if [[ $page != *"<title>OpsPilot Command Center</title>"* || -z $script || $handed != 200 ]]; then
+    echo "::error::dashboard: the image does not hand out its page"
+    docker logs dashboard || true
+    failed+=("dashboard (page)")
+  fi
+  docker stop dashboard > /dev/null || true
+  echo "::endgroup::"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "::error::Trivy found HIGH or CRITICAL problems, or a check inside the image failed, in: ${failed[*]} (nothing was published)"
   exit 1
@@ -230,6 +265,13 @@ if $PUSH; then
     echo "::group::chaos-api: publish $REGISTRY/$CHAOS:$TAG"
     docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
       --platform "$PLATFORMS" --push -t "$REGISTRY/$CHAOS:$TAG" .
+    echo "::endgroup::"
+  fi
+  if $DASHBOARD_TOO; then
+    cd "$ROOT/dashboard"
+    echo "::group::dashboard: publish $REGISTRY/$DASHBOARD:$TAG"
+    docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+      --platform "$PLATFORMS" --push -t "$REGISTRY/$DASHBOARD:$TAG" .
     echo "::endgroup::"
   fi
 fi

@@ -269,7 +269,7 @@ export const PARTS: Part[] = [
     plane: 'control',
     status: 'built',
     summary:
-      "Deploys the shop's services from Git on the CI cluster, so a merged change reaches it with no manual step. The databases, Kafka and the rest are still installed by scripts.",
+      "Deploys the shop's services and the Command Center from Git on the CI cluster, so a merged change reaches it with no manual step. The databases, Kafka and the rest are still installed by scripts.",
     repo: 'deploy/argocd',
     x: 215,
     y: 650,

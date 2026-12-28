@@ -131,6 +131,9 @@ frontDoor:
     - /auth
     - /.well-known
     - /graphql                # the Command Center's incident queries (12.2), also through api-gateway
+  routesFrom:                 # the namespaces whose HTTPRoutes may use this door
+    - opspilot-apps           # the route to api-gateway, above
+    - opspilot-agent          # the Command Center's page: / and its files (deploy/helm/dashboard, 12.8)
 
 # Network rules (templates/network-policies.yaml, step 4.6b, ADR 0014): who may connect to each service, and to
 # what each service may connect. Together with deploy/k8s/network-policies.yaml (everything else closed).

@@ -1,0 +1,29 @@
+[project]
+name = "opspilot-dashboard-server"
+version = "0.1.0"
+description = "Hands out the Command Center's built page on the cluster (step 12.8, ADR 0041)"
+requires-python = ">=3.11"
+dependencies = [
+    "starlette>=1.11,<2",    # the part of FastAPI that serves files (the agent and the Chaos API have it too)
+    "uvicorn>=0.56,<0.57",   # the web server under it, as in the agent and the Chaos API
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "ruff>=0.17,<0.18",
+    "httpx2>=2.18,<2.19",    # Starlette's TestClient sends its requests with it; the agent's version
+]
+
+[tool.uv]
+package = false   # one file and its test, not a library to install
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]   # as in chaos/: pycodestyle, pyflakes, import order, modern syntax, likely bugs
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

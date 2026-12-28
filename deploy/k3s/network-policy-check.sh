@@ -55,6 +55,11 @@ fi
 if kubectl get service agent-executor -n opspilot-agent > /dev/null 2>&1; then
   TARGETS+=("agent-executor.$CONTROL 9100")
 fi
+# The Command Center's page (12.8, ADR 0041): only the front door may ask its pod. That the front door does get through, and
+# that the pod itself can call nobody, is proven by dashboard-check.sh.
+if kubectl get service dashboard -n opspilot-agent > /dev/null 2>&1; then
+  TARGETS+=("dashboard.$CONTROL 9300")
+fi
 
 # 1. Controls: the intruders themselves work (otherwise every "blocked" below would prove nothing)
 if kubectl exec -n opspilot-apps intruder -- nslookup "api-gateway.$APPS" > /dev/null 2>&1; then

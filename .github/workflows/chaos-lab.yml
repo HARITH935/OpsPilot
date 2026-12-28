@@ -215,6 +215,9 @@ jobs:
         env:
           FAULT_AT_MOST: "1800"
         run: deploy/k3s/chaos-api-up.sh
+      - name: The Command Center's page (12.8, ADR 0041), at the shop's front door
+        if: ${{ inputs.live }}
+        run: deploy/k3s/dashboard-up.sh
       - name: A visitor breaks the shop in a real browser, an admin approves the fix there
         if: ${{ inputs.live }}
         run: |

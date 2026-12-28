@@ -1,0 +1,14 @@
+# What `docker build` in dashboard/ never sends to the builder: the image takes only the page's sources, public/, the two
+# package files, vite.config.ts and the server. A developer's own .env above all: its VITE_REPLAY would change the page.
+**/.env
+**/.env.*
+node_modules/
+dist/
+live/
+live-results/
+scripts/
+server/.venv/
+server/test_main.py
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/

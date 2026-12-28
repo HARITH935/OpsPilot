@@ -1,4 +1,5 @@
-# CI for the Command Center (dashboard/): lint, unit tests, type check + production build.
+# CI for the Command Center (dashboard/): lint, unit tests, type check + production build, the browser tests; and the
+# small server that hands the page out on the cluster (dashboard/server, 12.8).
 # Runs on every pull request to main and every push to main. Same pattern as ci-python.yml: a "changes" job decides
 # whether dashboard/ was touched; a skipped check counts as passed, so a PR that doesn't touch the dashboard isn't blocked.
 # (To make it required: Settings -> Branches -> main -> required check "dashboard" - a repository setting, not code.)
@@ -63,8 +64,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build                          # type check (tsc, strict) + the production bundle
-      # "Break it yourself" from the button to the repaired shop, in the Chrome of this machine, against a stand-in for
-      # the gateway (12.7). The chaos workflow's "live" run does the same against the real one.
+      # In the Chrome of this machine, against a stand-in for the gateway: "Break it yourself" from the button to the
+      # repaired shop (12.7), and every page on a laptop's and a phone's screen (12.8, 14). The chaos workflow's "live" run
+      # and the k8s workflow do the same against the real ones.
       - run: npm run test:live
         env:
           LIVE_RESULTS: live-results
@@ -77,3 +79,16 @@ jobs:
           retention-days: 7
       # The public Pages build (ADR 0016) must build too: same code, replay switch on
       - run: VITE_REPLAY=true npm run build
+      # The page server (12.8, ADR 0041): Python, as in ci-python.yml
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: dashboard/server/uv.lock
+      - name: The page server (lint, format, tests)
+        working-directory: dashboard/server
+        run: |
+          uv sync --locked
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pytest -q
