@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ORDERING_TROUBLE } from '../src/shop/texts'
-import { cartCount, expect, test, type Page } from './shop'
+import { cartCount, expect, sayYes, test, type Page } from './shop'
 
 // The front page both apps share, and the shop's half of their connection. OpsPilot's half is played here: the test writes
 // down what OpsPilot would write, and says so on the channel. together.spec.ts has the real one.
@@ -214,7 +214,7 @@ test('"Reset demo data" on the front page empties the shop in the other tab too'
   await page.goto('')
   await badRelease(page, 'out')
   await page.getByRole('button', { name: 'Reset demo data' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Reset demo data' }).click()
+  await sayYes(page, 'Reset demo data')
   await expect(cartCount(customer)).toHaveAccessibleName('Cart empty')
   await expect(half(page, 'OpsPilot')).toContainText('Fault: none')
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('dbk.')))).toEqual(['dbk.version'])

@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test'
 import { WHY_CANCELLED } from '../src/shop/texts'
-import { cartCount, cartLines, expect, steps, test, type Page } from './shop'
+import { cartCount, cartLines, expect, sayYes, steps, test, type Page } from './shop'
 
 // Placing an order and following it, as a customer does it. The demo's clock can be turned forward; the live shop's
 // stand-in finishes an order by the third question about it
@@ -167,7 +167,8 @@ test('"My orders" can be cleared, after a question', async ({ page, shop }) => {
   await placed(page)
   const id = page.url().split('/').at(-1) ?? ''
   await page.getByRole('link', { name: 'My orders' }).first().click()
-  const button = page.getByRole('button', { name: isDemo() ? 'Reset demo data' : 'Forget my orders on this device' })
+  const words = isDemo() ? 'Reset demo data' : 'Forget my orders on this device'
+  const button = page.getByRole('button', { name: words })
   const question = page.getByRole('dialog')
   await button.first().click()
   await expect(question).toContainText(isDemo() ? 'Clear all pretend orders and carts on this device?' : "Forget the orders listed here on this device? They stay in the shop's records.")
@@ -181,7 +182,7 @@ test('"My orders" can be cleared, after a question', async ({ page, shop }) => {
   await expect(myOrders(page)).toHaveCount(1)
 
   await button.first().click()
-  await question.getByRole('button', { name: await button.first().innerText() }).click()
+  await sayYes(page, words)
   await expect(page.getByText(/No orders yet\./)).toBeVisible()
   await page.goto(`shop/#/orders/${id}`)
   if (isDemo()) await expect(page.getByRole('heading', { level: 1 })).toHaveText("We can't find that order.")

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserContext, Locator } from '@playwright/test'
 import { ORDERING_TROUBLE } from '../src/shop/texts'
-import { accessibilityProblems, card, expect, test, type Page } from './shop'
+import { accessibilityProblems, card, expect, sayYes, test, type Page } from './shop'
 
 // The two apps as they will be published, at one address and each in a tab of its own: the whole story, from the first
 // order to the last one, with the real OpsPilot. Its replay takes half a minute; the tests turn the clock.
@@ -143,7 +143,7 @@ test('"Reset demo data" on the front page ends the replay in the other tab too',
   await opspilot.getByRole('button', { name: START }).click()
   await expect(chip(front)).toHaveText(/^Fault: active since/)
   await front.getByRole('button', { name: 'Reset demo data' }).click()
-  await front.getByRole('dialog').getByRole('button', { name: 'Reset demo data' }).click()
+  await sayYes(front, 'Reset demo data')
   await expect(opspilot.getByRole('button', { name: START })).toBeVisible()
   await expect(chip(front)).toHaveText('Fault: none')
 })
