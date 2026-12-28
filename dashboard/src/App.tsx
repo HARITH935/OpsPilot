@@ -48,7 +48,8 @@ export function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Banners />
       <Header page={page} viewer={viewer} onLogout={() => void logOut()} />
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      {/* break-words: evidence holds long ids and addresses without a space, wider than a phone */}
+      <main className="mx-auto max-w-6xl px-6 py-8 break-words">
         {page === 'overview' ? (
           <Overview source={health} />
         ) : page === 'incidents' ? (

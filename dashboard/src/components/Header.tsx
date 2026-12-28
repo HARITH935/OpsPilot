@@ -5,12 +5,13 @@ import { AccountMenu } from './AccountMenu'
 export function Header({ page, viewer, onLogout }: { page: PageId; viewer: Viewer; onLogout: () => void }) {
   return (
     <header className="border-b border-slate-800 bg-slate-900">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-3">
-        <div className="flex items-center gap-8">
+      {/* Wraps on a phone: in one row the menu is wider than the screen, and every page scrolled sideways */}
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
           <a href="#/" className="text-lg font-semibold tracking-tight text-white">
             OpsPilot <span className="font-normal text-slate-400">Command Center</span>
           </a>
-          <nav aria-label="Pages" className="flex gap-1">
+          <nav aria-label="Pages" className="-ml-3 flex flex-wrap gap-1 sm:ml-0">
             {PAGES.map((p) => (
               <a
                 key={p.id}
