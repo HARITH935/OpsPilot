@@ -12,7 +12,8 @@ global:
     # Bumped to main after PR #119 (12.2b): the gateway routes /graphql and /api/incidents to the agent.
     # Bumped to main after PR #134 (10.2): only ADMIN may answer a plan (POST /api/incidents/**); executor-check.sh
     # proves it at the front door, and Phase 10's acceptance logs in as the demo admin to approve (10.6).
-    tag: sha-7d129e8
+    # Bumped to main after PR #186 (12.7): the gateway routes /api/chaos and asks for a login to start a fault.
+    tag: sha-c3443b1
 
 # Traces and logs (step 6.2c): every service runs the OpenTelemetry agent and sends to the Collector in opspilot-obs
 # (deploy/k3s/otel-collector-values.yaml). Written once here with a YAML anchor (&tracing), used by each service below
