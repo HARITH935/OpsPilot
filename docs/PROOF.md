@@ -56,6 +56,15 @@ and Chaos Mesh, ~50 min for all 12):
 | Can't hit what it mustn't | [`chaos-check.sh`](../deploy/k3s/chaos-check.sh) | a pod kill aimed at `opspilot-data` does nothing; Chaos Mesh only reaches `opspilot-apps` |
 | What to do when it happens | [runbooks](runbooks) C01–C12 | what you see, where to look, how to confirm, the fix, and what not to do |
 
+## What Phase 12 can do
+The page and the live lab, on the CI cluster with the language model on (`chaos` workflow, "live", started by hand):
+| | Shown by | Result ([run 52292818806](https://github.com/HARITH935/OpsPilot/actions/runs/52292818806), 2026-12-28) |
+|---|---|---|
+| A visitor breaks the shop, OpsPilot finds the cause, an admin approves the fix on the page, the shop recovers | [`break-it.live.ts`](../dashboard/live/break-it.live.ts) in a real browser | noticed after 70 s, approved after 4 min 11 s, healthy again after 7 min 41 s ([every step](adr/0040-the-live-lab.md#the-proof)). A script plays both people, logged in as demo users |
+| Nobody does more than they may | the same test | without a login the button is locked and the server answers 401; a second fault at the same time 409; a visitor sees "only an admin can approve"; a second start within 10 minutes is refused |
+| A fault always goes out again | [`chaos-api-check.sh`](../deploy/k3s/chaos-api-check.sh) in every ordinary `chaos` run | a pod killed through the service, over after 40 s; a fault left in the shop by hand, taken out after 16 s. No browser and no model needed ([run](https://github.com/HARITH935/OpsPilot/actions/runs/52295266806)) |
+| The page itself runs on the cluster | [`dashboard-check.sh`](../deploy/k3s/dashboard-check.sh) in `k8s` | deployed by Argo CD, which put a change made by hand back; every page opened in Chrome on a laptop's and a phone's screen ([run](https://github.com/HARITH935/OpsPilot/actions/runs/52295266106)) |
+
 ## Checks on every pull request (CI)
 GitHub Actions runs these on every PR to `main` and every push to `main`; a PR can only be merged when they pass:
 | Check | Runs | When |
