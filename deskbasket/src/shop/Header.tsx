@@ -1,10 +1,16 @@
 import { ShoppingBasket } from 'lucide-react'
 import { Mark } from '../components/Mark'
+import { useCart } from '../data/cart'
+import { cn } from '../lib/cn'
 import { hrefOf, type Route } from '../lib/router'
+import { useScrollingUp } from '../lib/scroll'
+import { countAll } from '../shared/cart'
+import { CategoryLinks } from './CategoryLinks'
 import { SearchBox } from './SearchBox'
 
-export function Header({ route, cartCount }: { route: Route; cartCount: number }) {
-  const items = `${String(cartCount)} ${cartCount === 1 ? 'item' : 'items'}`
+export function Header({ route }: { route: Route }) {
+  const cartCount = countAll(useCart())
+  const scrollingUp = useScrollingUp()
   return (
     <>
       <header className="on-abyss sticky top-0 z-30 bg-abyss text-white">
@@ -29,19 +35,25 @@ export function Header({ route, cartCount }: { route: Route; cartCount: number }
             >
               My orders
             </a>
-            <a href={hrefOf({ page: 'cart' })} aria-label={`Cart, ${items}`} className="relative flex h-[44px] items-center gap-2 rounded-control font-bold">
+            <a href={hrefOf({ page: 'cart' })} className="relative flex h-[44px] items-center gap-2 rounded-control font-bold">
               <ShoppingBasket aria-hidden="true" className="size-[28px]" />
-              <span className="hidden sm:inline">Cart</span>
-              {cartCount > 0 && (
-                <span className="min-w-[20px] rounded-full bg-lagoon px-1 text-center text-note leading-[20px] text-abyss tabular-nums">{cartCount}</span>
+              <span className="sr-only sm:not-sr-only">Cart</span>
+              {cartCount > 0 ? (
+                <span className="min-w-[20px] rounded-full bg-lagoon px-1 text-center text-note leading-[20px] text-abyss tabular-nums">
+                  {cartCount}
+                  <span className="sr-only">{cartCount === 1 ? ' item' : ' items'}</span>
+                </span>
+              ) : (
+                <span className="sr-only">empty</span>
               )}
             </a>
           </nav>
         </div>
       </header>
-      {/* On a phone the search box has a row of its own, which scrolls away */}
-      <div className="on-abyss bg-abyss px-4 pb-3 sm:hidden">
-        <SearchBox route={route} />
+      <CategoryLinks route={route} look="words" className="hidden border-b border-line bg-white sm:block" />
+      {/* On a phone the search box has a row of its own: gone while scrolling down, back while scrolling up */}
+      <div className={cn('on-abyss sticky top-[56px] z-20 bg-abyss px-4 pb-3 transition-transform duration-200 sm:hidden', !scrollingUp && 'not-focus-within:-translate-y-[116px]')}>
+        <SearchBox route={route} id="phone-search" />
       </div>
     </>
   )

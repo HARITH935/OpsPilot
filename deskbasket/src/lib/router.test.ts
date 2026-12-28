@@ -3,7 +3,8 @@ import { hrefOf, parseRoute, type Route } from './router'
 
 describe('the shop\'s addresses', () => {
   const routes: Route[] = [
-    { page: 'home' },
+    { page: 'home', category: null },
+    { page: 'home', category: 'storage-and-hubs' },
     { page: 'search', query: 'usb-c & more' },
     { page: 'product', sku: 'SKU-1' },
     { page: 'cart' },
@@ -17,7 +18,7 @@ describe('the shop\'s addresses', () => {
   })
 
   it.each(['', '#', '#/'])('%o is the home page', (hash) => {
-    expect(parseRoute(hash)).toEqual({ page: 'home' })
+    expect(parseRoute(hash)).toEqual({ page: 'home', category: null })
   })
 
   it.each(['#/nope', '#/p', '#/cart/2', '#/orders/1/2', '#/p/%E0%A4%A', '#/test-controls/x/y'])('%o is not a page', (hash) => {

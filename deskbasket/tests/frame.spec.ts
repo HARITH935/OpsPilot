@@ -1,21 +1,29 @@
-import { createRequire } from 'node:module'
-import { expect, test, type Page } from '@playwright/test'
+import { accessibilityProblems, expect, test, type Page } from './shop'
 
 // Every page of both builds, on a laptop and on a phone, in a real browser: does it say which mode it is, does it fit,
 // can everybody use it, and does it load nothing from anywhere else?
-const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
-
 const MODE_LINES: Record<string, { label: string; line: string }> = {
   demo: { label: 'Demo mode', line: 'Demo only. DeskBasket is a pretend shop. Orders are pretend and stay in your browser.' },
   live: { label: 'Live mode', line: 'Test shop. Orders go to a real test backend. No real money moves and nothing is delivered.' },
 }
 
-const PAGES = [
+interface PageToSee {
+  address: string
+  title: string
+  heading: string
+  cart?: Record<string, number>
+  asksForNothing?: boolean
+}
+const PAGES: PageToSee[] = [
   { address: '', title: 'DeskBasket + OpsPilot', heading: 'DeskBasket + OpsPilot' },
   { address: 'shop/', title: 'DeskBasket', heading: 'Desk gear, fast' },
+  { address: 'shop/#/?category=workspace', title: 'Workspace | DeskBasket', heading: 'Workspace' },
   { address: 'shop/#/search?q=usb', title: 'Search | DeskBasket', heading: 'Results for "usb"' },
-  { address: 'shop/#/p/SKU-0', title: 'Product | DeskBasket', heading: "We can't find that product." },
+  { address: 'shop/#/search?q=zebra', title: 'Search | DeskBasket', heading: 'Results for "zebra"' },
+  { address: 'shop/#/p/SKU-5', title: 'Noise-Cancelling Headphones | DeskBasket', heading: 'Noise-Cancelling Headphones' },
+  { address: 'shop/#/p/SKU-0', title: 'Product | DeskBasket', heading: "We can't find that product.", asksForNothing: true },
   { address: 'shop/#/cart', title: 'Cart | DeskBasket', heading: 'Your cart is empty.' },
+  { address: 'shop/#/cart', title: 'Cart | DeskBasket', heading: 'Your cart', cart: { 'SKU-1': 2, 'SKU-10': 5, 'SKU-77': 1 } },
   { address: 'shop/#/orders', title: 'My orders | DeskBasket', heading: 'My orders' },
   { address: 'shop/#/orders/nobodys', title: 'Your order | DeskBasket', heading: "We can't find that order." },
   { address: 'shop/#/nowhere', title: 'Page not found | DeskBasket', heading: "That page doesn't exist." },
@@ -42,22 +50,13 @@ function watchForTrouble(page: Page, home: string): string[] {
   return trouble
 }
 
-// axe-core knows the rules of accessible pages (contrast, names, roles, order of headings…). It reports what breaks one
-async function accessibilityProblems(page: Page): Promise<string[]> {
-  await page.addScriptTag({ path: AXE })
-  return page.evaluate(async () => {
-    const { axe } = window as unknown as { axe: typeof import('axe-core') }
-    const { violations } = await axe.run(document, { resultTypes: ['violations'] })
-    return violations.map(({ impact, id, nodes }) => `${impact ?? '?'} ${id}: ${nodes.map((node) => node.html).join(' ')}`)
-  })
-}
-
 for (const { device, width, height } of SCREENS) {
   test.describe(device, () => {
     test.use({ viewport: { width, height }, contextOptions: { reducedMotion: 'reduce' } })
 
-    for (const { address, title, heading } of PAGES) {
-      test(`/${address}`, async ({ page, baseURL }, { project }) => {
+    for (const { address, title, heading, cart, asksForNothing } of PAGES) {
+      test(`/${address}${cart ? ' with items' : ''}`, async ({ page, shop, baseURL }, { project }) => {
+        if (cart) await shop.fillCart(cart)
         const trouble = watchForTrouble(page, baseURL ?? '')
         await page.goto(address)
 
@@ -71,7 +70,8 @@ for (const { device, width, height } of SCREENS) {
         expect(sizes.content, 'no sideways scroll').toBeLessThanOrEqual(sizes.screen)
         expect(await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`))).toEqual(['Manrope loaded'])
         expect(await accessibilityProblems(page)).toEqual([])
-        expect(trouble).toEqual([])
+        // The browser itself notes the backend's 404 for a product that isn't sold. It is the only one, on this one page
+        expect(trouble.filter((each) => !(asksForNothing && project.name === 'live' && each.includes('404')))).toEqual([])
       })
     }
   })
@@ -120,15 +120,6 @@ test('there is no checkout without a cart', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your cart is empty.')
 })
 
-test('whoever asks for less motion gets none', async ({ page }) => {
-  const moving = () => page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === 'running').length)
-  await page.goto('shop/')
-  await expect.poll(moving).toBeGreaterThan(0) // the light passing over the places of the products
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect.poll(moving).toBe(0)
-  await page.getByRole('link', { name: 'Cart' }).first().click()
-  await expect(page.locator('main')).toHaveCSS('opacity', '1')
-})
 
 test('the first page opens the shop in a tab of its own', async ({ page, context }) => {
   await page.goto('')

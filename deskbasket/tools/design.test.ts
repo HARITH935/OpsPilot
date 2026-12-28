@@ -57,6 +57,14 @@ describe('the font', () => {
   })
 })
 
+describe('the pages', () => {
+  it('get what they show from src/data, never straight from the browser or the network', () => {
+    const pages = sources.filter(({ name }) => /^(shop|first|components)\//.test(name))
+    expect(pages.length).toBeGreaterThan(20)
+    expect(pages.filter(({ text }) => /localStorage|sessionStorage|\bfetch\(|XMLHttpRequest|BroadcastChannel/.test(text)).map(({ name }) => name)).toEqual([])
+  })
+})
+
 describe('the libraries', () => {
   const { dependencies, devDependencies } = JSON.parse(read('package.json')) as Record<string, Record<string, string>>
 
