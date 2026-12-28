@@ -387,6 +387,7 @@ test('the tour goes on when each thing has happened, and a reload takes nothing 
     }).toPass()
   }
 
+  await expect(customer.getByRole('complementary', { name: 'Recruiter mode' })).toBeVisible() // the tour tells of OpsPilot anyway
   await isAt(1, 'Place an order', 'Put anything in the cart and check out.')
   await order()
   await goesThrough()

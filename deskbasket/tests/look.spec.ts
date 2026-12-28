@@ -18,6 +18,11 @@ test.describe('the slides on Home', () => {
   const slides = (page: Page) => page.getByRole('region', { name: 'In the shop now' })
   const shown = (page: Page) => page.locator('[data-slide]').evaluateAll((dots: HTMLElement[]) => dots.findIndex(({ dataset }) => dataset.slide === 'shown'))
   const isShown = (page: Page, slide: number) => expect.poll(() => shown(page)).toBe(slide)
+  // And no other one is on its way: a slide needs about a third of a second to come in
+  const stays = async (page: Page, slide: number) => {
+    await page.waitForTimeout(600)
+    expect(await shown(page)).toBe(slide)
+  }
   const NEARLY = 5500 // ms, of the six seconds a slide has
   const THE_REST = 1000
 
@@ -34,10 +39,8 @@ test.describe('the slides on Home', () => {
     await page.clock.runFor(NEARLY + THE_REST)
     await isShown(page, 1)
     for (const next of [2, 0, 1]) {
-      const before = await shown(page)
       await page.clock.runFor(NEARLY)
-      await page.waitForTimeout(100) // a slide on its way would show by now
-      expect(await shown(page)).toBe(before)
+      await stays(page, (next + 2) % 3)
       await page.clock.runFor(THE_REST)
       await isShown(page, next)
     }
@@ -46,14 +49,14 @@ test.describe('the slides on Home', () => {
   test('wait while the mouse or the focus is on them', async ({ page }) => {
     await slides(page).hover()
     await page.clock.runFor(20_000)
-    await isShown(page, 0)
+    await stays(page, 0)
     await page.mouse.move(640, 700)
     await page.clock.runFor(NEARLY + THE_REST)
     await isShown(page, 1)
 
     await slides(page).getByRole('button', { name: 'Next slide' }).focus()
     await page.clock.runFor(20_000)
-    await isShown(page, 1)
+    await stays(page, 1)
     await page.getByRole('searchbox').focus()
     await page.clock.runFor(NEARLY + THE_REST)
     await isShown(page, 2)
@@ -69,7 +72,7 @@ test.describe('the slides on Home', () => {
     await page.mouse.move(640, 700)
     await page.getByRole('searchbox').focus()
     await page.clock.runFor(20_000)
-    await isShown(page, 1)
+    await stays(page, 1)
 
     await slides(page).getByRole('button', { name: 'Let the slides run' }).press('Enter') // and that is so with the focus on it
     await page.clock.runFor(NEARLY + THE_REST)
@@ -77,7 +80,7 @@ test.describe('the slides on Home', () => {
     await slides(page).getByRole('button', { name: 'Stop the slides' }).press('Enter')
     await page.getByRole('searchbox').focus()
     await page.clock.runFor(20_000)
-    await isShown(page, 2)
+    await stays(page, 2)
   })
 
   test('stop for a finger, and show the slide of the link that gets the focus', async ({ page }) => {

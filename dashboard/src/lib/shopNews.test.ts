@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { asSeen } from './bridge'
+import { asSeen, CHANNEL } from './bridge'
 import { confirmSeen } from './shopNews'
+import { openShopChannel } from './shopStore'
 
 const T0 = Date.parse('2027-01-02T09:00:00Z')
 const stored = new Map<string, string>()
@@ -37,4 +38,18 @@ it('forgets what the shop has dropped from its list', () => {
 it('writes nothing where the shop has said nothing', () => {
   confirmSeen(T0)
   expect(setItem).not.toHaveBeenCalled()
+})
+
+it('tells the shop in the other tab at once, and only when there is something new', async () => {
+  vi.stubGlobal('window', { BroadcastChannel, addEventListener: () => undefined })
+  vi.stubGlobal('document', { addEventListener: () => undefined })
+  openShopChannel()
+  const shop = new BroadcastChannel(CHANNEL)
+  const heard: unknown[] = []
+  shop.onmessage = ({ data }: MessageEvent<{ type: string }>) => heard.push(data.type)
+  shopSays(placed('a1'))
+  confirmSeen(T0)
+  confirmSeen(T0 + 1000)
+  await vi.waitFor(() => { expect(heard).toEqual(['events-seen']) })
+  shop.close()
 })
