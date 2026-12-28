@@ -3,7 +3,7 @@
 > Live checklist. Update after every step.
 > Legend: `[x]` done · `[ ]` todo · `[~]` in progress
 
-**Current phase:** 12, 13 and 14 together, finished in full (Harith, 2026-12-28): the live "Break it yourself" button (12), ten benchmark runs (13, one a day until about 2027-01-06), the timed quick start (14).
+**Current phase:** 12, 13 and 14 together, finished in full (Harith, 2026-12-28): the live "Break it yourself" button (12), ten benchmark runs (13, one a day until about 2027-01-06), the timed quick start (14). Beside them DeskBasket, the shop's own website: 15 to 18 done, 19 is next.
 Closed: 0 (2026-10-30) · 1 (2026-11-01) · 2 (2026-11-04) · 3 (2026-11-09) · 4 (2026-11-13) · 5 (2026-12-23, as far as it goes without a cloud VM: [ADR 0016](adr/0016-publish-without-a-cloud-vm.md), [ADR 0038](adr/0038-sealed-secrets-not-built.md)) · 6 (2026-12-08) · 7 (2026-12-10) · 8 (2026-12-23, its missed target met in 8.7) · 9 (2026-12-25, target missed: 4 of the 9 scenarios that ran) · 10 (2026-12-21, both acceptance items missed) · 11 (2026-12-22, one acceptance item not shown).
 
 ---
@@ -319,6 +319,16 @@ Closed: 0 (2026-10-30) · 1 (2026-11-01) · 2 (2026-11-04) · 3 (2026-11-09) · 
 - [x] 17.4 Following an order: once a second for a minute. Failed questions, "too many requests", a missing order and a minute without an end each have their own answer, and none is shown as a failed order
 - [x] 17.5 Every message with its text, and a hidden page in the demo that brings each of them up (`#/test-controls`)
 - **Acceptance:** [x] the total appears once the order is priced · [x] each of the four reasons has its text and both buttons · [x] a double tap sends one order · [x] four visible steps in about 4.5 seconds (measured in a real browser) · [x] a reload goes on at the right step · [x] stock is taken after a confirmed order and given back after a cancelled one · [x] after a failure the cart is still full, "Try again" uses the same key, also after a reload, and makes exactly one order · [x] a changed cart gets a new key · [x] no field for a card, a phone number or an address
+
+## Phase 18 — DeskBasket and OpsPilot, connected
+> One story in two tabs: order in the shop, start OpsPilot's replay of a bad release, watch orders fail, say no to its wrong answer and yes to the right one, order again.
+
+- [x] 18.1 The connection, without a server: both sites have one address, so they share the browser's storage; a message only says "look now". One contract, kept twice, and a test on each side compares the copies
+- [x] 18.2 The bad version in the pretend shop: 3 of 10 orders fail while the replay has it out, and five minutes at most after OpsPilot was closed. A banner after any failed try, in both modes. The live shop ignores the replay
+- [x] 18.3 OpsPilot's replay page: the recorded C05 of 2026-12-20 with its real times, evidence and both answers, the wrong one first; the visitor's own orders arrive beside it. In a build that stands beside the shop (`VITE_WITH_SHOP`), with the look of the page both share
+- [x] 18.4 The first page: both apps side by side, what is going on in each right now, how to try it in three steps, the agent's last test result from the same file as the Evals page, and OpsPilot's old links still lead to the right place
+- [x] 18.5 Both apps at one address (`npm run build:site`), and the whole story across two tabs as a browser test in `ci-deskbasket`
+- **Acceptance:** [x] without a bad version twenty orders in a row are confirmed · [x] with it the first, fifth and eighth of ten fail, and none once it is over · [x] the banner comes with a failed try and goes after three good ones or with the repair · [x] an OpsPilot opened late hears of every order once, and so it does when the shop was closed meanwhile · [x] the shop works without OpsPilot · [x] the trouble lasts while the replay is open and ends within five minutes after it was closed · [x] a reset empties every tab · [x] a message of another version is ignored; a browser without the message channel still gets the news · [x] the chip on the first page changes within a second · [x] the wrong answer and its rejection come before the right one, and the other button explains why nothing happens
 
 ---
 

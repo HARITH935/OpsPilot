@@ -3,6 +3,7 @@ import { isItem, isRecord, isTime } from '../../shared/guards'
 import type { Order, Product, ShopDataSource } from '../../shared/types'
 import { ShopError } from '../errors'
 import { alone, read, startFresh, subscribe, write } from '../storage'
+import { badReleaseStrikes } from './badRelease'
 import { takeNextResult } from './controls'
 import { accept, advance, available, nextChange, NEXT_RESULTS, type PretendOrder, type Stock, type World } from './engine'
 import { PRODUCTS } from './products'
@@ -55,6 +56,8 @@ const asAnswer = ({ id, status, totalAmount, cancelReason, items, createdAt, upd
   id, status, totalAmount, cancelReason, items, createdAt, updatedAt, progress, stepTimes,
 })
 
+const brokenDown = (): ShopError => new ShopError('server', { httpStatus: 500, code: 'ORDER_SERVICE_ERROR' })
+
 export const pretendSource: ShopDataSource = {
   mode: 'demo',
   listProducts({ page = 1, pageSize = 100 } = {}) {
@@ -68,11 +71,12 @@ export const pretendSource: ShopDataSource = {
   async createOrder(input, idempotencyKey) {
     await new Promise((resolve) => setTimeout(resolve, ANSWERS_AFTER))
     return alone(() => {
+      if (badReleaseStrikes()) throw brokenDown() // before anything else, like in the backend: also for an order it has
       const { orders, stock } = shopNow()
       const same = orders.find((order) => order.idempotencyKey === idempotencyKey)
       if (same !== undefined) return { orderId: same.id }
       const fate = takeNextResult()
-      if (fate === 'server-error') throw new ShopError('server', { httpStatus: 500, code: 'ORDER_SERVICE_ERROR' })
+      if (fate === 'server-error') throw brokenDown()
       const order = accept(randomText(32, '0123456789abcdef'), input, idempotencyKey, fate, Date.now())
       write(NAME, { stock, orders: [order, ...orders].slice(0, MOST_ORDERS) })
       return { orderId: order.id }

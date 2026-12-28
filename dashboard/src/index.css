@@ -1,1 +1,6 @@
 @import "tailwindcss";
+
+@theme {
+  --color-rust: #964734; /* what is broken. A surface with light text on it, never text itself */
+  --color-rust-tint: #FAEEEA;
+}

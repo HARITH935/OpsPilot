@@ -48,6 +48,23 @@ both.
     down. So a reload or a sleeping laptop never stops one, and two tabs can't take the same step twice.
 12. **A question that fails says nothing about the order.** The live shop asks once a second for a minute. Failed
     questions are repeated and at most mentioned; only the backend's own answer makes an order confirmed or cancelled.
+13. **The two apps meet in the visitor's browser, not on a server.** They have one address, so they share the browser's
+    storage. What counts lies there, under names that start with `dbk.`; a `BroadcastChannel` message only says "look now".
+    A tab that was closed or asleep has missed nothing: it looks again when it is back.
+14. **One contract, kept twice** (`deskbasket/src/shared/bridge.ts`, `dashboard/src/lib/bridge.ts`), because the two sites
+    are built apart. A test in each fails when the copies differ, and `ci-deskbasket` runs for a change on either side.
+15. **Only OpsPilot's replay breaks the pretend shop, and only while it is open.** The shop never decides that something is
+    wrong. While the recorded bad version is out, 3 of 10 orders fail, as in the recording: always the first, fifth and
+    eighth, so that everybody sees the same story. The replay repeats every minute that the version is still out. A shop that
+    hears nothing for five minutes takes it for gone, so a closed OpsPilot tab can't leave it broken. The live shop ignores
+    the replay: there, the bad version is a real one.
+16. **The replay tells one recorded bad release and makes nothing up.** Every time, number and quote comes out of
+    `dashboard/public/recorded/incidents.json`; if one is missing, the page says so instead of telling the story. It shows
+    OpsPilot's wrong first answer and its rejection before the right one. The real times stand beside the steps: twelve
+    minutes, played in thirty seconds plus the time the visitor takes for the two decisions.
+17. **Beside the shop, OpsPilot wears the front page's dark teal.** `beside-the-shop.css` changes the values behind
+    Tailwind's colour names, so no page had to change. A switch at build time (`VITE_WITH_SHOP`) turns on the look, the
+    replay page and the connection. A build without it contains none of the three, so the public page stays what it was.
 
 ## What to know
 - **Nothing here is published yet.** The public page is still OpsPilot's alone; that changes in a later phase.
@@ -58,6 +75,13 @@ both.
 - The question before "My orders" is cleared uses the browser's own `<dialog>`. It traps the focus and closes with Esc by
   itself; shadcn's dialog brings a library for the same.
 - shadcn's newest parts import a package called `cn`. It isn't used: `src/lib/cn.ts` does the same in a few lines.
+- **What the shop says about trouble comes from the visitor's own last three attempts to order**, in both modes. Ten minutes
+  after the last failed one it says nothing any more: a failure from this morning is no news about now.
+- **What the recording shows about OpsPilot:** before its wrong first answer it had already seen the new version and the
+  front door's tripped circuit breaker, and used neither. The replay marks them "seen, not used".
+- **No "hello" and no "are you there?" between the apps:** the storage answers both. "OpsPilot has read this" comes with the
+  page that shows it (Phase 19).
+- Manrope lies in the repo twice, once per website, each with its licence.
 
 ## Not chosen
 - **A 3D shop (Spline):** the free plan has no code export, and a 3D library is several times the size limit.

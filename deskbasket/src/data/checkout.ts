@@ -2,11 +2,12 @@ import { useSyncExternalStore } from 'react'
 import { randomText } from '../lib/random'
 import { isRecord } from '../shared/guards'
 import type { ApiError, CartLine, CheckoutAttempt } from '../shared/types'
+import { addEvent } from './bridge'
 import { cartNow, emptyCart, useCart } from './cart'
-import { asShopError } from './errors'
+import { asShopError, type ShopError } from './errors'
 import { source } from './index'
 import { rememberOrder } from './myOrders'
-import { forget, read, useStored, write } from './storage'
+import { alone, forget, read, useStored, write } from './storage'
 
 // Placing the order in the cart. An order gets a key before it is sent, and keeps it until the shop has answered with an
 // order: however often it is sent, by an impatient finger or after a lost answer, the shop makes one order of it.
@@ -50,7 +51,17 @@ export async function placeOrder(accepted: (orderId: string) => void): Promise<v
     if (error.kind === 'rejected') forget(ATTEMPT) // this order will never be taken
     const wait = error.kind === 'rate-limited' ? Math.min(error.retryAfterSeconds ?? WAIT_IF_NOT_TOLD, LONGEST_WAIT) : null
     set({ state: 'failed', cart, error, againAt: wait === null ? null : Date.now() + wait * 1000 })
+    if (isTheShops(error)) await alone(() => { tellOfFailure(error, items) })
   }
+}
+
+// The shop's own failure, and nothing the customer did: not an order it refuses, too many of them, or a missing connection
+const isTheShops = ({ kind, code }: ShopError): boolean => ['server', 'network', 'unexpected'].includes(kind) && code !== 'OFFLINE'
+
+function tellOfFailure({ httpStatus, code }: ShopError, items: CartLine[]): void {
+  const attemptId = randomText(16) // every try is one, also when the order is the same
+  const itemCount = items.reduce((sum, { qty }) => sum + qty, 0)
+  addEvent('order-failed', attemptId, new Date().toISOString(), { attemptId, httpStatus, errorCode: code, itemCount })
 }
 
 // A made-up name for the backend, which wants one for every order. It stands for this browser, not for a person

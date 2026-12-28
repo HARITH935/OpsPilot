@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { PREFIX } from '../shared/bridge'
 
 // What the shop remembers lies in this browser's localStorage, under names that start with "dbk.". It survives a reload,
 // and all tabs of this site share it. Pages never touch it: they use the modules next to this one.
-const PREFIX = 'dbk.'
 const VERSION = 1 // of the shape of what is stored: with another number, everything old is thrown away
 const NEWS_TRAVELS = 50 // ms
 
@@ -10,7 +10,8 @@ const listeners = new Set<() => void>()
 const known = new Map<string, { text: string | null; value: unknown }>()
 let blocked = false
 
-const tell = (): void => {
+// Every page that shows something stored reads it again. Also for another tab's news, before the browser itself tells
+export const lookAgain = (): void => {
   for (const listener of listeners) listener()
 }
 
@@ -31,7 +32,7 @@ export function write(name: string, value: unknown): void {
   } catch {
     blocked = true // switched off by the visitor, or full
   }
-  tell() // this tab; the browser tells the others
+  lookAgain() // this tab; the browser tells the others
 }
 
 export function forget(name?: string): void {
@@ -39,7 +40,7 @@ export function forget(name?: string): void {
   for (const key of Object.keys(localStorage)) {
     if (name === undefined ? key.startsWith(PREFIX) : key === PREFIX + name) localStorage.removeItem(key)
   }
-  tell()
+  lookAgain()
 }
 
 // For "read, change, write": one tab at a time, or two of them that do it at once lose one of the changes. The browser's
@@ -63,8 +64,10 @@ export function startFresh(): void {
 
 // Called once, before the first page
 export function openStorage(): void {
-  const isNumber = (stored: unknown): number | null => (typeof stored === 'number' ? stored : null)
-  if (read('version', isNumber) !== VERSION) startFresh()
+  const found = read('version', (stored) => stored ?? null)
+  if (found === null) write('version', VERSION) // nobody has been here, except perhaps OpsPilot: what it wrote stays
+  else if (found !== VERSION) startFresh()
+  document.addEventListener('visibilitychange', lookAgain) // a tab that was asleep may have missed something
 }
 
 export function subscribe(listener: () => void): () => void {

@@ -3,6 +3,7 @@
 interface ImportMetaEnv {
   readonly VITE_GATEWAY_URL?: string
   readonly VITE_REPLAY?: string
+  readonly VITE_WITH_SHOP?: string
 }
 
 interface ImportMeta {

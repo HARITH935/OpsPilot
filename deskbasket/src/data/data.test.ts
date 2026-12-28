@@ -39,6 +39,12 @@ describe('what the browser remembers', () => {
     storage.openStorage()
     expect(localStorage.getItem('dbk.cart')).toBe('[1]')
   })
+
+  it('keeps what OpsPilot wrote before the shop was ever opened', () => {
+    pretendBrowser({ 'dbk.fault': '{"state":"active"}' })
+    storage.openStorage()
+    expect(Object.keys(localStorage).sort()).toEqual(['dbk.fault', 'dbk.version'])
+  })
 })
 
 describe('the demo\'s products', () => {
@@ -197,6 +203,17 @@ describe('the demo\'s orders', () => {
     expect(await pretendSource.getProduct('SKU-10')).toMatchObject({ stock: 1, reserved: 0, available: 1 })
   })
 
+  it('are all confirmed, twenty in a row, while nothing is wrong', async () => {
+    const ids = new Set<string>()
+    for (let count = 1; count <= 20; count += 1) {
+      const { orderId } = await settle(pretendSource.createOrder({ customerId: 'guest-abc', items: [{ sku: 'SKU-1', qty: 1 }] }, `key-${String(count)}`))
+      ids.add(orderId)
+    }
+    await vi.advanceTimersByTimeAsync(10_000)
+    const orders = await Promise.all([...ids].map((id) => pretendSource.getOrder(id)))
+    expect(orders.filter(({ status }) => status === 'CONFIRMED')).toHaveLength(20)
+  })
+
   it('show nothing that a customer has no business to know', async () => {
     const { orderId } = await settle(pretendSource.createOrder(mats(1), 'key-1'))
     expect(await pretendSource.getOrder(orderId)).not.toHaveProperty('fate')
@@ -235,6 +252,57 @@ describe('the demo\'s orders', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(await pretendSource.getOrder(fails.orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'PAYMENT_FAILED' })
     expect(await pretendSource.getOrder(works.orderId)).toMatchObject({ status: 'CONFIRMED' })
+  })
+
+  describe('while the bad release is out', () => {
+    const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString()
+    const release = (faultId: string) => { storage.write('fault', { state: 'active', faultId, startedAt: minutes(0), expiresAt: minutes(5) }) }
+    // Which of the next ones fail. SKU-1: there are 500 of it
+    const failures = async (count: number): Promise<number[]> => {
+      const failed: number[] = []
+      for (let call = 1; call <= count; call += 1) {
+        const made = pretendSource.createOrder({ customerId: 'guest', items: [{ sku: 'SKU-1', qty: 1 }] }, String(Date.now())).then(
+          () => { /* a normal order */ },
+          (error: unknown) => {
+            expect(error).toMatchObject({ kind: 'server', httpStatus: 500, code: 'ORDER_SERVICE_ERROR' })
+            failed.push(call)
+          },
+        )
+        await settle(made)
+      }
+      return failed
+    }
+
+    it('fail three times in ten, the first one among them', async () => {
+      expect(await failures(20)).toEqual([])
+      release('f1')
+      expect(await failures(20)).toEqual([1, 5, 8, 11, 15, 18])
+    })
+
+    it('are counted from the start again when it comes a second time', async () => {
+      release('f1')
+      expect(await failures(3)).toEqual([1])
+      release('f2')
+      expect(await failures(3)).toEqual([1])
+    })
+
+    it('that failed are never made, and those made before it go on', async () => {
+      const { orderId } = await settle(pretendSource.createOrder(mats(1), 'key-1'))
+      release('f1')
+      await failures(1)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await pretendSource.getOrder(orderId)).toMatchObject({ status: 'CONFIRMED' })
+      expect((JSON.parse(localStorage.getItem('dbk.pretend') ?? '{}') as { orders: unknown[] }).orders).toHaveLength(1)
+    })
+
+    it('are fine again when OpsPilot says so, and also when it says nothing for five minutes', async () => {
+      release('f1')
+      storage.write('fault', { state: 'none', since: minutes(0) })
+      expect(await failures(10)).toEqual([])
+      release('f2')
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(await failures(10)).toEqual([])
+    })
   })
 
   it('are all gone after a reset, and the shelves are full again', async () => {
