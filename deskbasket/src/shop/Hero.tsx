@@ -1,11 +1,11 @@
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { Desk } from '../components/Desk'
+import { Headline } from '../components/Headline'
 import { useCatalogue } from '../data/catalogue'
 import { OpsPilotScreen } from '../first/OpsPilotScreen'
 import { ShopScreen } from '../first/ShopScreen'
 import { cn } from '../lib/cn'
-import { useMotion } from '../lib/gsap'
 import { showPrice } from '../lib/money'
 import { useLessMotion } from '../lib/motion'
 import { LinkButton } from './LinkButton'
@@ -79,7 +79,7 @@ export function Hero() {
         onPointerDown={() => { setRunning(false) }}
       >
         <Slide number={1} className="bg-mist-blue" picture={<Desk className="absolute -right-[80px] -bottom-[32px] h-[200px] sm:-right-[180px] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />}>
-          <Headline />
+          <Headline lines={['Desk gear,', 'fast']} />
           <p className="mt-3 hidden max-w-[30ch] text-balance sm:block">Ten good things for the place where you work.</p>
         </Slide>
         <Slide number={2} className="bg-lagoon" picture={<ProductPicture sku={MAT} className="flat-shadow absolute -right-[150px] -bottom-[120px] h-[340px] -rotate-12 sm:-right-[60px] sm:-bottom-[150px] sm:h-[600px] lg:right-[calc(50%-600px)] lg:-bottom-[190px] lg:h-[720px]" />}>
@@ -114,35 +114,6 @@ function Slide({ number, className, picture, children }: { number: number; class
       {picture}
       <div className="relative mx-auto h-full max-w-[1168px] px-4 pt-4 sm:px-6 sm:pt-12">{children}</div>
     </div>
-  )
-}
-
-let read = false // the headline comes in once, not every time somebody comes back to the page
-
-function Headline() {
-  const ref = useMotion<HTMLHeadingElement>((headline, gsap) => {
-    if (read) return
-    gsap.from(headline.querySelectorAll('[data-line]'), {
-      yPercent: 105,
-      duration: 0.6,
-      ease: 'power4.out',
-      stagger: 0.12,
-      onComplete: () => {
-        read = true
-      },
-    })
-  }, 'headline')
-  return (
-    <h1 ref={ref} className="text-hero">
-      {['Desk gear,', 'fast'].map((line, index) => (
-        <span key={line} className="-mb-[0.14em] block overflow-hidden pb-[0.14em]">
-          <span data-line className="block">
-            {index > 0 && ' '}
-            {line}
-          </span>
-        </span>
-      ))}
-    </h1>
   )
 }
 

@@ -1,20 +1,24 @@
 import type { ReactNode } from 'react'
+import { Desk } from '../components/Desk'
+import { Headline } from '../components/Headline'
 import { ModeLine } from '../components/ModeLine'
+import { TourCard } from '../components/TourCard'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { AskFirst } from '../components/ui/dialog'
 import { useFault } from '../data/bridge'
 import { forgetMyOrders, useMyOrders } from '../data/myOrders'
 import { useStorageBlocked } from '../data/storage'
+import { startTour, useTour } from '../data/tour'
 import { useTrouble } from '../data/trouble'
 import { cn } from '../lib/cn'
 import { showClock } from '../lib/time'
 import { MODE, TEXT } from '../mode'
 import { Trouble } from '../shop/Trouble'
+import { HowItWorks } from './HowItWorks'
 import { OpsPilotScreen } from './OpsPilotScreen'
+import { PulseStrip } from './PulseStrip'
 import { ShopScreen } from './ShopScreen'
-
-const STEPS = ['Open the shop and place an order.', 'Open OpsPilot and start the replay.', 'Place another order and watch it fail, then recover.']
 
 // The two apps side by side: the customers' half is light, the engineers' dark. Each half is a door to its app, and says
 // what is going on behind it right now. It stays open while the visitor goes back and forth between the two.
@@ -22,27 +26,25 @@ export function FirstPage() {
   const orders = useMyOrders().length
   const fault = useFault()
   const trouble = useTrouble()
+  const touring = useTour() !== null
+  const blocked = useStorageBlocked()
   return (
     <div className="flex min-h-dvh flex-col">
       <main className="flex flex-1 flex-col">
-        <div className="mx-auto grid w-full max-w-[1168px] items-end gap-6 px-4 py-8 sm:px-6 lg:grid-cols-2 lg:gap-16">
-          <div>
-            <h1 className="max-w-[11ch] text-hero">DeskBasket + OpsPilot</h1>
-            <p className="mt-4 text-heading leading-[1.4] text-balance">
-              Customers order here. Something breaks. OpsPilot finds the cause. Ordering works again.
-            </p>
+        <div className="relative overflow-hidden bg-mist-blue">
+          <Desk className="absolute -right-[112px] -bottom-[104px] h-[230px] sm:-right-[180px] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />
+          <div className="relative mx-auto flex min-h-[392px] w-full max-w-[1168px] flex-col items-start px-4 py-8 sm:min-h-[360px] sm:justify-center sm:px-6 lg:min-h-[376px]">
+            <Headline lines={['DeskBasket', '+ OpsPilot']} />
+            <p className="mt-3 max-w-[30ch] text-heading leading-[1.4] text-balance">Customers order here. Something breaks. OpsPilot finds the cause. Ordering works again.</p>
+            {!touring && !blocked && (
+              <Button className="mt-6" onClick={startTour}>
+                Take the tour
+              </Button>
+            )}
+            {blocked && <Trouble title="Storage is blocked." body="Your browser blocks storage, so the demo can't run here." className="mt-6" />}
           </div>
-          <ol aria-label="How to play it" className="grid gap-3">
-            {STEPS.map((step, index) => (
-              <li key={step} className="flex items-center gap-4 border-t border-line pt-3">
-                <span className="w-[32px] shrink-0 text-title leading-none font-extrabold text-lagoon tabular-nums">{index + 1}</span>
-                <span className="font-bold">{step}</span>
-              </li>
-            ))}
-          </ol>
-          {useStorageBlocked() && <Trouble title="Storage is blocked." body="Your browser blocks storage, so the demo can't run here." className="lg:col-span-2" />}
         </div>
-        <div className="grid flex-1 lg:grid-cols-2">
+        <div className="grid lg:grid-cols-2">
           <Side
             name="DeskBasket"
             purpose="Customers browse, order and track."
@@ -75,8 +77,11 @@ export function FirstPage() {
             </p>
           </Side>
         </div>
+        <PulseStrip />
+        <HowItWorks />
       </main>
-      <div className="sticky bottom-0">
+      <div className="sticky bottom-0 z-20">
+        <TourCard at="first" />
         <ModeLine />
       </div>
     </div>

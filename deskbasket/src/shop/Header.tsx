@@ -35,11 +35,11 @@ export function Header({ route }: { route: Route }) {
             >
               My orders
             </a>
-            <a href={hrefOf({ page: 'cart' })} className="relative flex h-[44px] items-center gap-2 rounded-control font-bold">
+            <a href={hrefOf({ page: 'cart' })} data-cart className="relative flex h-[44px] items-center gap-2 rounded-control font-bold">
               <ShoppingBasket aria-hidden="true" className="size-[28px]" />
               <span className="sr-only sm:not-sr-only">Cart</span>
               {cartCount > 0 ? (
-                <span className="min-w-[20px] rounded-full bg-lagoon px-1 text-center text-note leading-[20px] text-abyss tabular-nums">
+                <span data-count className="min-w-[20px] rounded-full bg-lagoon px-1 text-center text-note leading-[20px] text-abyss tabular-nums">
                   {cartCount}
                   <span className="sr-only">{cartCount === 1 ? ' item' : ' items'}</span>
                 </span>

@@ -11,7 +11,7 @@ test('home shows the ten products of the backend, in order, with prices in dolla
   await expect(names(page)).toHaveText(PRODUCTS.map(({ name }) => name))
   for (const { name, price } of PRODUCTS) await expect(card(page, name)).toContainText(showPrice(price))
   await expect(card(page, 'Desk Mat')).toContainText('Only 3 left')
-  await expect(page.getByText(/Only \d+ left/)).toHaveCount(1)
+  await expect(cards(page).filter({ hasText: /Only \d+ left/ })).toHaveCount(1)
 })
 
 test('search follows the typing, without loading the page again', async ({ page }) => {
@@ -140,7 +140,7 @@ test('Back leads to the place on the page where the visitor was', async ({ page 
   await page.mouse.wheel(0, 500)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
   const before = await page.evaluate(() => window.scrollY)
-  await page.getByRole('link', { name: 'Desk Mat' }).click()
+  await card(page, 'Desk Mat').getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Limited Edition Desk Mat')
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await page.getByRole('button', { name: 'Back' }).click()

@@ -20,3 +20,15 @@ export function useNowUntil(at: number | null): number {
   }, [at, now])
   return now
 }
+
+// The time now, looked at again every `every` ms. For a picture of the last few minutes, which moves on by itself
+export function useNow(every: number): number {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()) }, every)
+    return () => {
+      clearInterval(timer)
+    }
+  }, [every])
+  return now
+}

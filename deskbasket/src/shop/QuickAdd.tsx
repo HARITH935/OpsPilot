@@ -38,7 +38,7 @@ export function QuickAdd({ product }: { product: Product }) {
           </span>
         </>
       )}
-      <button ref={adds} type="button" aria-label={qty > 0 ? `One more: ${name}` : `Add ${name} to the cart`} className={cn(press, qty > 0 ? 'w-[40px]' : 'w-full')} onClick={() => addOrExplain(product)}>
+      <button ref={adds} type="button" aria-label={qty > 0 ? `One more: ${name}` : `Add ${name} to the cart`} className={cn(press, qty > 0 ? 'w-[40px]' : 'w-full')} onClick={({ currentTarget }) => addOrExplain(product, 1, currentTarget)}>
         {qty > 0 ? <Plus aria-hidden="true" className="size-[18px]" /> : 'Add'}
       </button>
     </div>

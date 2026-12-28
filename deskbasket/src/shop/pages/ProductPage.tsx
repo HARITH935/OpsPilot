@@ -98,8 +98,8 @@ function Details({ product }: { product: Product }) {
           <Button
             disabled={soldOut}
             className="min-w-[160px]"
-            onClick={() => {
-              if (addOrExplain(product, qty)) setQty(1)
+            onClick={({ currentTarget }) => {
+              if (addOrExplain(product, qty, currentTarget)) setQty(1)
             }}
           >
             {soldOut ? 'Sold out' : 'Add to cart'}

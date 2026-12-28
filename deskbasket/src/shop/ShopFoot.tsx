@@ -8,7 +8,7 @@ export function ShopFoot() {
   const on = useRecruiter()
   const touring = useTour() !== null
   return (
-    <div className="border-t border-line">
+    <section aria-label="About this demo" className="border-t border-line">
       <div className="mx-auto flex max-w-[1168px] flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 text-small sm:px-6">
         <button type="button" role="switch" aria-checked={on} onClick={() => { setRecruiter(!on) }} className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-control text-left">
           <span aria-hidden="true" className={cn('flex h-[24px] w-[40px] shrink-0 items-center rounded-full border-2 px-[2px] transition-colors duration-150', on ? 'border-deep-teal bg-deep-teal' : 'border-edge bg-white')}>
@@ -28,6 +28,6 @@ export function ShopFoot() {
           How this demo works
         </a>
       </div>
-    </div>
+    </section>
   )
 }

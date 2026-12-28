@@ -72,11 +72,11 @@ for (const [result, reason, stopped] of [
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('Order cancelled.')
     await expect(alert).toContainText(WHY_CANCELLED[reason])
-    await expect(alert.getByRole('link', { name: 'Go to my orders' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Go to my orders' })).toBeVisible()
     if (reason === 'TIMEOUT' && !isDemo()) await expect(page.getByText("We can't tell which step it stopped at.")).toBeVisible()
     else await expect(steps(page).filter({ hasText: 'Stopped here' })).toContainText(stopped)
 
-    await alert.getByRole('button', { name: 'Put items back in cart' }).click()
+    await page.getByRole('button', { name: 'Put items back in cart' }).click()
     await expect(cartLines(page)).toHaveCount(2)
     await expect(cartCount(page)).toHaveAccessibleName('Cart 3 items')
   })
