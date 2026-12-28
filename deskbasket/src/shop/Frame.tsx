@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react'
+import { Messages } from '../components/Messages'
 import { ModeLine } from '../components/ModeLine'
 import { useMotion } from '../lib/gsap'
 import type { Route } from '../lib/router'
 import { BottomBar } from './BottomBar'
+import { CartBar } from './CartBar'
 import { Header } from './Header'
 
 // What every page of the shop has around it
-export function Frame({ route, cartCount, children }: { route: Route; cartCount: number; children: ReactNode }) {
+export function Frame({ route, children }: { route: Route; children: ReactNode }) {
   const main = useMotion<HTMLElement>((element, gsap) => {
     gsap.from(element, { opacity: 0, duration: 0.2, ease: 'power1.out', clearProps: 'opacity' })
   }, route.page)
@@ -23,14 +25,16 @@ export function Frame({ route, cartCount, children }: { route: Route; cartCount:
       >
         Skip to content
       </a>
-      <Header route={route} cartCount={cartCount} />
+      <Header route={route} />
       <main ref={main} id="content" tabIndex={-1} className="mx-auto w-full max-w-[1168px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {children}
       </main>
       <div className="sticky bottom-0 z-20">
+        {route.page !== 'cart' && route.page !== 'checkout' && <CartBar />}
         <ModeLine />
         <BottomBar route={route} />
       </div>
+      <Messages />
     </div>
   )
 }

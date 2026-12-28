@@ -4,7 +4,7 @@
   animation", "Light shop", and "Yes, go on" to Phases 15 to 19 with GSAP, shadcn/ui, Playwright and axe-core)
 - **Date:** 2026-12-28
 - **Builds on:** [ADR 0016](0016-publish-without-a-cloud-vm.md) (the public page is static and only replays)
-- **Changes:** a second website in the repo, five new libraries that ship with it, two test tools
+- **Changes:** a second website in the repo, six new libraries that ship with it, two test tools
 
 ## Context
 OpsPilot watches a shop nobody could see. A visitor read "orders fail" without having ordered anything. DeskBasket is the
@@ -28,6 +28,7 @@ both.
    | Library | For | Licence |
    |---|---|---|
    | shadcn/ui parts (`@radix-ui/*`, `class-variance-authority`, `clsx`, `tailwind-merge`) | Buttons, cards, dialogs: copied into `src/components/ui` and restyled, so they are our code | MIT, Apache-2.0 |
+   | `sonner` | Short messages ("That's all we have right now."), shadcn/ui's choice for them | MIT |
    | `lucide-react` | Icons | ISC |
    | `gsap` | Animation | GSAP's own: free on any website, not open source |
    | Manrope | The font, one file of 25 KB from our own address | OFL 1.1 |
@@ -38,6 +39,9 @@ both.
    the mode is named, nothing scrolls sideways, no request goes to another host, and axe finds nothing to complain about.
    Neither ships.
 8. **At most 200 KB of JavaScript** (gzip) before the shop shows; CI measures it. The empty frame needs 112.
+9. **Pages never ask the network or the browser's storage themselves.** They know one interface (`ShopDataSource`); behind
+   it is the backend or the pretend shop. The build keeps only one of the two, so a live shop has no pretend products to
+   fall back to: a browser test looks for them in its files.
 
 ## What to know
 - **Nothing here is published yet.** The public page is still OpsPilot's alone; that changes in a later phase.

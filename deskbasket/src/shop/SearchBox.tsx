@@ -3,7 +3,7 @@ import { Input } from '../components/ui/input'
 import { navigate, type Route } from '../lib/router'
 
 // The words live in the address (#/search?q=usb), so a search can be shared and survives a reload
-export function SearchBox({ route }: { route: Route }) {
+export function SearchBox({ route, id }: { route: Route; id?: string }) {
   const searching = route.page === 'search'
   return (
     <form
@@ -19,6 +19,7 @@ export function SearchBox({ route }: { route: Route }) {
         <span className="sr-only">Search products</span>
         <Search aria-hidden="true" className="pointer-events-none absolute top-3 left-3 size-[20px] text-muted" />
         <Input
+          id={id}
           type="search"
           placeholder="Search desk gear"
           autoComplete="off"
