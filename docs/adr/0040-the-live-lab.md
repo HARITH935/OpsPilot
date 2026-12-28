@@ -51,12 +51,27 @@ starting again too soon. It runs against a stand-in on every dashboard pull requ
 real cluster with the model on by hand (`chaos` workflow, "live"). Every ordinary chaos run also installs the service
 and breaks something through it, without a browser or a model.
 
+**On the real cluster, 2026-12-28.** The first try ([52233748209](https://github.com/HARITH935/OpsPilot/actions/runs/52233748209))
+stopped at the test's own second login. In the second ([52275274524](https://github.com/HARITH935/OpsPilot/actions/runs/52275274524))
+everything worked up to the admin's answer, and OpsPilot noticed 70 seconds after the press. But the fault was a bad
+release (C05), which needs a rollback, and the model said "fix the code" in all three incidents. The admin rejected each,
+and nobody could approve anything. Two things about the story were changed after that:
+- **It starts in a calm shop.** The fault's alarm had joined an incident that some noise after the start had opened, and
+  got the last of its three looks, 38 seconds after the fault. `live-check.sh` now waits until nothing has alarmed for 6
+  minutes. The graded runs shop for 12 minutes before a fault for the same reason.
+- **Its fault is C01**, a setting with a typo, whose cause the agent named in all five runs saved in `evals/results`. The
+  story tests the button, the page and the repair. How often the agent is right is the graded runs' question, and what
+  happened with C05 stays written down here.
+
 ## What to know before relying on it
 - **A script plays both people**, logged in as the demo users. It knows the right answer: it approves only the plan that
   fits the scenario and rejects others, like the stand-in of Phase 10. The real GitHub login was proven on 22 December,
   outside a cluster. On the CI cluster it is off: a script can't log in to GitHub, and the gateway there may not call the
   internet. A lab for real people would need its Secret, its settings in the chart and a network rule for github.com.
 - **The agent can be wrong.** Then nobody approves, and the lab takes the fault out when its time is up.
+- **It remembers a rejected answer too, and can take it for support.** An incident goes into the agent's memory once its
+  plan has been answered ([ADR 0034](0034-incident-memory-and-rag.md)). In the second live run it quoted the memory of its
+  own rejected answer as evidence for the same answer, in both incidents that followed. Seen, and not changed here.
 - **An approval that comes too late brings the fault back.** The executor restores "the revision before", and once the
   lab has taken its fault out, that is the revision with the fault. The 30-second look then removes it.
 - **Never beside `chaos/run.py`:** the same look would take that run's fault out. So the graded runs don't install it.

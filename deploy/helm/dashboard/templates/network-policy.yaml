@@ -1,0 +1,27 @@
+{{- /* Who may call it: the front door only. Whom it may call: nobody ("Egress" without a list; DNS alone is allowed for
+       every pod here, deploy/k8s/network-policies.yaml). */}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dashboard.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.frontDoor.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.frontDoor.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.port }}
+{{- end }}

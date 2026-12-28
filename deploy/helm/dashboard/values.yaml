@@ -1,0 +1,38 @@
+# The Command Center's page on the cluster (step 12.8, ADR 0041): one small pod that hands out the built files. What the
+# page shows comes from the api-gateway, through the same front door, never from this pod.
+# Installed by deploy/k3s/dashboard-up.sh: through Argo CD in the k8s workflow (deploy/argocd/dashboard.yaml), with Helm in
+# the chaos lab's live run.
+
+image:
+  registry: ghcr.io/harith935
+  name: opspilot-dashboard
+  tag: ""               # required; on main CI publishes sha-<commit>, the workflows build and load their own
+  pullPolicy: IfNotPresent
+
+port: 9300
+
+# Where people reach it: a route at the shop's front door (deploy/helm/opspilot/templates/front-door.yaml, which has to
+# let this namespace in: its frontDoor.routesFrom). Only the page's own paths. /api, /auth and /graphql go to the
+# api-gateway, at the same address, so the login cookie simply works; everything else stays Traefik's 404.
+frontDoor:
+  gateway: opspilot
+  namespace: opspilot-apps
+  paths:
+    - {type: Exact, value: /}
+    - {type: PathPrefix, value: /assets}
+    - {type: PathPrefix, value: /recorded}
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 128Mi
+
+# Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml). Only the front door may ask this
+# pod for files, and the pod itself may call nobody.
+networkPolicy:
+  enabled: true
+  frontDoor:
+    namespace: kube-system
+    podLabels: {app.kubernetes.io/name: traefik}

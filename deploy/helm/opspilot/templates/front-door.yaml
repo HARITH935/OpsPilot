@@ -2,7 +2,8 @@
        - Gateway: WHERE to listen. Served by Traefik (gatewayClassName), on its entrypoint "web", which the node's
          port 80 leads to (deploy/k3s/traefik-values.yaml).
        - HTTPRoute: WHICH requests go WHERE. Only the paths the shop offers are routed, all to our api-gateway;
-         everything else (e.g. /actuator) gets Traefik's 404, so health and metrics stay inside the cluster. */}}
+         everything else (e.g. /actuator) gets Traefik's 404, so health and metrics stay inside the cluster. The
+         Command Center's page has its own HTTPRoute, in its own chart and namespace (deploy/helm/dashboard, 12.8). */}}
 {{- $door := .Values.frontDoor }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
@@ -23,7 +24,14 @@ spec:
       {{- end }}
       allowedRoutes:
         namespaces:
-          from: Same   # only HTTPRoutes from this namespace may use this door
+          # Only HTTPRoutes from these namespaces may use this door: the one below, and the Command Center's page
+          # (deploy/helm/dashboard, step 12.8). Kubernetes itself puts this label on every namespace.
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ toJson $door.routesFrom }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
