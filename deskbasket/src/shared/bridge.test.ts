@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { asEvents, asFault, asMessage, isActive, type OrderEvent } from './bridge'
+import { asEvents, asFault, asMessage, asSeen, isActive, type OrderEvent } from './bridge'
 
 const at = '2026-12-28T10:00:00.000Z'
 const placed: OrderEvent = { v: 1, id: 'a1:order-placed', type: 'order-placed', payload: { mode: 'demo', occurredAt: at, orderId: 'a1', items: [{ sku: 'SKU-1', qty: 1 }] } }
@@ -16,7 +16,7 @@ describe('a message', () => {
   it('that keeps to the contract gets through', () => {
     expect(asMessage(placed)).toBe(placed)
     expect(asMessage(started)).toBe(started)
-    expect(asMessage({ v: 1, id: 'x', type: 'demo-reset', payload: {} })).not.toBeNull()
+    for (const type of ['demo-reset', 'events-seen']) expect(asMessage({ v: 1, id: 'x', type, payload: {} })).not.toBeNull()
   })
 
   it.each([
@@ -46,8 +46,14 @@ describe('the fault', () => {
   it.each([[undefined], [{ state: 'active' }], [{ ...active, expiresAt: 'soon' }], [{ state: 'none', since: at }]])('is none when the storage says %o', (stored) => {
     expect(asFault(stored).state).toBe('none')
   })
-  it('that is over says since when', () => {
-    expect(asFault({ state: 'none', since: at })).toEqual({ state: 'none', since: at })
+  it('that is over says since when, and when it began', () => {
+    expect(asFault({ state: 'none', since: at, startedAt: at })).toEqual({ state: 'none', since: at, startedAt: at })
+    expect(asFault({ state: 'none', since: at, startedAt: 'once' })).toEqual({ state: 'none', since: at })
     expect(asFault(undefined)).toEqual({ state: 'none', since: '1970-01-01T00:00:00.000Z' })
   })
+})
+
+it('of what OpsPilot has seen, only times count', () => {
+  expect(asSeen({ 'a1:order-placed': at, 'a2:order-placed': 'soon', 'a3:order-placed': 7 })).toEqual({ 'a1:order-placed': at })
+  for (const other of [undefined, null, 'all of it', [at]]) expect(asSeen(other)).toEqual({})
 })

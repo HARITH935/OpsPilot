@@ -96,7 +96,7 @@ export function tellTheShop(replay: Replay | null, now: number): void {
     write(FAULT, { state: 'active', faultId, startedAt: new Date(startedAt).toISOString(), expiresAt: new Date(now + FAULT_LASTS).toISOString() })
     if (!isTold) say({ v: VERSION, id: `${faultId}:fault-started`, type: 'fault-started', payload: { faultId } })
   } else if (fault.state === 'active') {
-    write(FAULT, { state: 'none', since: new Date(now).toISOString() })
+    write(FAULT, { state: 'none', since: new Date(now).toISOString(), startedAt: fault.startedAt })
     say({ v: VERSION, id: `${fault.faultId}:fault-resolved`, type: 'fault-resolved', payload: { faultId: fault.faultId } })
   }
 }

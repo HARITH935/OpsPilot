@@ -1,7 +1,7 @@
 import { randomText } from '../lib/random'
 import { useNowUntil } from '../lib/time'
 import { MODE } from '../mode'
-import { asEvents, asFault, asMessage, CHANNEL, EVENTS, FAULT, isActive, VERSION, type ActiveFault, type BridgeMessage, type FaultState, type OrderEvent } from '../shared/bridge'
+import { asEvents, asFault, asMessage, asSeen, CHANNEL, EVENTS, FAULT, isActive, SEEN, VERSION, type ActiveFault, type BridgeMessage, type FaultState, type OrderEvent, type Seen } from '../shared/bridge'
 import { lookAgain, read, useStored, write } from './storage'
 
 // The shop's side of the connection to OpsPilot (shared/bridge.ts). It tells what happened to orders, and it reads whether
@@ -39,6 +39,7 @@ export function addEvent<Type extends OrderEvent['type']>(type: Type, about: str
 }
 
 export const useEvents = (): OrderEvent[] => useStored(EVENTS, asEvents)
+export const useSeen = (): Seen => useStored(SEEN, asSeen)
 
 export const faultNow = (): FaultState => read(FAULT, asFault)
 export const useFaultState = (): FaultState => useStored(FAULT, asFault)
@@ -46,6 +47,15 @@ export function useFault(): ActiveFault | null {
   const fault = useFaultState()
   const now = useNowUntil(fault.state === 'active' ? Date.parse(fault.expiresAt) : null)
   return isActive(fault, now) ? fault : null
+}
+
+// The last time the bad release was out, in ms. `to` is null as long as it still is
+export function useLastFault(): { from: number; to: number | null } | null {
+  const fault = useFaultState()
+  const isOut = useFault() !== null
+  if (fault.startedAt === undefined) return null
+  const end = fault.state === 'active' ? fault.expiresAt : fault.since // OpsPilot was closed, or said that it is over
+  return { from: Date.parse(fault.startedAt), to: isOut ? null : Date.parse(end) }
 }
 
 // Everything pretend has just been thrown away: the other tabs, OpsPilot's too, start again with nothing

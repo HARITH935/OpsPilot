@@ -6,17 +6,20 @@ import { Skeleton } from '../../components/ui/skeleton'
 import { putBack } from '../../data/cart'
 import { useCatalogue } from '../../data/catalogue'
 import { useOrder, type Following } from '../../data/following'
+import { useRecruiter } from '../../data/recruiter'
 import { cn } from '../../lib/cn'
 import { showPrice } from '../../lib/money'
 import { HOME, navigate } from '../../lib/router'
 import { showClock, showDay, showSeconds } from '../../lib/time'
 import { TEXT } from '../../mode'
 import type { Order, OrderItem } from '../../shared/types'
+import { Delivered } from '../Delivered'
 import { LinkButton } from '../LinkButton'
 import { Notice } from '../Notice'
 import { OrderItems } from '../OrderItems'
+import { REPLAY_LABEL } from '../RecruiterBand'
 import { StepList } from '../StepList'
-import { isUnclear, stepsOf } from '../steps'
+import { isUnclear, stepsOf, whereItEnded } from '../steps'
 import { LOST_TOUCH, PENDING, shortNumber, SLOW, WHY_CANCELLED } from '../texts'
 import { Trouble } from '../Trouble'
 
@@ -28,6 +31,7 @@ const TO_MY_ORDERS = (
 
 export function OrderPage({ id }: { id: string }) {
   const { order, state, failedInRow, askAgain } = useOrder(id)
+  const recruiter = useRecruiter()
   const finished = order !== null && order.status !== 'PENDING'
   if (state === 'not-found' && !finished) {
     return (
@@ -37,6 +41,11 @@ export function OrderPage({ id }: { id: string }) {
     )
   }
   const steps = order === null ? [] : stepsOf(order)
+  // Which step OpsPilot was told about: the first, and the one the order ended with
+  const toldOf = (index: number): ReactNode => {
+    if (index === 0) return <Delivered eventId={`${id}:order-placed`} />
+    return finished && index === whereItEnded(steps) && <Delivered eventId={`${id}:order-${order.status === 'CONFIRMED' ? 'confirmed' : 'cancelled'}`} />
+  }
   return (
     <>
       <h1 className="text-title lg:text-title-wide">Order {shortNumber(id)}</h1>
@@ -44,7 +53,7 @@ export function OrderPage({ id }: { id: string }) {
       <Card className="gap-0 overflow-hidden p-0">
         <HowItGoes order={order} state={state} askAgain={askAgain} />
         <div className="grid gap-6 p-4 sm:p-8">
-          {order !== null && <StepList steps={steps} />}
+          {order !== null && <StepList steps={steps} {...(recruiter ? { note: toldOf } : {})} />}
           {order === null && state === 'following' && (
             <div className="grid gap-6 sm:grid-cols-4">
               {[1, 2, 3, 4].map((step) => (
@@ -59,6 +68,14 @@ export function OrderPage({ id }: { id: string }) {
           {finished && (
             <p className="border-t border-line pt-4 text-small text-muted tabular-nums">
               Placed at {showClock(order.createdAt)}, finished at {showClock(order.updatedAt)}. It took {showSeconds(order.createdAt, order.updatedAt)}.
+            </p>
+          )}
+          {recruiter && order !== null && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+              <a href={`../opspilot/?order=${id}`} target="opspilot" className="rounded-control font-bold text-deep-teal underline underline-offset-4">
+                See this in OpsPilot
+              </a>
+              <span className="text-muted">{REPLAY_LABEL}</span>
             </p>
           )}
         </div>

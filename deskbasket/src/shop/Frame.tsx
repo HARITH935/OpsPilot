@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { Messages } from '../components/Messages'
 import { ModeLine } from '../components/ModeLine'
+import { TourCard } from '../components/TourCard'
 import { useMotion } from '../lib/gsap'
 import type { Route } from '../lib/router'
 import { BottomBar } from './BottomBar'
 import { CartBar } from './CartBar'
 import { Header } from './Header'
 import { OrderBar } from './OrderBar'
+import { RecruiterBand } from './RecruiterBand'
+import { ShopFoot } from './ShopFoot'
 import { TroubleBanner } from './TroubleBanner'
 
 // What every page of the shop has around it
@@ -28,11 +31,14 @@ export function Frame({ route, children }: { route: Route; children: ReactNode }
         Skip to content
       </a>
       <Header route={route} />
+      <RecruiterBand />
       <TroubleBanner />
       <main ref={main} id="content" tabIndex={-1} className="mx-auto w-full max-w-[1168px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {children}
       </main>
+      <ShopFoot />
       <div className="sticky bottom-0 z-20">
+        <TourCard at="shop" />
         {route.page !== 'checkout' && <OrderBar route={route} />}
         {route.page !== 'cart' && route.page !== 'checkout' && <CartBar />}
         <ModeLine />

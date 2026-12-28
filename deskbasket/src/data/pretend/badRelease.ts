@@ -25,5 +25,6 @@ export function badReleaseStrikes(): boolean {
 
 // For the test page: as if OpsPilot had said that the old version is back
 export function clearFault(): void {
-  write(FAULT, { state: 'none', since: new Date().toISOString() })
+  const { startedAt } = faultNow()
+  write(FAULT, { state: 'none', since: new Date().toISOString(), startedAt })
 }

@@ -115,10 +115,11 @@ describe('what the shop is told', () => {
     expect(fault().state).toBe('active')
     vi.setSystemTime(s(22))
     tell()
-    expect(fault()).toEqual({ state: 'none', since: '2027-01-02T09:00:22.000Z' })
+    const over = { state: 'none', since: '2027-01-02T09:00:22.000Z', startedAt: '2027-01-02T09:00:00.000Z' } // the shop draws both times
+    expect(fault()).toEqual(over)
     vi.setSystemTime(s(90))
     tell() // over is over: the time it ended stays
-    expect(fault()).toEqual({ state: 'none', since: '2027-01-02T09:00:22.000Z' })
+    expect(fault()).toEqual(over)
   })
 
   it('that it is over, when the visitor stops the replay', () => {

@@ -1,4 +1,5 @@
 import { Check, LoaderCircle, Minus, X } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { showClock } from '../lib/time'
 import type { Step } from './steps'
@@ -12,8 +13,9 @@ const LOOK: Record<Step['state'], { circle: string; Sign?: typeof Check; says: s
   unknown: { circle: 'border-2 border-edge text-muted', Sign: Minus, says: 'Not known' },
 }
 
-// The way of an order: down the page on a phone, across it on a laptop. The words carry it all; circles and lines repeat it
-export function StepList({ steps }: { steps: Step[] }) {
+// The way of an order: down the page on a phone, across it on a laptop. The words carry it all; circles and lines repeat it.
+// `note`: something more to say under a step
+export function StepList({ steps, note }: { steps: Step[]; note?: (index: number) => ReactNode }) {
   return (
     <ol aria-label="Steps of your order" className="sm:grid sm:grid-cols-4">
       {steps.map(({ label, state, at, wide }, index) => {
@@ -39,6 +41,7 @@ export function StepList({ steps }: { steps: Step[] }) {
               <span className={cn('block text-small text-muted tabular-nums', state === 'stopped' && 'font-bold text-rust', (state === 'waiting' || state === 'skipped') && 'sr-only')}>
                 {at === undefined ? says : <><span className="sr-only">{says}, </span>{showClock(at)}</>}
               </span>
+              {note?.(index)}
             </span>
           </li>
         )

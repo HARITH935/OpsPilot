@@ -8,10 +8,11 @@
 export const CHANNEL = 'deskbasket-opspilot-v1'
 export const VERSION = 1
 
-// The names in the storage. OpsPilot writes the fault and reads the events; the shop writes the events and reads the fault
+// The names in the storage. The shop writes the events and reads the rest; OpsPilot does it the other way round
 export const PREFIX = 'dbk.'
 export const FAULT = 'fault'
 export const EVENTS = 'events' // the newest 200, oldest first
+export const SEEN = 'seen'
 
 // ---------- OpsPilot to the shop ----------
 // The bad release, while OpsPilot's replay is at the time it was out. All times are ISO 8601
@@ -21,7 +22,10 @@ export interface ActiveFault {
   startedAt: string
   expiresAt: string // moved ahead while the replay is open: an OpsPilot that was closed must not leave the shop broken
 }
-export type FaultState = ActiveFault | { state: 'none'; since: string }
+export type FaultState = ActiveFault | { state: 'none'; since: string; startedAt?: string } // startedAt: of the one that ended then
+
+// When OpsPilot read each event, by the event's id
+export type Seen = Record<string, string>
 
 // ---------- the shop to OpsPilot ----------
 interface Happened {
@@ -46,6 +50,7 @@ export type BridgeMessage =
   | OrderEvent
   | Message<'fault-started', { faultId: string }>
   | Message<'fault-resolved', { faultId: string }>
+  | Message<'events-seen', object>
   | Message<'demo-reset', object> // everything pretend is gone: every page starts again
 
 // ---------- is it really one? ----------
@@ -65,6 +70,7 @@ const EVENT_FITS: Record<OrderEvent['type'], (payload: Unknown) => boolean> = {
 const FITS: Record<string, (payload: Unknown) => boolean> = {
   'fault-started': ({ faultId }) => isText(faultId),
   'fault-resolved': ({ faultId }) => isText(faultId),
+  'events-seen': () => true,
   'demo-reset': () => true,
   ...Object.fromEntries(Object.entries(EVENT_FITS).map(([type, fits]) => [type, (payload: Unknown) => happened(payload) && fits(payload)])),
 }
@@ -80,8 +86,12 @@ export const asEvents = (stored: unknown): OrderEvent[] =>
 
 export function asFault(stored: unknown): FaultState {
   if (isRecord(stored) && stored.state === 'active' && isText(stored.faultId) && isTime(stored.startedAt) && isTime(stored.expiresAt)) return stored as unknown as ActiveFault
-  return { state: 'none', since: isRecord(stored) && isTime(stored.since) ? stored.since : new Date(0).toISOString() }
+  const { since, startedAt }: Unknown = isRecord(stored) ? stored : {}
+  return { state: 'none', since: isTime(since) ? since : new Date(0).toISOString(), ...(isTime(startedAt) ? { startedAt } : {}) }
 }
+
+export const asSeen = (stored: unknown): Seen =>
+  isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => isTime(entry[1]))) : {}
 
 // An expired fault is none
 export const isActive = (fault: FaultState, now: number): fault is ActiveFault => fault.state === 'active' && Date.parse(fault.expiresAt) > now
