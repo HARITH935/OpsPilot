@@ -1,0 +1,49 @@
+# Phase 14: does the README's "Run locally" work, and within 15 minutes? Follows its commands on a clean machine with a
+# stopwatch (.github/scripts/quick-start.sh reads them out of README.md). The times are on the run's summary page.
+# Runs when something it depends on changes, and by hand. Not a required check: a slow day at a download server should
+# not block a merge.
+name: quick-start
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - README.md
+      - deploy/docker/**
+      - services/Dockerfile
+      - dashboard/package-lock.json
+      - dashboard/vite.config.ts
+      - .github/scripts/quick-start.sh
+      - .github/workflows/quick-start.yml
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - deploy/docker/**
+      - services/Dockerfile
+      - dashboard/package-lock.json
+      - dashboard/vite.config.ts
+      - .github/scripts/quick-start.sh
+      - .github/workflows/quick-start.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quick-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22   # what the README asks for; no cache: a newcomer has none either
+      # The README clones main. On a pull request: this commit instead, so its own README is tested with its own code
+      - if: github.event_name == 'pull_request'
+        run: git config --global url."file://$GITHUB_WORKSPACE".insteadOf https://github.com/HARITH935/OpsPilot.git
+      - run: .github/scripts/quick-start.sh
