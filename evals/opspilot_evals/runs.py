@@ -1,7 +1,7 @@
 """One graded run on disk: what is stored per run, how it is read back, and how it is collected from GitHub.
 
 A stored run is a folder `results/runs/<config>-<run id>/` with:
-  meta.json          run id, config ("memory-on" / "memory-off"), kind ("benchmark" / "pilot"), commit, date, note
+  meta.json          run id, config ("memory-on" / "memory-off"), kind (KINDS below), commit, date, note
   grades.json        the detector against the static rules, per scenario (ml/anomaly-detector/grade.py)
   agent-grades.json  the agent against the ground truth, per scenario (agent/grade.py)
   hypotheses.json    per scenario, the hypotheses the agent still held after its review (for top-3)
@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 CONFIGS = ("memory-on", "memory-off")
-KINDS = ("benchmark", "pilot")
+# "earlier": benchmark runs of a version from before the benchmark was started again (ADR 0036 addendum 2)
+KINDS = ("benchmark", "earlier", "pilot")
 
 
 @dataclass(frozen=True)

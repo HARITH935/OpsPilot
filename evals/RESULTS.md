@@ -5,16 +5,33 @@
 
 ## Read this first
 
-- run 51344678868 (memory-on): Gemini answered 429 in 6 incident(s): kept, shown apart, left out of the headline; that setting needs another run
-- no benchmark run yet (a clean one): every number below is from degraded or pilot runs
+- no benchmark run yet (a clean one): every number below is from other runs
 
 ## Benchmark
 
 No benchmark run has been made yet.
 
-## Degraded runs (kept, not in the headline)
+## Runs of an earlier version (not the benchmark)
 
-Gemini answered 429 (the free quota ran out) in at least one incident of each: the agent was cut off, so these numbers measure the quota as much as the agent. ADR 0036 addendum 1.
+Made before the detector and the agent were changed; the benchmark then started again on the final version (ADR 0036 addendum 2). Shown for the record, never mixed into the numbers above.
+
+### memory-off: 1 run(s), 1 with the model, commit(s) fb319aa
+
+| Measure | Result | Target |
+|---|---|---|
+| Agent correct per run (of 12) | 3.0 (one run: no spread to show); per run [3] | at least 8 |
+| Runs that met the target | 0 of 1 | all |
+| Agent correct, all answers pooled | 3/12 = 25 % (9–53 %) | - |
+| Agent: truth among the first 3 hypotheses | 3/12 = 25 % (9–53 %) | - |
+| Agent: right root service (any category) | 6/12 = 50 % (25–75 %) | - |
+| Median fault → correct conclusion | 115 s | - |
+| Detector (ML) detected | 12/12 = 100 % (76–100 %); per run [12] | at least 10 per run |
+| Static SLO rules detected | 2/12 = 17 % (5–45 %) | the baseline |
+| Median fault → alarm: ML / static rules | 71 s / 516 s | - |
+| Alarms before the fault was injected | 3 | - |
+| Evidence grounding (cited ids that exist) | 127/127 = 100 % (97–100 %) | all |
+| Tokens per incident | 157834 (20 incidents, 160 model calls, 3 false-alarm incidents) | - |
+| Cost | 3,156,690 tokens on the free tier: nothing paid (no price was given) | - |
 
 ### memory-on: 1 run(s), 1 with the model, commit(s) fb319aa
 
@@ -33,6 +50,8 @@ Gemini answered 429 (the free quota ran out) in at least one incident of each: t
 | Evidence grounding (cited ids that exist) | 117/117 = 100 % (97–100 %) | all |
 | Tokens per incident | 109656 (17 incidents, 97 model calls, 2 false-alarm incidents) | - |
 | Cost | 1,864,156 tokens on the free tier: nothing paid (no price was given) | - |
+
+Gemini answered 429 (the free quota ran out) during 51344678868, so these numbers measure the quota as much as the agent.
 
 ## Pilot runs (not the benchmark)
 
@@ -80,4 +99,5 @@ Made before the design was fixed, on whatever commit was current. Shown for the 
 |---|---|---|---|---|---|
 | [51033116582](https://github.com/HARITH935/OpsPilot/actions/runs/51033116582) | pilot | on | f8c0564 | 2026-12-22 | pilot: 11.3's runs (ADR 0034 addendum 2), on the first commit of the memory switch, before the probe-check fix; dispatched from a branch, the design of ADR 0036 did not exist yet |
 | [51033212265](https://github.com/HARITH935/OpsPilot/actions/runs/51033212265) | pilot | off | f8c0564 | 2026-12-22 | pilot: 11.3's runs (ADR 0034 addendum 2), on the first commit of the memory switch, before the probe-check fix; dispatched from a branch, the design of ADR 0036 did not exist yet |
-| [51344678868](https://github.com/HARITH935/OpsPilot/actions/runs/51344678868) | benchmark | on | fb319aa | 2026-12-23 | benchmark batch 1 on bench/13-frozen (fb319aa): the free Gemini quota was already used by two graded runs that day; C07's lab check failed (the fault never showed) |
+| [51344678868](https://github.com/HARITH935/OpsPilot/actions/runs/51344678868) | earlier | on | fb319aa | 2026-12-23 | benchmark batch 1 on bench/13-frozen (fb319aa): the free Gemini quota was already used by two graded runs that day; C07's lab check failed (the fault never showed) |
+| [51596629233](https://github.com/HARITH935/OpsPilot/actions/runs/51596629233) | earlier | off | fb319aa | 2026-12-24 | batch 2, frozen commit fb319aa |

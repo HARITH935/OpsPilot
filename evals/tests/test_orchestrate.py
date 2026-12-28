@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -133,3 +134,92 @@ def test_collect_refuses_a_run_stored_before_even_under_the_other_config(results
     orchestrate.collect("555", "memory-on", "benchmark", results, gh=FakeGh())
     with pytest.raises(ValueError, match="already stored"):
         orchestrate.collect("555", "memory-off", "benchmark", results, gh=FakeGh())
+
+
+# ── next: one of the approved runs a day (ADR 0036 addendum 2) ──────────────────────────────────────────────────────
+
+MORNING = datetime(2026, 12, 30, 8, 20, tzinfo=UTC)  # 00:20 in California: a new day of the free quota
+
+
+class FakeBenchmark(FakeGh):
+    """GitHub with the benchmark's two branches: `made` holds each setting's runs, `degraded` the ones with a 429."""
+
+    def __init__(self, on=(), off=(), degraded=(), ungraded=(), **kwargs):
+        super().__init__(**kwargs)
+        self.made = {"bench/final-memory-on": list(on), "bench/final-memory-off": list(off)}
+        self.degraded, self.ungraded = set(degraded), set(ungraded)
+
+    def __call__(self, args: list[str]) -> str:
+        if args[:2] == ["run", "list"] and "--branch" in args:
+            self.calls.append(args)
+            return json.dumps(self.made[args[args.index("--branch") + 1]])
+        run_id = next((a.split("/")[-2] for a in args if "/actions/runs/" in a), args[2] if len(args) > 2 else "")
+        self.names = ["chaos-results-C01-C03"] if run_id in self.ungraded else ["grades", "chaos-results-C01-C03"]
+        self.incident_timeline = [{"summary": "Gemini answered 429"}] if run_id in self.degraded else []
+        return super().__call__(args)
+
+    def started(self) -> list[str]:
+        """The branches of the runs this fake was asked to start."""
+        return [c[c.index("--ref") + 1] for c in self.calls if c[:2] == ["workflow", "run"]]
+
+
+def made(run_id: int, day: str, status: str = "completed") -> dict:
+    return {"databaseId": run_id, "status": status, "createdAt": f"2026-12-{day}T10:00:00Z"}
+
+
+def test_next_takes_the_setting_with_fewer_clean_runs():
+    gh = FakeBenchmark(on=[made(1, "28")])
+    text = orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == ["bench/final-memory-off"] and "memory=false" in gh.calls[-1]
+    assert "memory-on 1 clean of 1, memory-off 0 clean of 0" in text
+
+
+def test_next_repeats_a_setting_whose_run_the_quota_cut_short():
+    gh = FakeBenchmark(on=[made(1, "27")], off=[made(2, "28")], degraded={"1"})
+    orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == ["bench/final-memory-on"]
+
+
+def test_next_does_not_count_a_run_that_broke_before_the_grading():
+    gh = FakeBenchmark(on=[made(1, "27")], off=[made(2, "28")], ungraded={"2"})
+    orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == ["bench/final-memory-off"]
+
+
+def test_next_without_go_starts_nothing():
+    gh = FakeBenchmark()
+    assert "dry run" in orchestrate.next_run(go=False, now=MORNING, gh=gh)
+    assert gh.started() == []
+
+
+def test_next_makes_one_run_per_day_of_the_free_quota():
+    # 07:50 UTC is still the 29th in California, where the run of 10:00 UTC on the 29th was made
+    gh = FakeBenchmark(on=[made(1, "29")])
+    before_midnight = datetime(2026, 12, 30, 7, 50, tzinfo=UTC)
+    assert "today's free quota" in orchestrate.next_run(go=True, now=before_midnight, gh=gh)
+    assert gh.started() == []
+    orchestrate.next_run(go=True, now=MORNING, gh=gh)  # 30 minutes later it is the 30th there
+    assert len(gh.started()) == 1
+
+
+def test_next_waits_for_a_benchmark_run_still_going():
+    gh = FakeBenchmark(on=[made(1, "29", status="in_progress")])
+    assert "still going" in orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == []
+
+
+def test_next_never_starts_more_than_the_ten_approved_runs():
+    """Even when the quota cut every one of them short: more than ten needs a new yes."""
+    ids = {str(i) for i in range(1, 11)}
+    gh = FakeBenchmark(
+        on=[made(i, f"{10 + i}") for i in range(1, 6)], off=[made(i, f"{10 + i}") for i in range(6, 11)], degraded=ids
+    )
+    assert "all 10 approved runs" in orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == []
+
+
+def test_next_stops_when_both_settings_have_their_clean_runs(monkeypatch):
+    monkeypatch.setattr(orchestrate, "RUNS_PER_CONFIG", 1)
+    gh = FakeBenchmark(on=[made(1, "27")], off=[made(2, "28")])
+    assert "complete" in orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == []
