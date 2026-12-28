@@ -63,6 +63,28 @@ and nobody could approve anything. Two things about the story were changed after
   story tests the button, the page and the repair. How often the agent is right is the graded runs' question, and what
   happened with C05 stays written down here.
 
+The third try ([52292818806](https://github.com/HARITH935/OpsPilot/actions/runs/52292818806)) went through to its end, on the
+page the cluster itself serves ([ADR 0041](0041-the-command-center-on-the-cluster.md)):
+
+| After the press | |
+|---|---|
+| 0:00 (12:45:41 UTC) | A visitor presses "Break it yourself": payment-service gets a database address with a typo |
+| 1:10 | OpsPilot has noticed by itself, and the page takes the visitor to the live incident |
+| 4:11 | The agent has named the cause: payment-service, a wrong setting, 90 % sure. The admin approves the rollback on the page. The visitor sees the same plan, with its buttons locked |
+| 4:25 | The executor has brought the old revision back |
+| 7:41 | The shop has been healthy for 3 minutes: the incident is closed, with its postmortem |
+| after 10:00 | The visitor's second start is taken (a killed pod, which heals by itself). One more, right after it, is refused |
+
+![The plan as the admin saw it](../images/live-plan.png)
+![The Chaos Lab afterwards: the approved fix repaired the shop](../images/live-over.png)
+
+- **inventory-service alarmed first, payment-service was the cause.** The agent followed the evidence, not the first alarm.
+- The first plan was the right one, so nothing was rejected. That is one run of the scenario the agent knows best, and says
+  nothing about how often it is right.
+- Shoppers were in the shop all the time: over the whole half hour, 33 of their 8,369 requests got a 503.
+- The whole run took 12 model calls and 198,744 tokens; this incident 70,053 of them. The rest went into some noise after
+  the start, which the agent called "healed by itself".
+
 ## What to know before relying on it
 - **A script plays both people**, logged in as the demo users. It knows the right answer: it approves only the plan that
   fits the scenario and rejects others, like the stand-in of Phase 10. The real GitHub login was proven on 22 December,
