@@ -65,7 +65,7 @@ export const BlastRadiusMap = memo(function BlastRadiusMap({ service, radius, sn
     const a = where.get(from)
     const b = where.get(to)
     const sides = a && b ? arrowSides(a, b) : null
-    const colour = inside ? '#fbbf24' : '#475569'
+    const colour = inside ? '#fbbf24' : 'var(--color-slate-600)'
     const tip = { type: MarkerType.ArrowClosed, color: colour }
     return {
       id: `${from}->${to}`,

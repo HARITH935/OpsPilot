@@ -12,6 +12,11 @@ describe('pageFromHash', () => {
     expect(pageFromHash('#/nope')).toBe('overview')
   })
 
+  it('has no replay page where the shop does not stand beside it', () => {
+    expect(PAGES.map((page) => page.id)).not.toContain('replay')
+    expect(pageFromHash('#/replay')).toBe('overview')
+  })
+
   it('looks only at the first segment, so #/incidents/<id> (12.6) stays on the Incidents page', () => {
     expect(pageFromHash('#/incidents/abc-123')).toBe('incidents')
   })

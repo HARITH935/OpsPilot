@@ -147,6 +147,42 @@ describe('an order the shop doesn\'t know', () => {
   })
 })
 
+describe('what OpsPilot is told about how it ended', () => {
+  const told = () => (JSON.parse(localStorage.getItem('dbk.events') ?? '[]') as { type: string; payload: object }[]).filter(({ type }) => type !== 'order-placed')
+
+  it('is nothing while questions fail', async () => {
+    answer = down
+    await pass(61_000)
+    expect(told()).toEqual([])
+  })
+
+  it('is that it was confirmed, once, with the shop\'s own time and total, also when two tabs follow it', async () => {
+    const otherTab = await open()
+    otherTab.openOrders()
+    answer = () => Promise.resolve(confirmed)
+    await pass(5000)
+    expect(told()).toEqual([
+      { v: 1, id: 'a1:order-confirmed', type: 'order-confirmed', payload: { mode: 'demo', occurredAt: '2026-12-28T10:00:04.500Z', orderId: 'a1', totalAmount: 89.99 } },
+    ])
+  })
+
+  it('is why it was cancelled', async () => {
+    answer = () => Promise.resolve({ ...pending, status: 'CANCELLED', cancelReason: 'PAYMENT_FAILED' })
+    await pass(1100)
+    expect(told()).toMatchObject([{ type: 'order-cancelled', payload: { orderId: 'a1', reason: 'PAYMENT_FAILED' } }])
+  })
+
+  it('comes later when the shop was closed meanwhile', async () => {
+    await pass(3_600_000)
+    expect(told()).toEqual([])
+    page = await open()
+    answer = () => Promise.resolve(confirmed)
+    page.openOrders()
+    await pass(1000)
+    expect(told()).toMatchObject([{ type: 'order-confirmed', payload: { occurredAt: '2026-12-28T10:00:04.500Z' } }])
+  })
+})
+
 describe('coming back', () => {
   it('to the tab: asks at once', async () => {
     await pass(400)

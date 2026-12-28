@@ -57,7 +57,7 @@ export function ServiceMap({ snapshot }: { snapshot: HealthSnapshot }) {
     data: { name: service.name, status: statusOf(service), rps: service.requestsPerSecond },
   }))
 
-  const arrow = { type: MarkerType.ArrowClosed, color: '#94a3b8' }
+  const arrow = { type: MarkerType.ArrowClosed, color: 'var(--color-slate-400)' }
   const edges: RoutedEdge[] = mergeLinks(snapshot.links, placed).map((link) => {
     const from = where.get(link.from)
     const to = where.get(link.to)
@@ -74,16 +74,16 @@ export function ServiceMap({ snapshot }: { snapshot: HealthSnapshot }) {
       label: `${link.calls.toLocaleString('en')} ${link.calls === 1 ? 'call' : 'calls'}`,
       markerEnd: arrow,
       markerStart: link.both ? arrow : undefined,
-      style: { stroke: '#64748b', strokeWidth: 1.5 },
-      labelStyle: { fill: '#cbd5e1', fontSize: 11 },
-      labelBgStyle: { fill: '#0f172a' },
+      style: { stroke: 'var(--color-slate-500)', strokeWidth: 1.5 },
+      labelStyle: { fill: 'var(--color-slate-300)', fontSize: 11 },
+      labelBgStyle: { fill: 'var(--color-slate-900)' },
       labelBgPadding: [4, 2],
     }
   })
 
   return (
     <figure>
-      <div className="h-[460px] overflow-hidden rounded-lg border border-slate-800 bg-slate-950" role="img" aria-label="Service map">
+      <div className="h-[460px] overflow-hidden rounded-lg border border-slate-800 bg-slate-950" role="group" aria-label="Service map">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -95,7 +95,7 @@ export function ServiceMap({ snapshot }: { snapshot: HealthSnapshot }) {
           elementsSelectable={false}
           proOptions={{ hideAttribution: true }}
         >
-          <Background color="#1e293b" />
+          <Background color="var(--color-slate-800)" />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>

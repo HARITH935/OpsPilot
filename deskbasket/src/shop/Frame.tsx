@@ -7,6 +7,7 @@ import { BottomBar } from './BottomBar'
 import { CartBar } from './CartBar'
 import { Header } from './Header'
 import { OrderBar } from './OrderBar'
+import { TroubleBanner } from './TroubleBanner'
 
 // What every page of the shop has around it
 export function Frame({ route, children }: { route: Route; children: ReactNode }) {
@@ -27,6 +28,7 @@ export function Frame({ route, children }: { route: Route; children: ReactNode }
         Skip to content
       </a>
       <Header route={route} />
+      <TroubleBanner />
       <main ref={main} id="content" tabIndex={-1} className="mx-auto w-full max-w-[1168px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
         {children}
       </main>

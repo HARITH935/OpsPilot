@@ -1,5 +1,6 @@
 import { isOrder, isRecord, isTime } from '../shared/guards'
 import type { MyOrder, Order, OrderItem } from '../shared/types'
+import { addEvent, sayStartAgain } from './bridge'
 import { source } from './index'
 import { alone, read, useStored, write } from './storage'
 
@@ -21,6 +22,7 @@ export function rememberOrder(id: string, items: OrderItem[]): Promise<void> {
     const acceptedAt = new Date().toISOString()
     const order: Order = { id, status: 'PENDING', totalAmount: null, cancelReason: null, items, createdAt: acceptedAt, updatedAt: acceptedAt }
     write(NAME, [{ acceptedAt, order }, ...mine].slice(0, MOST))
+    addEvent('order-placed', id, acceptedAt, { orderId: id, items })
   })
 }
 
@@ -30,12 +32,16 @@ export async function keepAnswer(answer: Order): Promise<void> {
   if (!myOrdersNow().some(isNews)) return
   await alone(() => {
     write(NAME, myOrdersNow().map((mine) => (isNews(mine) ? { ...mine, order: answer } : mine)))
+    const { id, status, updatedAt, totalAmount, cancelReason } = answer
+    if (status === 'CONFIRMED') addEvent('order-confirmed', id, updatedAt, { orderId: id, totalAmount })
+    if (status === 'CANCELLED') addEvent('order-cancelled', id, updatedAt, { orderId: id, reason: cancelReason ?? 'UNKNOWN' })
   })
 }
 
-// Demo: forgets everything pretend. Live: forgets the list; the orders stay in the shop's records. Every module that
-// follows or shows orders starts again with the page
+// Demo: forgets everything pretend, in every tab. Live: forgets the list; the orders stay in the shop's records. Every
+// module that follows or shows orders starts again with the page
 export function forgetMyOrders(): void {
   source.resetLocal()
+  if (source.mode === 'demo') sayStartAgain()
   window.location.reload()
 }

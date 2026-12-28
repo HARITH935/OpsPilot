@@ -1,6 +1,7 @@
 # CI for the shop's website (deskbasket/): lint, unit tests, both builds with their size limit, and every page of both
-# builds in a real browser. Same pattern as ci-dashboard.yml: a skipped check counts as passed, so a PR that doesn't touch
-# the shop's website isn't blocked. Nothing is published from here: the public page is still OpsPilot's alone (pages.yml).
+# builds in a real browser. Then the shop and OpsPilot together at one address, in two tabs of one browser: that is why a
+# change in dashboard/ runs it too. Same pattern as ci-dashboard.yml: a skipped check counts as passed, so a PR that touches
+# neither isn't blocked. Nothing is published from here: the public page is still OpsPilot's alone (pages.yml).
 name: ci-deskbasket
 
 on:
@@ -36,7 +37,7 @@ jobs:
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(deskbasket/|\.github/workflows/ci-deskbasket\.yml$)'; then
+          if echo "$changed" | grep -qE '^(deskbasket/|dashboard/|\.github/workflows/ci-deskbasket\.yml$)'; then
             echo "deskbasket=true" >> "$GITHUB_OUTPUT"
           else
             echo "deskbasket=false" >> "$GITHUB_OUTPUT"
@@ -44,7 +45,7 @@ jobs:
 
   deskbasket:
     needs: changes
-    # Skipped (= counts as passed) only when deskbasket/ didn't change; if the check broke, it runs anyway
+    # Skipped (= counts as passed) only when neither website changed; if the check broke, it runs anyway
     if: ${{ !cancelled() && needs.changes.outputs.deskbasket != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -57,13 +58,18 @@ jobs:
         with:
           node-version: 22                          # the LTS line; package.json says ">=22.18"
           cache: npm
-          cache-dependency-path: deskbasket/package-lock.json
+          cache-dependency-path: |
+            deskbasket/package-lock.json
+            dashboard/package-lock.json
       - run: npm ci                                 # exactly the versions in package-lock.json (fails if it is out of date)
       - run: npm run lint
       - run: npm test                               # also: a build without a mode stops, only the ten colours, only the listed libraries
       - run: npm run build:demo                     # type check (tsc, strict) + the production bundle
       - run: npm run build:live
       - run: npm run size                           # at most 200 KB of JavaScript before the shop shows
+      - run: npm ci
+        working-directory: dashboard
+      - run: npm run build:site                     # the shop and OpsPilot at one address, as they will be published
       - run: npm run test:browser                   # the Chrome that comes with GitHub's machine; nothing is downloaded
       - name: Keep what the browser saw
         if: ${{ failure() }}

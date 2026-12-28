@@ -17,7 +17,8 @@ says why. **Step 12.8b:** the **Evals** page: the
 anomaly detector's 7 graded runs and the agent's 6, side by side, with the targets said in words ("target ≥ 8: missed") and
 every run linked to the CI run that made it. A table lists every scenario: what really broke, whether the detector alarmed
 in its newest run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario
-was graded once per run, not five times, so the page says what it does not measure yet.
+was graded once per run, not five times, so the page says what it does not measure yet. **Phase 18:** the **Replay** page,
+only in a build that stands beside DeskBasket (see "Beside the shop").
 
 ```bash
 npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql to the gateway on :8080
@@ -25,6 +26,7 @@ npm test                   # Vitest: the logic (auth, roles, routing) as plain f
 npm run lint               # ESLint, strict type-checked rules (no `any`)
 npm run build              # tsc --noEmit (strict) + the production bundle in dist/
 VITE_REPLAY=true npm run build   # the public GitHub Pages build (ADR 0016)
+VITE_REPLAY=true VITE_WITH_SHOP=true npm run build   # beside DeskBasket (npm run build:site in deskbasket/ does it for you)
 ```
 
 ## Log in locally
@@ -37,7 +39,7 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | File | What it does |
 |---|---|
 | `vite.config.ts` | dev proxy to the gateway (one origin: no CORS, the `HttpOnly` cookie works), relative `base` for GitHub Pages |
-| `src/config.ts` | the two build-time settings (`VITE_GATEWAY_URL`, `VITE_REPLAY`), read in one place; see `.env.example` |
+| `src/config.ts` | the three build-time settings (`VITE_GATEWAY_URL`, `VITE_REPLAY`, `VITE_WITH_SHOP`), read in one place; see `.env.example` |
 | `src/lib/auth.ts` | `/auth/me` (401 = anonymous, other errors are errors), logout with the CSRF header, `capabilities()` |
 | `src/lib/router.ts` | hash routing (`#/incidents`), the page list |
 | `src/lib/useViewer.ts` | the hook that asks the gateway who is looking |
@@ -95,6 +97,25 @@ python3 scripts/evals_from_results.py \
   --agent ../agent/results/chaos-2026-12-16 --agent ../agent/results/chaos-2026-12-17 \
   --scenarios ../chaos/scenarios --out public/recorded/evals.json   # a new graded run = one more --detector/--agent
 ```
+
+## Beside the shop
+[DeskBasket](../deskbasket/README.md) is the shop's own website. When the two stand at one address (`/shop/` and
+`/opspilot/`), this page is built with `VITE_WITH_SHOP=true`: it opens with the **Replay**, has the dark teal look of the
+page both share, and makes the pretend shop fail while the recorded bad version is out. Without the switch the build
+contains none of that.
+
+| File | What it does |
+|---|---|
+| `src/lib/story.ts` | One recorded bad release (scenario C05, 2026-12-20) as a story: every time, number and quote read out of `public/recorded/incidents.json`. Something missing is an error, never a guess |
+| `src/lib/replay.ts` | What shows when. It only remembers when the visitor pressed what, so a reload goes on where it was. Also tells the shop whether the bad version is out |
+| `src/lib/bridge.ts` | What the two sites tell each other: a word-for-word copy of the shop's file, and a test compares them |
+| `src/lib/shopStore.ts` | The browser's storage and message channel, as far as this page shares them with the shop |
+| `src/pages/Replay.tsx`, `src/components/Tape.tsx`, `src/components/ShopOrders.tsx` | The page: the steps, the twelve minutes to scale, and the visitor's own orders as they arrive |
+| `src/beside-the-shop.css` | The look: other values behind Tailwind's colour names, so no page had to change |
+
+The recording says more than the two answers. Before the wrong one, OpsPilot had already seen the new version and the
+tripped circuit breaker, and did not use them; the page marks them "seen, not used". The whole story in two tabs is tested in a
+browser from the shop's side (`deskbasket/tests/together.spec.ts`).
 
 ## Break it yourself
 `src/lib/live.ts` asks the Chaos API what is going on (`GET /api/chaos`, every 5 s) and starts a fault
