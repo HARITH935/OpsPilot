@@ -289,6 +289,15 @@ Closed: 0 (2026-10-30) · 1 (2026-11-01) · 2 (2026-11-04) · 3 (2026-11-09) · 
 - [ ] LinkedIn post (draft written, not posted); optional blog write-up
 - **Acceptance:** [ ] understandable in 60 s · [ ] runnable locally in 15 min
 
+## Phase 15 — DeskBasket: Foundation
+> The shop gets a website of its own, next to OpsPilot's: [ADR 0042](adr/0042-deskbasket.md). Phases 15 to 19 build it, one PR per phase; the public page changes only in Phase 20.
+
+- [x] 15.1 `deskbasket/`: Vite, React 19, strict TypeScript and Tailwind 4 in the dashboard's versions; two pages (`/` and `/shop/`); the mode (`demo` or `live`) is chosen when it is built, and a build without one stops
+- [x] 15.2 The look: ten colours, Manrope from our own file with its licence, shadcn/ui's Button, Badge, Card, Input and Skeleton restyled, one GSAP helper that respects "less motion". Tests hold all of it (`tools/design.test.ts`)
+- [x] 15.3 The frame: header with search and cart, a phone's bottom bar, the mode line that is always in view, a "Skip to content" link, eight addresses behind the `#`, and what each page says while it is empty
+- [x] 15.4 Workflow `ci-deskbasket`: lint, unit tests, both builds, the 200 KB limit, and every page of both builds in a real browser (laptop and phone, axe-core)
+- **Acceptance:** [x] a build without a valid mode fails and says why · [x] mode line and label on every page of both builds · [x] one font, from our own files, licence in the repo and in the published folder · [x] only the listed libraries · [x] exactly the ten colours and white · [x] no default shadcn colour left
+
 ---
 
 ## Log
@@ -460,3 +469,4 @@ Closed: 0 (2026-10-30) · 1 (2026-11-01) · 2 (2026-11-04) · 3 (2026-11-09) · 
 | 2026-12-26 | Phase 14: the demo video dropped (Harith: no video needed); the GitHub repo got a description, the live link and topics | Docs only. [ADR 0016](adr/0016-publish-without-a-cloud-vm.md) counted on the video in two places and has a dated note. Drafts of the resume bullets and the LinkedIn post exist, not published. "Runnable locally in 15 min" was never timed on a laptop and stays open |
 | 2026-12-26 | Phase 14: the resume bullets dropped too (Harith) | Docs only. Left in Phase 14: the LinkedIn post, and the two acceptance points |
 | 2026-12-28 | 13.3 the benchmark starts again on the final version (Harith: finish 12 to 14 in full; "All 10") and runs by itself, one run a day | [ADR 0036](adr/0036-the-evaluation.md) addendum 2, pushed before run 1: at most ten runs, frozen `aeda4f6`, the branch name tells the setting. `run_all.py next` starts the setting with fewer clean runs, never two on one Gemini day, never more than ten (8 tests with a fake GitHub); `benchmark.yml` calls it every morning. The clean run of 2026-12-24 (51596629233: agent 3 of 12, detector 12 of 12 against the static rules' 2) is now in the repo, as an earlier version. **4.9 ticked** with the numbers of 124 `k8s` runs |
+| 2026-12-28 | Phase 15: DeskBasket's foundation, the shop's own website as an empty frame (Harith: "Yes, go on" to Phases 15 to 19) | [ADR 0042](adr/0042-deskbasket.md). 35 unit tests and 46 browser tests (8 pages x laptop and phone x both modes, plus the skip link, search, focus, less motion, a tab of its own, licences) in 20 s; 112 KB of JavaScript of 200 allowed. **The browser test found a real bug:** typed fast, the search box lost its first letter, because the browser reports a new address a moment later; the router now tells the page at once (30 of 30 since). The build had stripped the libraries' copyright notices; it keeps them now and publishes `licenses.md`. Not on the public page yet |
