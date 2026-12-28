@@ -167,6 +167,12 @@ export const card = (page: Page, name: string) => cards(page).filter({ hasText: 
 export const cartCount = (page: Page) => page.locator('header').getByRole('link', { name: /^Cart / })
 export const steps = (page: Page) => page.getByRole('list', { name: 'Steps of your order' }).getByRole('listitem')
 
+// The answer to the question before "Reset demo data" or "Forget my orders". The page then loads itself again: a test that
+// goes on sooner runs into that
+export async function sayYes(page: Page, name: string): Promise<void> {
+  await Promise.all([page.waitForEvent('load'), page.getByRole('dialog').getByRole('button', { name }).click()])
+}
+
 const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 
 // axe-core knows the rules of accessible pages (contrast, names, roles, order of headings…). It reports what breaks one
