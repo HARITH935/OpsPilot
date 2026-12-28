@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { useCart } from '../../data/cart'
-import { loadProducts, useCatalogue } from '../../data/catalogue'
+import { checkProducts, useCatalogue } from '../../data/catalogue'
 import { placeOrder, useCheckout } from '../../data/checkout'
 import { showCents } from '../../lib/money'
 import { navigate, parseRoute } from '../../lib/router'
@@ -25,9 +25,7 @@ export function Checkout() {
   const lines = useCart()
   const { state, products } = useCatalogue()
   const checkout = useCheckout()
-  useEffect(() => {
-    void loadProducts() // what lies in the cart may have sold out since
-  }, [])
+  useEffect(checkProducts, []) // what lies in the cart may have sold out since
   // The button that was pressed is switched off, and a message may take its place: the keyboard's focus stays right here,
   // and on a phone the whole message comes into view
   const answer = useRef<HTMLDivElement>(null)
