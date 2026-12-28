@@ -20,8 +20,11 @@ for i in $(seq 1 60); do
 done
 case "$products" in *SKU-1*) ok "GET /api/products through the front door" ;; *) bad "GET /api/products: '${products:0:200}'" ;; esac
 
-# 2. Only the shop's paths are routed: the services' health and metrics, and anything else, get Traefik's 404
-for path in /actuator/health /actuator/prometheus / /admin; do
+# 2. Only the shop's paths are routed: the services' health and metrics, and anything else, get Traefik's 404. So does "/",
+#    unless the Command Center's page is installed there (12.8; dashboard-check.sh looks at that)
+closed=(/actuator/health /actuator/prometheus /admin)
+kubectl get httproute/dashboard --namespace opspilot-agent > /dev/null 2>&1 || closed+=(/)
+for path in "${closed[@]}"; do
   code=$(status "$BASE$path")
   [ "$code" = 404 ] && ok "$path: 404 (not routed)" || bad "$path: $code, expected 404"
 done

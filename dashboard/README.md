@@ -131,8 +131,24 @@ page, the shop repaired, a second start too soon refused.
 npm run test:live      # against a stand-in for the gateway, the lab and the agent (live/stand-in.ts): a minute, no cluster
 ```
 
-`ci-dashboard` runs that on every pull request. The `chaos` workflow's "live" button runs the same test against the real
-cluster, with `VITE_GATEWAY_URL=http://localhost`, and keeps its pictures and times as an artifact.
+`live/pages.live.ts` opens every page on a laptop's and on a phone's screen: live data, nothing wider than the screen, no
+file missing, no script refused.
+
+`ci-dashboard` runs both on every pull request. The `chaos` workflow's "live" button plays the story on the real cluster, and
+the `k8s` workflow opens the pages there (`LIVE_PAGE=http://localhost`: the cluster's own page); both keep their pictures as
+an artifact.
+
+## On the cluster
+The image ([Dockerfile](Dockerfile)) holds the built files and a small Python server that hands them out
+([server/main.py](server/main.py)): an unchanging file for a year, everything else asked for again each time, and with every
+file the two security headers of [server/headers.json](server/headers.json). `vite preview`, which the browser tests use, sends
+the same headers. The chart is [deploy/helm/dashboard](../deploy/helm/dashboard/); why it is built this way:
+[ADR 0041](../docs/adr/0041-the-command-center-on-the-cluster.md).
+
+```bash
+cd server && uv sync && uv run pytest              # its tests
+PAGE_DIR=../dist PORT=9300 uv run python main.py   # the built page on http://localhost:9300 (no data: that is the gateway's)
+```
 
 ## Decisions worth knowing
 - **Hash routing, no router library.** Everything after `#` stays in the browser, which suits GitHub Pages (no rewrites);

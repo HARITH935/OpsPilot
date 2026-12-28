@@ -1,0 +1,14 @@
+{{- /* Its address in the cluster, for the front door (route.yaml) */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "dashboard.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.port }}
+      targetPort: http

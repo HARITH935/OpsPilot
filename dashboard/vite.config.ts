@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isPreview }) => {
   // loadEnv with prefix '' reads every variable of .env files, not only VITE_* ones (this file never reaches the browser)
   const env = loadEnv(mode, process.cwd(), '')
   const gateway = env.VITE_GATEWAY_URL || 'http://localhost:8080'
@@ -21,6 +22,9 @@ export default defineConfig(({ mode }) => {
         '/.well-known': gateway,
       },
     },
+    // `vite preview` (the browser tests) sends the headers the page has on the cluster: a script or style they refuse
+    // shows here, not only there
+    preview: { headers: isPreview ? (JSON.parse(readFileSync('server/headers.json', 'utf8')) as Record<string, string>) : {} },
     test: { environment: 'node' }, // the logic is plain functions: no browser needed (no jsdom dependency)
   }
 })

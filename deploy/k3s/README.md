@@ -258,4 +258,15 @@ DEMO_USERS_PASSWORD=... deploy/k3s/live-check.sh out/   # the "live" button: the
 - An ordinary run does the first two **after** its scenarios. A graded or remediate run doesn't install it: it takes out
   every fault it did not start itself.
 - `live-check.sh` keeps shoppers going, waits until the detector can score every service (it needs 10 minutes of data), then
-  runs `dashboard/live/break-it.live.ts`. The gateway of that run is built from the checkout (`chaos-lab.yml`).
+  runs `dashboard/live/break-it.live.ts` on the cluster's own page (below). The gateway of that run is built from the checkout
+  (`chaos-lab.yml`).
+
+## The Command Center's page (step 12.8, ADR 0041)
+CI only, like the agent whose data it shows: in the `k8s` workflow, and in the `chaos` workflow's live run.
+```bash
+deploy/k3s/dashboard-up.sh              # image from this checkout, then its chart: http://localhost/ is the Command Center
+deploy/k3s/dashboard-check.sh pictures/ # the page and its files, nothing else, live data beside it, every page in Chrome
+```
+- `DASHBOARD_VIA_ARGOCD=true` (the `k8s` workflow): Argo CD deploys the chart from GitHub, at the commit under test, and the
+  check then starts a second pod by hand and waits for Argo CD to take it away again. Without it: Helm, from the checkout.
+- `front-door-check.sh` expects a 404 on `/` only where the page is not installed.

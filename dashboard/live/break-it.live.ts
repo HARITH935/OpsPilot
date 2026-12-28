@@ -19,7 +19,7 @@ const scenario = (id: string): Scenario => {
   if (!found) throw new Error(`no scenario ${id}`)
   return found
 }
-const FAULT = scenario(process.env.LIVE_SCENARIO ?? 'C05') // needs a person's yes
+const FAULT = scenario(process.env.LIVE_SCENARIO ?? 'C05') // needs a person's yes. The stand-in plays C05's recording
 const KILL = scenario('C11') // heals by itself, and is put in through Chaos Mesh
 
 // What the agent's REST read holds, of which this needs a little (agent/app/main.py `public`)
@@ -68,6 +68,17 @@ async function waitingPlan(admin: Page, since: string): Promise<Incident | null>
     if (raised && incident.plan !== null && incident.approval === 'pending') return incident
   }
   return null
+}
+
+// The next plan to answer. There may be none any more: a fault nobody repairs is taken out again by the lab itself
+async function nextPlan(admin: Page, since: string, rejected: string[]): Promise<Incident & { plan: { action: string; target: string } }> {
+  for (;;) {
+    const found = await waitingPlan(admin, since)
+    if (found?.plan) return { ...found, plan: found.plan }
+    const { run } = (await (await admin.request.get('/api/chaos')).json()) as { run: { fault_out_at: string | null } }
+    if (run.fault_out_at !== null) throw new Error(`The lab took the fault out again before the agent had the right plan. Rejected: ${rejected.join('; ') || 'none'}`)
+    await admin.waitForTimeout(5000)
+  }
 }
 
 test('a visitor breaks the shop, OpsPilot finds out by itself, an admin approves the fix, the shop recovers', async ({ browser }) => {
@@ -123,12 +134,7 @@ test('a visitor breaks the shop, OpsPilot finds out by itself, an admin approves
   let healed = ''
   await test.step('an admin rejects a wrong plan and approves the right one, on the page', async () => {
     while (healed === '') {
-      let found: Incident | null = null
-      await expect(async () => {
-        found = await waitingPlan(admin, since)
-        expect(found, 'a plan that waits for an answer').not.toBeNull()
-      }).toPass({ timeout: 25 * MINUTE, intervals: [1000, 5000] })
-      const { incident_id: id, plan } = found as unknown as Incident & { plan: { action: string; target: string } }
+      const { incident_id: id, plan } = await nextPlan(admin, since, rejected)
       const what = `${plan.action} on ${plan.target}`
       const right = FAULT.remediation.includes(plan.action) && plan.target === FAULT.truthService
 

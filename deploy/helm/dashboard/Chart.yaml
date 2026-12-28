@@ -1,0 +1,6 @@
+apiVersion: v2
+name: dashboard
+description: OpsPilot's Command Center (Phase 12, ADR 0041) - the page on the cluster, at the shop's front door
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0"
