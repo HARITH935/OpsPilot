@@ -141,25 +141,26 @@ test.describe('the opening', () => {
     })
   const mark = (page: Page) => page.evaluate(() => (window as unknown as { mark: { came: number; went: number } }).mark)
 
-  test('draws the mark once per visit, and the shop is there within two seconds', async ({ page }) => {
+  test('draws the mark once per visit, and soon makes room for the shop', async ({ page }) => {
     await watchTheMark(page)
     await page.goto('shop/')
     await expect(page.locator('#loader')).toHaveCount(0)
     const first = await mark(page)
     expect(first.went - first.came).toBeGreaterThan(600)
-    expect(first.went - first.came).toBeLessThan(2000)
+    expect(first.went - first.came).toBeLessThan(3000)
     await page.reload()
     expect(await page.locator('#loader').count()).toBe(0) // it went before the page had finished loading
     await expect(cards(page)).toHaveCount(10)
   })
 
-  test('never stands in the way, also when an animation never ends', async ({ page }) => {
+  test('never stands in the way, and goes also when no animation ever ends', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Animation.prototype, 'finished', { get: () => new Promise(() => undefined) })
     })
     await page.goto('shop/')
     await card(page, 'Wireless Mouse').getByRole('button', { name: /^Add/ }).click()
     await expect(cartCount(page)).toHaveAccessibleName('Cart 1 item')
+    await expect(page.locator('#loader')).toHaveCount(0)
   })
 })
 

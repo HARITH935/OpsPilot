@@ -247,7 +247,7 @@ test.describe('the demo', () => {
   test('sells what it has: a confirmed order takes its items, a cancelled one gives them back', async ({ page, shop }) => {
     // The clock stands still, and moves only while the test waits: a busy computer must not finish the order too early
     const shows = (text: Locator, what: RegExp) =>
-      expect.poll(async () => { await page.clock.runFor(100); return (await text.allInnerTexts()).join() }, { intervals: [20] }).toMatch(what)
+      expect.poll(async () => { await page.clock.runFor(200); return (await text.allInnerTexts()).join() }, { intervals: [20] }).toMatch(what)
     const mats = page.locator('main').getByText(/Only \d left|Sold out/).first()
     await shop.nextOrder('payment-fails')
     await page.goto('shop/#/checkout')
