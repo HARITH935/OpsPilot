@@ -73,6 +73,10 @@ What the table doesn't show:
   agent looked, two were facts it had in front of it and did not use, and one was a mix. The bug and the timing have been
   repaired, but no graded run has been made since ([ADR 0039](docs/adr/0039-now-against-before.md)).
 
+**The whole story was also played live once.** On 28 December a visitor pressed "Break it yourself" on the CI cluster.
+OpsPilot noticed 70 seconds later, an admin approved the rollback on the page, and the shop was healthy again 7 min 41 s
+after the press. A script played both people, and it was the third try ([step by step](docs/adr/0040-the-live-lab.md#the-proof)).
+
 The shop itself is tested too: with all 8 service pods killed at once, orders went through again after 54 s. More in
 [what was shown, and by which run](docs/PROOF.md); a benchmark
 of repeated runs is planned, and its [report](evals/RESULTS.md) so far holds only trial runs and one cut short by the free quota.
