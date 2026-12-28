@@ -38,7 +38,9 @@ scale. After it, an alarm that only repeats a fixed fault starts no look, and a 
 again hands the incident to a human. **Fix pull requests** (10.4, [ADR 0033](../docs/adr/0033-fix-pull-requests.md)):
 an approved code or config fix is written by the model as search-and-replace edits against the files at the sandbox's
 commit, tested by the executor in a sandbox Job that reaches nothing (the service's unit and web tests), written once
-more if they fail, and a passed fix becomes a pull request that only a human merges.
+more if they fail, and a passed fix becomes a pull request that only a human merges. **Repair first**
+([ADR 0043](../docs/adr/0043-repair-first.md)): a new revision that went out just before the alarms is rolled back before
+anything else, and a dependency scaled to 0 is brought back. Not shown on a cluster yet.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -84,7 +86,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 | `app/graphql_api.py` | the incident history over GraphQL at `/graphql` (12.2, [ADR 0025](../docs/adr/0025-incident-history-graphql.md)): `incidents` (filters, cursor pages), `incident`, `serviceHealth`, `serviceLinks`; read-only, guarded, details through a DataLoader |
 | `app/cache.py` | the control-plane cache behind GraphQL (12.3, [ADR 0027](../docs/adr/0027-the-control-plane-cache.md)): cache-aside on its own Redis (`REDIS_CONTROL_HOST`), keys + TTLs of Part B §B5.7, invalidated by the consumer after each write, fail-open; without the env var there is no cache |
 | `app/health.py` | the shop's health right now (Prometheus' three SLO queries + Jaeger's links) for the Overview; "no data" is `null` |
-| `app/remediation.py` | the plan (10.1): a table from the diagnosed category to one action, the risk score, the plan's id; the admin's question as a LangGraph `interrupt()` (10.2) |
+| `app/facts.py` | two facts code reads in the evidence, before the plan's table (ADR 0043): a StatefulSet scaled to 0, and a new revision that is a suspect |
+| `app/remediation.py` | the plan (10.1): those facts, then a table from the diagnosed category to one action, the risk score, the plan's id; the admin's question as a LangGraph `interrupt()` (10.2) |
 | `app/execution.py` | after an admin's yes (10.3): the graph stops before `execute` (the approve request ends there), `execute` asks the executor, `verify_recovery` waits for the recovery verdict; for a fix pull request (10.4) `execute` writes the fix and starts the sandbox, `verify_fix` waits for its tests (one more attempt if they fail) |
 | `app/executor_client.py` | the agent's side of the executor: an approved plan to `POST /actions`, the target's pods from `GET /targets/{name}`, a fix to `POST /fixes` and its test run from `GET /fixes/{id}` (`EXECUTOR_URL`, `EXECUTOR_TOKEN`) |
 | `app/fixer.py` | writes a fix (10.4): the model picks ≤ 4 files from the service's list, reads them whole from GitHub at the sandbox's commit (`FIX_SOURCE_COMMIT`), answers with search-and-replace edits; each edit checked as the executor will (the service's `src/main` / `src/test` only), sent back once if it doesn't fit |
@@ -194,7 +197,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
     `known_services()`, and Redis got there through the pods that exist. Scaled to 0 it was missing from the list, so the
     agent wrote "Redis is down" and had to blame inventory-service. Fixed for the shop's own workloads (ADR 0039
     addendum 4): "pods wanted" names them with 0 pods too. PostgreSQL and Kafka run in another namespace and still
-    can't be named.
+    can't be named. The model still blamed inventory-service on 2026-12-28, so the plan no longer depends on it (ADR 0043).
 
 ## Commands
 ```bash

@@ -46,7 +46,8 @@ flowchart LR
    fitting.
 2. **Diagnose.** Code gathers the evidence with fixed queries. The language model only reasons over it, and every claim
    must cite evidence that exists. A second model call looks for a better explanation.
-3. **Plan.** Rules turn the cause into one action with a risk score. No model is involved here.
+3. **Plan.** Rules turn the cause into one action with a risk score. No model is involved here. If a new version came just
+   before the trouble, it is rolled back first (new on 28 December, so the results below are from before it).
 4. **Approve.** Nothing happens until an admin says yes.
 5. **Act and check.** A separate executor, the only part allowed to change the shop, carries the plan out. The shop must
    then stay healthy for 3 minutes. Code fixes are tested in a sandbox without network access and become a pull request

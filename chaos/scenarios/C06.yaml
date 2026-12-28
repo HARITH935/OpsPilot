@@ -40,4 +40,4 @@ load:
 ground_truth:
   root_service: order-service
   category: misconfigured_pool
-  remediation: [CONFIG_FIX_PR]
+  remediation: [ROLLBACK_DEPLOYMENT, CONFIG_FIX_PR]   # the rollback since ADR 0043
