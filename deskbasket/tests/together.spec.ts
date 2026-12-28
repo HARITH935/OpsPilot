@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserContext, Locator } from '@playwright/test'
 import { ORDERING_TROUBLE } from '../src/shop/texts'
-import { accessibilityProblems, card, expect, sayYes, test, type Page } from './shop'
+import { accessibilityProblems, card, expect, sayYes, steps, test, type Page } from './shop'
 
 // The two apps as they will be published, at one address and each in a tab of its own: the whole story, from the first
 // order to the last one, with the real OpsPilot. Its replay takes half a minute; the tests turn the clock.
@@ -91,6 +91,53 @@ test('customers order, a release breaks it, OpsPilot is wrong and then right, an
   await accepted(shop)
   await expect(banner(shop)).toHaveCount(0)
   expect(elsewhere).toEqual([])
+})
+
+test('the tour leads through the whole story, in both apps', async ({ page: front, context }) => {
+  const tour = (tab: Page) => tab.getByRole('complementary', { name: 'Tour' })
+  const isAt = async (step: number) => { for (const tab of [front, shop]) await expect(tour(tab)).toContainText(`Step ${String(step)} of 6`) }
+  await front.goto('')
+  await front.getByRole('button', { name: 'Take the tour' }).click()
+  const shop = await newTab(context, tour(front).getByRole('link', { name: 'Open the shop' }))
+  await isAt(1)
+  await order(shop)
+  await accepted(shop)
+  await expect(steps(shop).first()).toContainText('Sent to OpsPilotWaiting for OpsPilot')
+  await context.clock.runFor(6000)
+  await isAt(2)
+
+  const opspilot = await newTab(context, tour(shop).getByRole('link', { name: 'Open OpsPilot' }))
+  for (const step of [steps(shop).first(), steps(shop).last()]) await expect(step).toContainText(/Sent to OpsPilotSeen by OpsPilot, \d+:\d\d:\d\d [AP]M/)
+  await shop.getByRole('link', { name: 'See this in OpsPilot' }).click() // in the tab that is open already
+  await expect(opspilot).toHaveURL(new RegExp(`/opspilot/\\?order=${String(shop.url().split('/').at(-1))}`))
+  await expect(opspilot.locator('[aria-current]').filter({ hasText: /^Order (placed|confirmed)/ })).toHaveCount(2)
+
+  await opspilot.getByRole('button', { name: START }).click()
+  await isAt(3)
+  await order(shop)
+  await expect(shop.getByRole('alert')).toContainText("We couldn't place your order.")
+  await isAt(4)
+  await shop.getByRole('button', { name: 'Try again' }).click()
+  await accepted(shop)
+  await isAt(5)
+  for (const tab of [shop, front, opspilot]) await tab.reload()
+  await isAt(5)
+  await context.clock.runFor(12_000)
+  await no(opspilot).click()
+  await context.clock.runFor(12_000)
+  await isAt(5) // the first answer repairs nothing
+  await yes(opspilot, 'Yes, go back').click()
+  await context.clock.runFor(2000)
+  await isAt(6)
+  await order(shop)
+  await accepted(shop)
+  await context.clock.runFor(6000)
+  for (const tab of [front, shop]) await expect(tour(tab)).toContainText(/That was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./)
+
+  // The front page has it all in one picture, with the times OpsPilot wrote down
+  const clock = (iso: string) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(iso))
+  const { startedAt, since } = await front.evaluate(() => JSON.parse(localStorage.getItem('dbk.fault') ?? '{}') as { startedAt: string; since: string })
+  await expect(front.getByRole('img', { name: `Failed or cancelled: 1. Fault started: ${clock(startedAt)}. Fixed: ${clock(since)}.` })).toBeVisible()
 })
 
 test('OpsPilot opened late still hears of every order, once', async ({ page: shop, context }) => {

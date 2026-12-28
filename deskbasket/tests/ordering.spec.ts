@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test'
 import { WHY_CANCELLED } from '../src/shop/texts'
-import { cartCount, cartLines, expect, sayYes, steps, test, type Page } from './shop'
+import { cartCount, cartLines, expect, parcel, sayYes, steps, test, type Page } from './shop'
 
 // Placing an order and following it, as a customer does it. The demo's clock can be turned forward; the live shop's
 // stand-in finishes an order by the third question about it
@@ -19,6 +19,7 @@ test.beforeEach(async ({ page, shop }) => {
 })
 
 test('an order goes from the cart to "confirmed"', async ({ page }) => {
+  await parcel.watch(page)
   await page.goto('shop/#/cart')
   await page.getByRole('button', { name: 'Checkout' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Checkout')
@@ -39,6 +40,8 @@ test('an order goes from the cart to "confirmed"', async ({ page }) => {
   await expect(steps(page)).toHaveText([/Order received.*Done/, /Items reserved.*Done/, /Payment taken.*Done/, /Order confirmed.*Done/])
   await expect(page.locator('main').getByText('$84.97')).toBeVisible()
   await expect(page.getByText(isDemo() ? /It took 4\.5 s\./ : /It took 4\.2 s\./)).toBeVisible()
+  expect(await parcel.looks(page)).toEqual([isDemo() ? 'step-1' : 'working', 'step-4']) // the live shop draws no step it can't know
+  await expect(page.locator('[data-parcel]')).toHaveAttribute('aria-hidden', 'true') // the list says it all
 
   await page.getByRole('link', { name: 'My orders' }).first().click()
   await expect(myOrders(page)).toHaveCount(1)
@@ -65,6 +68,7 @@ for (const [result, reason, stopped] of [
 ] as const) {
   test(`cancelled, ${reason}: says why, and the items can go back in the cart`, async ({ page, shop }) => {
     await shop.nextOrder(result)
+    await parcel.watch(page)
     await page.goto('shop/#/checkout')
     await place(page)
     await placed(page)
@@ -75,6 +79,8 @@ for (const [result, reason, stopped] of [
     await expect(page.getByRole('link', { name: 'Go to my orders' })).toBeVisible()
     if (reason === 'TIMEOUT' && !isDemo()) await expect(page.getByText("We can't tell which step it stopped at.")).toBeVisible()
     else await expect(steps(page).filter({ hasText: 'Stopped here' })).toContainText(stopped)
+
+    expect(await parcel.looks(page)).toEqual([isDemo() ? 'step-1' : 'working', 'cancelled'])
 
     await page.getByRole('button', { name: 'Put items back in cart' }).click()
     await expect(cartLines(page)).toHaveCount(2)
@@ -227,6 +233,7 @@ test.describe('the demo', () => {
     await page.reload()
     await expect(step(page, 1)).toContainText('Done')
     await expect(step(page, 2)).toContainText('In progress')
+    await expect(page.locator('[data-parcel]')).toHaveAttribute('data-parcel', 'step-2')
     await expect(page.getByText('Working out your total…')).toBeHidden()
     const address = page.url()
     await page.close()
@@ -280,6 +287,7 @@ test.describe('the demo', () => {
 test('in real time, the demo\'s order takes its four steps in about 4.5 seconds', async ({ browser, baseURL }) => {
   test.skip(!isDemo(), 'the live shop doesn\'t know the steps')
   const page = await browser.newPage({ baseURL: baseURL ?? '' }) // no clock of the test's own
+  await parcel.watch(page)
   await page.addInitScript(() => { localStorage.setItem('dbk.version', '1'); localStorage.setItem('dbk.cart', '[{"sku":"SKU-2","qty":1}]') })
   await page.goto('shop/#/checkout')
   await place(page)
@@ -293,6 +301,7 @@ test('in real time, the demo\'s order takes its four steps in about 4.5 seconds'
   expect(seen[0]).toBeLessThan(1)
   expect(seen[3]).toBeGreaterThan(3.5)
   expect(seen[3]).toBeLessThan(6)
+  expect(await parcel.looks(page)).toEqual(['step-1', 'step-2', 'step-3', 'step-4'])
   await page.close()
 })
 

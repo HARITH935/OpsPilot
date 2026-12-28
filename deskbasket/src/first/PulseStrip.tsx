@@ -61,7 +61,7 @@ function Strip({ pulse: { from, to, ticks, fault } }: { pulse: Pulse }) {
   const time = (at: number): string => showClock(new Date(from + at * (to - from)).toISOString())
   const [start, end] = MODE === 'live' ? ['OpsPilot replay: fault phase', 'OpsPilot replay: fixed'] : ['Fault started', 'Fixed']
   const words = [
-    `The last ${minutes === 1 ? 'minute' : `${String(minutes)} minutes`}: ${String(ticks.length - failed)} times an order was placed or confirmed, ${String(failed)} times one failed or was cancelled.`,
+    `The last ${minutes === 1 ? 'minute' : `${String(minutes)} minutes`}. Placed or confirmed: ${String(ticks.length - failed)}. Failed or cancelled: ${String(failed)}.`,
     ...(fault === null ? [] : [`${start}: ${fault.started ? time(fault.from) : 'earlier'}.`, ...(fault.fixed ? [`${end}: ${time(fault.to)}.`] : [])]),
   ]
   return (

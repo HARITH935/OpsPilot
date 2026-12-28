@@ -18,7 +18,7 @@ const MAT = 'SKU-10'
 
 // The band at the top of the shop: three slides that lie side by side in a row that scrolls. So a finger can swipe them,
 // and whoever comes along with the Tab key sees the slide of the link they are on. They move on by themselves until the
-// visitor takes over, and wait while the mouse or the focus is on them.
+// visitor takes over, and wait while the mouse or the focus is on them, except on the button that lets them run.
 export function Hero() {
   const row = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(0)
@@ -67,7 +67,7 @@ export function Hero() {
           <ChevronRight aria-hidden="true" className="size-[20px]" />
         </button>
         {!lessMotion && (
-          <button type="button" aria-label={running ? 'Stop the slides' : 'Let the slides run'} className={press} onClick={() => { setRunning(!running) }}>
+          <button type="button" aria-label={running ? 'Stop the slides' : 'Let the slides run'} className={press} onClick={() => { setRunning(!running); setHeld(false) }}>
             {running ? <Pause aria-hidden="true" className="size-[16px]" /> : <Play aria-hidden="true" className="size-[16px]" />}
           </button>
         )}

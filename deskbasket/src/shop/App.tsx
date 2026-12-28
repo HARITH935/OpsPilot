@@ -89,8 +89,10 @@ function useArrival(address: string): void {
   }, [address])
   useEffect(() => {
     window.addEventListener('scroll', rememberPlace, { passive: true })
+    window.addEventListener('click', rememberPlace, { capture: true }) // the browser reports a scroll only with its next frame
     return () => {
       window.removeEventListener('scroll', rememberPlace)
+      window.removeEventListener('click', rememberPlace, { capture: true })
     }
   }, [])
 }

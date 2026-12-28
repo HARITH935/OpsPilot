@@ -139,10 +139,26 @@ test('Back leads to the place on the page where the visitor was', async ({ page 
   await page.mouse.move(600, 500)
   await page.mouse.wheel(0, 500)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
+  await card(page, 'Desk Mat').scrollIntoViewIfNeeded() // or the click does it, and nobody knows where the page was then
   const before = await page.evaluate(() => window.scrollY)
   await card(page, 'Desk Mat').getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Limited Edition Desk Mat')
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(cards(page)).toHaveCount(10)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
+})
+
+test('Back leads there also when the click came right after the scroll', async ({ page }) => {
+  await page.goto('shop/')
+  const link = card(page, 'Desk Mat').getByRole('link')
+  const before = await link.evaluate((element: HTMLElement) => {
+    element.scrollIntoView({ block: 'center' })
+    element.click() // the browser hasn't reported the scroll yet
+    return window.scrollY
+  })
+  expect(before).toBeGreaterThan(300)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Limited Edition Desk Mat')
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(cards(page)).toHaveCount(10)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
