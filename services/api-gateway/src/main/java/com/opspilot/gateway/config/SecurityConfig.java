@@ -57,6 +57,11 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/incidents/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/incidents/**").permitAll()
                         .requestMatchers("/api/incidents/**").hasRole("ADMIN")
+                        // "Break it yourself" (12.7, ADR 0040): anyone may look at the live lab; starting a fault needs
+                        // a login, any role. The Chaos API trusts this check the same way (its NetworkPolicy).
+                        .requestMatchers(HttpMethod.GET, "/api/chaos/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/chaos/**").permitAll()
+                        .requestMatchers("/api/chaos/**").authenticated()
                         .requestMatchers("/auth/me").authenticated()            // "who am I?" needs someone to be
                         .anyRequest().permitAll())   // orders, payments, logins, logout, the public key, health
                 // Read the token (the Authorization header, else the GitHub login's cookie: TokenCookie), check it

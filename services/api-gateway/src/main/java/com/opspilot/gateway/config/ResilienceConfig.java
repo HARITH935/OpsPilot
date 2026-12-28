@@ -1,6 +1,7 @@
 package com.opspilot.gateway.config;
 
 import com.opspilot.gateway.exception.GatewayExceptionHandler;
+import com.opspilot.gateway.filter.CallerFilterFunctions;
 import com.opspilot.gateway.filter.ResilienceFilterFunctions;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
@@ -107,6 +108,12 @@ class ResilienceConfig {
     @Bean
     FilterSupplier resilienceFilterSupplier() {
         return new SimpleFilterSupplier(ResilienceFilterFunctions.class);
+    }
+
+    // The same for "- Caller" (CallerFilterFunctions)
+    @Bean
+    FilterSupplier callerFilterSupplier() {
+        return new SimpleFilterSupplier(CallerFilterFunctions.class);
     }
 
     private static void logStateChanges(CircuitBreaker circuitBreaker) {

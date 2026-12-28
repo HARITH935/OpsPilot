@@ -1,0 +1,14 @@
+{{- /* Its address in the cluster, for the api-gateway (the route /api/chaos, CHAOS_API_URL) */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "chaosApi.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "chaosApi.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.port }}
+      targetPort: http

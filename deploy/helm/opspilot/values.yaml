@@ -93,6 +93,7 @@ api-gateway:
     INVENTORY_SERVICE_URL: http://inventory-service:8083
     PAYMENT_SERVICE_URL: http://payment-service:8082
     AGENT_SERVICE_URL: http://agent.opspilot-agent.svc:9000   # the incident history (12.2): the agent, in its own namespace
+    CHAOS_API_URL: http://chaos-api.opspilot-agent.svc:9200   # "Break it yourself" (12.7); only the live lab installs it
     REDIS_HOST: redis                                   # rate-limit counters
     DEMO_USERS_ENABLED: "true"                          # viewer / engineer / admin: local cluster and evals only
     # Requests come in through Traefik (the front door below), which adds the client's address to X-Forwarded-For.
@@ -148,6 +149,10 @@ networkPolicy:
     namespace: opspilot-agent
     podLabels: {app.kubernetes.io/name: agent}
     port: 9000
+  chaosApi:                   # the Chaos API (12.7, ADR 0040): the gateway forwards /api/chaos to it, where it is installed
+    namespace: opspilot-agent
+    podLabels: {app.kubernetes.io/name: chaos-api}
+    port: 9200
   postgres:                   # CloudNativePG's PostgreSQL pods
     namespace: opspilot-data
     podLabels: {cnpg.io/cluster: postgres}
