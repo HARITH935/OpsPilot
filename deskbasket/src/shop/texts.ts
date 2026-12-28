@@ -13,6 +13,7 @@ export const NOT_REACHED: Words = {
   title: "We can't reach the shop service.",
   body: `The shop isn't answering. Nothing was changed except your cart. Try again in a moment. ${SAFE}`,
 }
+export const ORDERING_TROUBLE = 'Ordering is having trouble right now. If an order fails, you can try again.'
 export const UNSURE = `We're not sure your last order went through. ${SAFE}`
 
 // The order couldn't be placed: the shop never took it

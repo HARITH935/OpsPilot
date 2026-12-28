@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { WHY_CANCELLED } from '../src/shop/texts'
 import { cartCount, cartLines, expect, steps, test, type Page } from './shop'
 
@@ -236,15 +237,21 @@ test.describe('the demo', () => {
   })
 
   test('sells what it has: a confirmed order takes its items, a cancelled one gives them back', async ({ page, shop }) => {
+    // The clock stands still, and moves only while the test waits: a busy computer must not finish the order too early
+    const shows = (text: Locator, what: RegExp) =>
+      expect.poll(async () => { await page.clock.runFor(100); return (await text.allInnerTexts()).join() }, { intervals: [20] }).toMatch(what)
+    const mats = page.locator('main').getByText(/Only \d left|Sold out/).first()
     await shop.nextOrder('payment-fails')
     await page.goto('shop/#/checkout')
+    await page.clock.pauseAt(Date.now() + 60_000)
     await place(page)
-    await placed(page)
-    await page.clock.fastForward(1600)
-    await expect(step(page, 1)).toContainText('Done')
-    expect(await matsLeft(page)).toBe('Only 2 left') // held for the order
-    await page.clock.fastForward(2000)
-    await expect(page.locator('main').getByText('Only 3 left')).toBeVisible() // and back on the shelf
+    await shows(step(page, 1), /Done/)
+    await page.goto('shop/#/p/SKU-10')
+    await shows(mats, /Only 2 left/) // held for the order
+    await page.clock.runFor(2000)
+    await shows(mats, /Only 3 left/) // and back on the shelf
+    await page.clock.resume()
+
     await page.goto('shop/#/orders')
     await myOrders(page).getByRole('link').click()
     await page.getByRole('button', { name: 'Put items back in cart' }).click()

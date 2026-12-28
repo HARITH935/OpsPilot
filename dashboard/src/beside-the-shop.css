@@ -1,0 +1,31 @@
+/* OpsPilot's look where DeskBasket stands beside it (VITE_WITH_SHOP, Phase 18): the dark half of the front page both share.
+   Every page uses Tailwind's slate and sky; here those names get the dark teal of that half, so no page has to change. */
+@font-face {
+  /* SIL Open Font Licence 1.1, fonts/OFL.txt; the same file as DeskBasket's */
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-slate-950: #003135; /* the page */
+  --color-slate-900: #023C41; /* panels */
+  --color-slate-800: #024950; /* thin borders, what is chosen */
+  --color-slate-700: #1D666D; /* borders that count */
+  --color-slate-600: #3A7F86;
+  --color-slate-500: #86B2B8; /* small print */
+  --color-slate-400: #A3CCD2;
+  --color-slate-300: #C2E0E4;
+  --color-slate-200: #D9ECEF;
+  --color-slate-100: #EFF7F8;
+  --color-sky-500: #0FA4AF; /* the one accent: buttons */
+  --color-sky-400: #3DB9C3;
+  --color-sky-300: #7FD0D7;
+  --color-sky-200: #AFDDE5;
+}
+
+body {
+  font-weight: 500;
+}

@@ -1,3 +1,4 @@
+import { EVENTS } from '../../shared/bridge'
 import { isOrder, isProduct, isRecord } from '../../shared/guards'
 import type { ApiErrorKind, Page, Product, ShopDataSource } from '../../shared/types'
 import { ShopError } from '../errors'
@@ -78,6 +79,7 @@ export const liveSource: ShopDataSource = {
   },
   resetLocal() {
     forget('myOrders')
+    forget(EVENTS) // they name the orders too
   },
   // Nobody tells a web page that somebody else bought something, so it looks again: now and then, and on coming back
   watchProducts(look) {

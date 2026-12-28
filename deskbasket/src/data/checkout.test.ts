@@ -26,7 +26,7 @@ const place = async () => {
   await vi.advanceTimersByTimeAsync(100)
   await placing
 }
-const failWith = (kind: 'server' | 'rejected' | 'rate-limited', details = {}) => () => Promise.reject(new page.ShopError(kind, details))
+const failWith = (kind: 'server' | 'rejected' | 'rate-limited' | 'network', details = {}) => () => Promise.reject(new page.ShopError(kind, details))
 const putInCart = (sku: string, qty: number) => { page.write('cart', [{ sku, qty }]) }
 
 beforeEach(async () => {
@@ -124,6 +124,36 @@ describe('an order that didn\'t get through', () => {
     page.write('cart', [{ sku: 'SKU-2', qty: 1 }, { sku: 'SKU-1', qty: 1 }])
     await place()
     expect(keys()[1]).toBe(keys()[2])
+  })
+})
+
+describe('what OpsPilot is told', () => {
+  const told = () => (JSON.parse(localStorage.getItem('dbk.events') ?? '[]') as { type: string; id: string; payload: object }[])
+
+  it('of an order the shop takes: that it was placed', async () => {
+    await place()
+    expect(told()).toEqual([
+      { v: 1, id: 'a1:order-placed', type: 'order-placed', payload: { mode: 'demo', occurredAt: '2026-12-28T10:00:00.000Z', orderId: 'a1', items: [{ sku: 'SKU-1', qty: 2 }] } },
+    ])
+  })
+
+  it('of one that fails: every try', async () => {
+    answer = failWith('server', { httpStatus: 500, code: 'ORDER_SERVICE_ERROR' })
+    await place()
+    await place()
+    expect(told().map(({ type }) => type)).toEqual(['order-failed', 'order-failed'])
+    expect(told()[0]?.payload).toMatchObject({ mode: 'demo', httpStatus: 500, errorCode: 'ORDER_SERVICE_ERROR', itemCount: 2 })
+    expect(new Set(told().map(({ id }) => id)).size).toBe(2)
+  })
+
+  it.each([
+    ['the shop refuses', 'rejected', {}],
+    ['came too soon after others', 'rate-limited', {}],
+    ['never left this device', 'network', { code: 'OFFLINE' }],
+  ] as const)('of one that %s: nothing', async (_, kind, details) => {
+    answer = failWith(kind, details)
+    await place()
+    expect(told()).toEqual([])
   })
 })
 

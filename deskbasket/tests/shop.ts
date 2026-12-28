@@ -110,7 +110,7 @@ const remember = (context: BrowserContext, name: string, value: unknown) =>
 export const test = base.extend<{ shop: Shop }>({
   shop: [
     async ({ context }, use, { project }) => {
-      const isDemo = project.name === 'demo'
+      const isDemo = project.name !== 'live'
       const service = new PretendOrderService()
       let products: Answer = (route) => answerProducts(route, {})
       let orders: Answer | null = null

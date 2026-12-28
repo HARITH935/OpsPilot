@@ -51,7 +51,8 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 function Table({ caption, head, children }: { caption: string; head: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
+    // tabIndex: whoever has no mouse scrolls a wide table with the arrow keys
+    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
       <table className="min-w-full divide-y divide-slate-800">
         <caption className="sr-only">{caption}</caption>
         <thead>

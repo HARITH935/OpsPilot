@@ -115,7 +115,7 @@ export function ArchitectureDiagram({ selected, onSelect }: { selected: string |
     const bright = selected !== null && touches(selected, flow)
     const dim = selected !== null && !bright
     const planned = partById(flow.to)?.status === 'planned'
-    const colour = bright ? '#38bdf8' : '#64748b'
+    const colour = bright ? 'var(--color-sky-400)' : 'var(--color-slate-500)'
     return {
       id: `${flow.from}->${flow.to}`,
       source: flow.from,
@@ -126,8 +126,8 @@ export function ArchitectureDiagram({ selected, onSelect }: { selected: string |
       label: flow.label,
       markerEnd: { type: MarkerType.ArrowClosed, color: colour },
       style: { stroke: colour, strokeWidth: bright ? 2.5 : 1.5, opacity: dim ? 0.15 : 1, ...(planned ? { strokeDasharray: '6 4' } : {}) },
-      labelStyle: { fill: bright ? '#e0f2fe' : '#cbd5e1', fontSize: 11, opacity: dim ? 0.2 : 1 },
-      labelBgStyle: { fill: '#0f172a' },
+      labelStyle: { fill: bright ? 'var(--color-sky-100)' : 'var(--color-slate-300)', fontSize: 11, opacity: dim ? 0.2 : 1 },
+      labelBgStyle: { fill: 'var(--color-slate-900)' },
       labelBgPadding: [4, 2],
     }
   })
@@ -155,7 +155,7 @@ export function ArchitectureDiagram({ selected, onSelect }: { selected: string |
           }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background color="#1e293b" />
+          <Background color="var(--color-slate-800)" />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>

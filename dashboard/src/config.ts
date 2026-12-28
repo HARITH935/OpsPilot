@@ -3,6 +3,10 @@
 // Public GitHub Pages build: recorded incidents only, no gateway, no login (ADR 0016)
 export const REPLAY_MODE = import.meta.env.VITE_REPLAY === 'true'
 
+// DeskBasket, the shop, stands beside this page (at ../shop/): then the replay that is connected to it comes first, in the
+// look both share (Phase 18). Off on the public page until the two are published together (Phase 20)
+export const WITH_SHOP = import.meta.env.VITE_WITH_SHOP === 'true'
+
 // Where the gateway lives. '' = the page's own origin (production, served behind the gateway).
 // In `npm run dev` the page is on :5173 and the gateway on :8080, so the login link needs the full address.
 export const GATEWAY_URL: string =
