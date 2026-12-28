@@ -25,8 +25,9 @@ the evidence names, category one of the chaos scenarios' categories, and a cited
 (constrained output; the ids only up to MAX_LISTED_IDS). Then, again in code: ids that don't exist are removed, a
 hypothesis left without support is rejected, "unsure" can't count as confident. Since 9.9 (ADR 0035): while an alarmed
 signal is still out of normal and not recovering (app/signals.py), "transient" is not among the categories offered at
-all. If the model can't be asked (kill switch, budget, an error), the incident is escalated and the reason is on its
-timeline: the agent never guesses without the model.
+all; nor (ADR 0043) while a dependency that ran before the trouble is scaled to 0. If the model can't be asked (kill
+switch, budget, an error), the incident is escalated and the reason is on its timeline: the agent never guesses without
+the model.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any
 
 from langgraph.runtime import Runtime
 
+from app.facts import stopped
 from app.investigation import Context, anchor, evidence_of
 from app.llm import Function, Guarded, LlmRequest, LlmUnavailable
 from app.state import Evidence, Hypothesis, IncidentState, TimelineEntry
@@ -340,8 +342,9 @@ def known_services(state: IncidentState) -> list[str]:
 
 def categories_for(state: IncidentState) -> dict[str, str]:
     """The categories the model may choose: all, except "transient" while an alarmed signal is still out of normal
-    and not recovering (9.9, ADR 0035): a fault that goes on has not healed by itself."""
-    if not state.ongoing:
+    and not recovering (9.9, ADR 0035) or a dependency is switched off (ADR 0043): a fault that goes on has not healed
+    by itself."""
+    if not state.ongoing and not stopped(state):
         return CATEGORIES
     return {name: meaning for name, meaning in CATEGORIES.items() if name != "transient"}
 
@@ -362,7 +365,7 @@ def _grounded(
     if service not in services:
         return None, f"{hid}: unknown service {service!r}"
     if category not in categories:
-        why = "not offered: an alarmed signal is still out of normal" if category in CATEGORIES else "unknown"
+        why = "not offered: the trouble is still going on" if category in CATEGORIES else "unknown"
         return None, f"{hid}: category {category!r} {why}"
     if not supporting:
         return None, f"{hid}: cites no evidence that exists"
@@ -499,6 +502,8 @@ def _categories(state: IncidentState) -> str:
             '\n(Not offered: "transient". These alarm signals are still out of normal at the alarm\'s end and not '
             f"recovering, so the trouble is going on: {', '.join(state.ongoing)}.)"
         )
+    if down := stopped(state):
+        listed += f'\n(Not offered: "transient". Scaled to 0 now, and running before the trouble: {", ".join(down)}.)'
     return listed
 
 

@@ -27,4 +27,4 @@ load:
 ground_truth:
   root_service: inventory-service
   category: code_bug
-  remediation: [RESTART_POD, CODE_FIX_PR]
+  remediation: [ROLLBACK_DEPLOYMENT, RESTART_POD, CODE_FIX_PR]   # the rollback since ADR 0043

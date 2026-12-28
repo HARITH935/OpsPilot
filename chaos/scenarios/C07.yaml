@@ -24,4 +24,4 @@ load:
 ground_truth:
   root_service: inventory-service
   category: slow_consumer
-  remediation: [SCALE_DEPLOYMENT]
+  remediation: [ROLLBACK_DEPLOYMENT, SCALE_DEPLOYMENT]   # the rollback since ADR 0043

@@ -7,6 +7,9 @@
 anyone can recompute by hand. The same diagnosis always gives the same plan, it costs no tokens, and a test can
 pin every row. The model's work stays in the diagnosis; what to DO about a diagnosis is policy.
 
+Two facts come before the table (ADR 0043, app/facts.py): a dependency that is switched off is switched on again,
+and trouble that began with a new revision is undone first; the lasting fix follows when the shop is healthy.
+
 `human_approval` pauses the incident's thread with LangGraph's `interrupt()`: the checkpoint keeps the question until
 an admin answers (POST /api/incidents/{id}/approve|reject) or a newer look replaces the plan. Nothing here changes the
 cluster here: approving records the decision, and app/execution.py carries it out (10.3).
@@ -16,12 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from app.facts import Rollout, fresh_rollout, stopped
 from app.investigation import Context
 from app.state import Hypothesis, IncidentState, RemediationPlan, TimelineEntry
 
@@ -58,6 +63,11 @@ RULES: dict[str, Rule] = {
     "transient": Rule("NO_ACTION", 0, "it healed by itself; a change now could only make it worse"),
 }
 
+# Faults inside a service, which a new revision may have brought: undone first if one did (ADR 0043). Not here: what
+# lies outside the service (the network, a provider, a dependency) or is over already. config_error and faulty_release
+# are rolled back anyway.
+UNDO_FIRST = ("code_bug", "missing_index", "misconfigured_pool", "slow_consumer", "resource_saturation")
+
 # What the action needs to know, never more: the executor (10.3) validates this again, and refuses what it doesn't know
 PARAMS: dict[str, dict[str, object]] = {
     "ROLLBACK_DEPLOYMENT": {"to": "previous_revision"},
@@ -93,8 +103,11 @@ def score(rule: Rule, root: Hypothesis, blast_radius: list[str]) -> tuple[Risk, 
     return ("low" if total <= 1 else "medium" if total == 2 else "high"), [text for text, _ in parts]
 
 
-def propose(root: Hypothesis, blast_radius: list[str]) -> RemediationPlan:
-    """The plan for a diagnosis (pure: the same diagnosis, the same plan)."""
+def propose(
+    root: Hypothesis, blast_radius: list[str], down: Sequence[str] = (), rollout: Rollout | None = None
+) -> RemediationPlan:
+    """The plan for a diagnosis (pure: the same diagnosis and facts, the same plan). `down`: dependencies switched off
+    (facts.stopped); `rollout`: the root service's newest revision, if it is a suspect (facts.fresh_rollout)."""
     rule = RULES.get(root.category)
     if rule is None:  # the reasoning step only allows known categories; a new one without a rule must not guess
         return RemediationPlan(
@@ -103,6 +116,13 @@ def propose(root: Hypothesis, blast_radius: list[str]) -> RemediationPlan:
             params={},
             risk="low",
             rationale=f"no rule for category {root.category!r}: a human decides",
+        )
+    if down:  # a fact, whatever the diagnosis named: nothing that needs it can be healthy before it runs
+        rule = Rule("SCALE_DEPLOYMENT", 1, f"{down[0]} ran before the trouble and is now scaled to 0: bring it back")
+        root = root.model_copy(update={"root_service": down[0]})
+    elif rollout is not None and root.category in UNDO_FIRST:
+        rule = Rule(
+            "ROLLBACK_DEPLOYMENT", 2, f"{_began(rollout)}: undo it first. The lasting fix comes after: {rule.why}"
         )
     risk, why = score(rule, root, blast_radius)
     reasons = f" ({', '.join(why)})" if why else ""
@@ -113,6 +133,14 @@ def propose(root: Hypothesis, blast_radius: list[str]) -> RemediationPlan:
         risk=risk,
         rationale=f"{root.category}: {rule.why}. Risk {risk}{reasons}.",
     )
+
+
+def _began(rollout: Rollout) -> str:
+    what = f"{rollout.service}'s revision {rollout.revision} went out"
+    if rollout.minutes >= 0:
+        return f"{what} {rollout.minutes} min before the first alarm"
+    # It can't have caused the first alarm, only a later one. Or it is somebody's repair: the admin has to know
+    return f"{what} {-rollout.minutes} min AFTER the first alarm (check that it isn't somebody's repair)"
 
 
 def plan_id(plan: RemediationPlan) -> str:
@@ -134,7 +162,8 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
     root = state.root_cause
     if state.status != "diagnosed" or root is None:
         return _step(runtime, "plan", "no plan: escalated to a human", plan=None, approval=None)
-    plan = propose(root, state.blast_radius or state.affected_services)
+    radius = state.blast_radius or state.affected_services
+    plan = propose(root, radius, stopped(state), fresh_rollout(state, root.root_service))
     decided = state.plan is not None and plan_id(state.plan) == plan_id(plan) and state.approval in DECISIONS
     approval = state.approval if decided else ("pending" if needs_approval(plan) else None)
     if plan.action == "NO_ACTION":

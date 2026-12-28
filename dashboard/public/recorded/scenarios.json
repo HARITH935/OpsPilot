@@ -28,6 +28,7 @@
    "truthService": "inventory-service",
    "truthCategory": "code_bug",
    "remediation": [
+    "ROLLBACK_DEPLOYMENT",
     "RESTART_POD",
     "CODE_FIX_PR"
    ],
@@ -42,6 +43,7 @@
    "truthService": "order-service",
    "truthCategory": "missing_index",
    "remediation": [
+    "ROLLBACK_DEPLOYMENT",
     "CODE_FIX_PR"
    ],
    "incidentId": "51161e68-3d5b-43bd-99ac-d098b6105826",
@@ -81,6 +83,7 @@
    "truthService": "order-service",
    "truthCategory": "misconfigured_pool",
    "remediation": [
+    "ROLLBACK_DEPLOYMENT",
     "CONFIG_FIX_PR"
    ],
    "incidentId": "1c7055c4-b18e-4f21-8e9b-1f7f5c74b021",
@@ -94,6 +97,7 @@
    "truthService": "inventory-service",
    "truthCategory": "slow_consumer",
    "remediation": [
+    "ROLLBACK_DEPLOYMENT",
     "SCALE_DEPLOYMENT"
    ],
    "incidentId": "a61cefed-bac4-4fa2-b28d-407a3b3e7966",

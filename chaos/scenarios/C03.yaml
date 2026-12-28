@@ -35,4 +35,5 @@ load:
 ground_truth:
   root_service: order-service
   category: missing_index
-  remediation: [CODE_FIX_PR]   # a migration that creates the index again (a rollback also repairs it: ADR 0020)
+  # The rollback since ADR 0043: the old revision's start creates the index again (ADR 0020). Or a migration that does
+  remediation: [ROLLBACK_DEPLOYMENT, CODE_FIX_PR]

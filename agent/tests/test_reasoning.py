@@ -175,7 +175,7 @@ def test_transient_is_not_offered_while_an_alarm_signal_is_still_out() -> None:
     assert "- transient:" not in asked.prompt and "api-gateway.error_share_5xx." in asked.prompt
     assert state.hypotheses == [] and state.status == "escalated"  # the answer named it anyway: not kept
     dropped = next(e.summary for e in state.timeline if e.step == "hypotheses")
-    assert "category 'transient' not offered: an alarmed signal is still out of normal" in dropped
+    assert "category 'transient' not offered: the trouble is still going on" in dropped
 
 
 def test_transient_is_offered_once_the_alarm_signals_are_back_to_normal() -> None:
