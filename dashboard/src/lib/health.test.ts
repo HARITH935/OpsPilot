@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CallLink, HealthSnapshot, ServiceHealth } from '../types/health'
-import { layout, mergeLinks, sloCards, statusOf } from './health'
+import { arrowSides, layout, mergeLinks, sloCards, statusOf } from './health'
 
 const service = (name: string, over: Partial<ServiceHealth> = {}): ServiceHealth => ({
   name,
@@ -141,5 +141,16 @@ describe('mergeLinks: one edge per pair of services', () => {
   it('leaves out calls to a service the map does not show, and a service calling itself', () => {
     const links = [link('a', 'b', 1), link('a', 'redis', 5), link('b', 'b', 9)]
     expect(mergeLinks(links, layout(['a', 'b'], links, 'a'))).toEqual([{ from: 'a', to: 'b', calls: 1, both: false }])
+  })
+})
+
+describe('arrowSides: an arrow never runs behind a box', () => {
+  const at = (x: number, y: number) => ({ name: 'n', x, y })
+  it.each([
+    ['another column: right to left', at(0, 0), at(280, 120), { source: 'r', target: 'l', round: false }],
+    ['the next box of the column: top to bottom', at(280, -120), at(280, 0), { source: 'b', target: 't', round: false }],
+    ['a box further down the column: round the side', at(280, -120), at(280, 120), { source: 'r', target: 'r', round: true }],
+  ])('%s', (_name, from, to, sides) => {
+    expect(arrowSides(from, to)).toEqual(sides)
   })
 })

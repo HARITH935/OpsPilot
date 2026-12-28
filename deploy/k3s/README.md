@@ -247,3 +247,15 @@ deploy/k3s/agent-report.sh chaos-results/agent chaos-results   # after the scena
   it saves each incident's whole state (`GET /api/incidents/{id}`), `/status`, `/metrics` and the log. It runs before
   `detector-report.sh`, so the detector's events include every alert the agent could have seen. It fails only if the
   agent doesn't answer.
+
+## "Break it yourself" (step 12.7, ADR 0040)
+Also **CI only**, in the `chaos` workflow: the Chaos API lets a logged-in visitor start one public fault at a time.
+```bash
+deploy/k3s/chaos-api-up.sh       # image from this checkout, chart, then 15 yes / no questions to Kubernetes about its permissions
+deploy/k3s/chaos-api-check.sh    # refuses what it must, kills a pod through it, and a fault left behind is taken out
+DEMO_USERS_PASSWORD=... deploy/k3s/live-check.sh out/   # the "live" button: the whole story in a real browser, the model on
+```
+- An ordinary run does the first two **after** its scenarios. A graded or remediate run doesn't install it: it takes out
+  every fault it did not start itself.
+- `live-check.sh` keeps shoppers going, waits until the detector can score every service (it needs 10 minutes of data), then
+  runs `dashboard/live/break-it.live.ts`. The gateway of that run is built from the checkout (`chaos-lab.yml`).
