@@ -1,8 +1,8 @@
 # ADR 0036 — Phase 13: how the benchmark is made, and what it will and will not say
 
 - **Status:** Accepted (Harith, 2026-12-22/23: "go" to the plan: 5 runs per setting spread over days, the repeat-incident
-  test as a later extra batch, the dashboard Evals page left to his own Phase 12 window). **The real runs are not
-  approved yet**: each batch needs his go, because it spends Gemini quota.
+  test as a later extra batch, the dashboard Evals page left to his own Phase 12 window). The real runs
+  needed a separate go for each batch, because they spend Gemini quota; ten were approved on 2026-12-28 (addendum 2).
 - **Date:** 2026-12-23
 - **Builds on:** [ADR 0023](0023-grading-the-detector.md) (the detector's grades, the three static SLO rules),
   [ADR 0027](0027-grading-the-agent.md) (the agent's grades), [ADR 0034](0034-incident-memory-and-rag.md) addendum 2 (the
@@ -100,3 +100,21 @@ What did not change: the commit stays frozen, the definitions, the intervals, N 
 kept as data: 3 of 11 correct (the same three scenarios as the 11.3 runs: C01, C05, C10), the ML detector 11 of 11 against
 the static rules' 2 of 11, 117 of 117 citations real, 1.86 M tokens. It says little about the agent because of the 429s.
 
+## Addendum 2 (2026-12-28): the benchmark starts again on the final version, ten runs approved
+**Written and pushed before the first of these runs.** Everything above stands unless it is changed here.
+
+1. **Ten runs are approved together** (Harith, 2026-12-28: "All 10"): five with memory, five without. **At most ten are
+   started.** A run cut short by the free quota is one of the ten, so its setting can end with fewer than five clean
+   runs; the report then says how many there were. More than ten needs a new yes.
+2. **The frozen commit is now `aeda4f6`** (`main` of 2026-12-26). Since `fb319aa` the detector (8.7's `model-v2`) and the
+   agent (9.9, 9.10) changed, and decision 2 says what follows from that: the benchmark starts again. The commit has two
+   branches, `bench/final-memory-on` and `bench/final-memory-off`, because GitHub doesn't say which inputs a run was
+   started with; the branch's name does.
+3. **The two runs of `fb319aa` stay as data, apart from the headline** (new kind `earlier`): one clean run without memory
+   (51596629233: 3 of 12) and the one the quota cut short (51344678868). They describe an older version of the agent.
+4. **One run per Gemini day** (it starts at midnight in California: 08:00 UTC in winter), because a run needs up to 3.2 M of
+   the about 4.3 M free tokens. `.github/workflows/benchmark.yml` starts it every morning with `run_all.py next --go`,
+   which takes the setting with fewer clean runs and stops at ten. This replaces the last row of the table above
+   ("Dispatching runs unattended in a loop"): the ten were approved as one batch, and the limit is in the code.
+5. **What to expect, said now:** the agent has changed little since its last graded run (4 correct of the 9 scenarios that
+   ran), so it will probably miss its target of 8 of 12 again. Nothing is tuned between the runs.
