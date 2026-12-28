@@ -27,6 +27,11 @@ export async function loadProducts(): Promise<void> {
   }
 }
 
+// For a page where the numbers matter: are they still right? A list that is on its way will be new enough
+export function checkProducts(): void {
+  if (now.state !== 'loading') void loadProducts()
+}
+
 export function loadProductsAgain(): void {
   set({ state: 'loading', products: [] })
   void loadProducts()

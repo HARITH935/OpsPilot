@@ -290,6 +290,15 @@ test.describe('the live shop', () => {
     })
   }
 
+  test('asks for the products once, however many parts of it want them', async ({ page, shop }) => {
+    await shop.fillCart({ 'SKU-1': 1 })
+    const asked: string[] = []
+    page.on('request', (request) => { if (request.url().includes('/api/products')) asked.push(request.url()) })
+    await page.goto('shop/#/cart')
+    await expect(cartLines(page)).toContainText('Mechanical Keyboard')
+    expect(asked).toHaveLength(1)
+  })
+
   test('says so when there is nothing to sell', async ({ page, shop }) => {
     await shop.answerProductsWith((route) => route.fulfill({ json: { content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 } }))
     await page.goto('shop/')

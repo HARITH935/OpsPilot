@@ -3,7 +3,7 @@
 The shop's own website: what a customer sees while OpsPilot watches from the other side. A pretend shop for desk gear;
 nothing is sold. Why it is built this way: [ADR 0042](../docs/adr/0042-deskbasket.md).
 
-**Where it stands:** the frame (header, search box, bottom bar, mode line, every address). Products, cart and orders come next.
+**Where it stands:** find products (search, categories, a page for each) and fill a cart. Placing an order comes next.
 
 ## Run it
 ```bash
@@ -37,6 +37,9 @@ CI runs the same on every pull request that touches this folder ([`ci-deskbasket
 | `index.html`, `src/first/` | The first page, where both apps start |
 | `shop/index.html`, `src/shop/` | The shop: frame, pages |
 | `src/components/ui/` | shadcn/ui parts in the shop's own look |
+| `src/data/` | Where the pages get everything: `live/` asks the backend, `pretend/` answers from the browser, and one line in `index.ts` picks by mode |
+| `src/shared/` | The contract between pages and data, and the cart's rules, without a page or a browser |
+| `src/shop/pictures/` | The ten products, drawn in code. No picture files |
 | `src/styles.css` | The look: ten colours, one font, sizes. Nothing else exists |
 | `src/mode.ts` | Every text that differs between the two modes |
 | `src/lib/` | The router, the animation helper, joining class names |

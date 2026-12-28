@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { Skeleton } from '../../components/ui/skeleton'
 import { fixCart, removeFromCart, takeOneFromCart, useCart } from '../../data/cart'
-import { loadProducts, loadProductsAgain, useCatalogue } from '../../data/catalogue'
+import { checkProducts, loadProductsAgain, useCatalogue } from '../../data/catalogue'
 import { showCents, showPrice, toCents } from '../../lib/money'
 import { HOME, hrefOf, navigate } from '../../lib/router'
 import { estimateInCents, problemOf, type LineProblem } from '../../shared/cart'
@@ -21,9 +21,7 @@ const TITLE = 'mb-6 text-title sm:mb-8 lg:text-title-wide'
 export function CartPage() {
   const lines = useCart()
   const { state, products } = useCatalogue()
-  useEffect(() => {
-    void loadProducts() // what lies in a cart may have sold out since
-  }, [])
+  useEffect(checkProducts, []) // what lies in a cart may have sold out since
 
   if (lines.length === 0) {
     return (
