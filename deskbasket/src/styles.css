@@ -70,6 +70,10 @@
 }
 
 @layer base {
+  html {
+    scroll-padding: 128px 0 176px; /* whatever gets the focus stops short of the bars at the top and the bottom */
+  }
+
   body {
     background: var(--color-white);
     color: var(--color-abyss);

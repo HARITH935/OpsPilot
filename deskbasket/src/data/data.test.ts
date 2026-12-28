@@ -3,27 +3,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShopError } from './errors'
 import { liveSource } from './live/source'
+import { setNextResult } from './pretend/controls'
 import { pretendSource } from './pretend/source'
+import { pretendBrowser } from '../../tools/pretendBrowser'
 import * as storage from './storage'
-
-// A browser's storage and window, as far as these modules use them
-function pretendBrowser(entries: Record<string, string> = {}): void {
-  const kept = new Map(Object.entries(entries))
-  vi.stubGlobal('window', new EventTarget())
-  vi.stubGlobal(
-    'localStorage',
-    new Proxy({} as Storage, {
-      get: (_, name) =>
-        ({
-          getItem: (key: string) => kept.get(key) ?? null,
-          setItem: (key: string, value: string) => kept.set(key, value),
-          removeItem: (key: string) => kept.delete(key),
-        })[name as string],
-      ownKeys: () => [...kept.keys()],
-      getOwnPropertyDescriptor: (_, key) => (kept.has(key as string) ? { enumerable: true, configurable: true, value: kept.get(key as string) } : undefined),
-    }),
-  )
-}
 
 beforeEach(() => {
   pretendBrowser()
@@ -75,7 +58,7 @@ describe('the demo\'s products', () => {
     const stop = pretendSource.watchProducts(() => looks++)
     storage.write('cart', []) // not about stock
     expect(looks).toBe(0)
-    storage.write('stock', { 'SKU-10': { stock: 3, reserved: 2 } })
+    storage.write('pretend', { stock: { 'SKU-10': { stock: 3, reserved: 2 } } })
     expect(looks).toBe(1)
     stop()
     expect(await pretendSource.getProduct('SKU-10')).toMatchObject({ stock: 3, reserved: 2, available: 1 })
@@ -142,5 +125,125 @@ describe('the live shop\'s products', () => {
     await expect(liveSource.listProducts()).rejects.toBeInstanceOf(ShopError)
     answers(json({ sku: 'SKU-1', name: 'Keyboard' }))
     await expect(liveSource.getProduct('SKU-1')).rejects.toMatchObject({ kind: 'unexpected' })
+  })
+})
+
+describe('the live shop\'s orders', () => {
+  const input = { customerId: 'guest-abc', items: [{ sku: 'SKU-1', qty: 2 }] }
+  const answerWith = (status: number, body: unknown, headers = {}) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers })))
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('are sent with their key, and without the login of anybody who uses OpsPilot in the same browser', async () => {
+    const fetch = answerWith(202, { orderId: 'a1', status: 'PENDING' })
+    expect(await liveSource.createOrder(input, 'key-1')).toEqual({ orderId: 'a1' })
+    const [address, request] = fetch.mock.calls[0] ?? []
+    expect(address).toBe('/api/orders')
+    expect(request).toMatchObject({ method: 'POST', credentials: 'omit', headers: { 'Idempotency-Key': 'key-1' }, body: JSON.stringify(input) })
+  })
+
+  it.each([
+    [400, 'rejected'],
+    [404, 'not-found'],
+    [429, 'rate-limited'],
+    [500, 'server'],
+    [503, 'server'],
+    [403, 'unexpected'],
+  ])('are sent once: a %i is told, not tried again behind the customer\'s back', async (status, kind) => {
+    const fetch = answerWith(status, {}, { 'Retry-After': '7' })
+    await expect(liveSource.createOrder(input, 'key-1')).rejects.toMatchObject({ kind, httpStatus: status, retryAfterSeconds: 7 })
+    await expect(liveSource.getOrder('a1')).rejects.toMatchObject({ kind, httpStatus: status })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('that vanish on the way are told apart: no network here, or no answer there', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    await expect(liveSource.createOrder(input, 'key-1')).rejects.toMatchObject({ kind: 'network', code: 'NETWORK' })
+    vi.stubGlobal('navigator', { onLine: false })
+    await expect(liveSource.createOrder(input, 'key-1')).rejects.toMatchObject({ kind: 'network', code: 'OFFLINE' })
+  })
+
+  it('need a number: a yes without one is no yes', async () => {
+    answerWith(202, { status: 'PENDING' })
+    await expect(liveSource.createOrder(input, 'key-1')).rejects.toMatchObject({ kind: 'unexpected' })
+    answerWith(200, { id: 'a1', status: 'SHIPPED' })
+    await expect(liveSource.getOrder('a1')).rejects.toMatchObject({ kind: 'unexpected' })
+  })
+})
+
+describe('the demo\'s orders', () => {
+  const START = Date.parse('2026-12-28T10:00:00.000Z')
+  const mats = (qty: number) => ({ customerId: 'guest-abc', items: [{ sku: 'SKU-10', qty }] })
+  const settle = async <T>(work: Promise<T>): Promise<T> => {
+    await vi.advanceTimersByTimeAsync(450) // the shop's answer and the lock
+    return work
+  }
+  const matsLeft = async () => (await pretendSource.getProduct('SKU-10')).available
+  beforeEach(() => {
+    vi.useFakeTimers({ now: START })
+  })
+
+  it('go through by themselves and take their items', async () => {
+    const { orderId } = await settle(pretendSource.createOrder(mats(2), 'key-1'))
+    expect(await pretendSource.getOrder(orderId)).toMatchObject({ status: 'PENDING', progress: 1, totalAmount: null })
+    expect(await matsLeft()).toBe(3)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(await pretendSource.getOrder(orderId)).toMatchObject({ status: 'PENDING', progress: 2, totalAmount: 49.98 })
+    expect(await matsLeft()).toBe(1)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await pretendSource.getOrder(orderId)).toMatchObject({ status: 'CONFIRMED', progress: 4 })
+    expect(await pretendSource.getProduct('SKU-10')).toMatchObject({ stock: 1, reserved: 0, available: 1 })
+  })
+
+  it('show nothing that a customer has no business to know', async () => {
+    const { orderId } = await settle(pretendSource.createOrder(mats(1), 'key-1'))
+    expect(await pretendSource.getOrder(orderId)).not.toHaveProperty('fate')
+    expect(await pretendSource.getOrder(orderId)).not.toHaveProperty('idempotencyKey')
+  })
+
+  it('with the same key are the same order', async () => {
+    const first = await settle(pretendSource.createOrder(mats(1), 'key-1'))
+    const again = await settle(pretendSource.createOrder(mats(1), 'key-1'))
+    const other = await settle(pretendSource.createOrder(mats(1), 'key-2'))
+    expect(again).toEqual(first)
+    expect(other).not.toEqual(first)
+  })
+
+  it('tell the shelves at every step, though nobody writes anything down', async () => {
+    const seen: number[] = []
+    const stop = pretendSource.watchProducts(() => void matsLeft().then((left) => seen.push(left)))
+    await settle(pretendSource.createOrder(mats(2), 'key-1'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(seen).toEqual([3, 1, 1, 1]) // placed, reserved, paid, confirmed
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('that nobody has are said not to exist', async () => {
+    await expect(pretendSource.getOrder('nobodys')).rejects.toMatchObject({ kind: 'not-found', httpStatus: 404 })
+  })
+
+  it('go wrong when the test page asks for it, once', async () => {
+    setNextResult('server-error')
+    const refused = expect(pretendSource.createOrder(mats(1), 'key-1')).rejects.toMatchObject({ kind: 'server', httpStatus: 500, code: 'ORDER_SERVICE_ERROR' })
+    await settle(refused)
+    setNextResult('payment-fails')
+    const fails = await settle(pretendSource.createOrder(mats(1), 'key-1'))
+    const works = await settle(pretendSource.createOrder(mats(1), 'key-2'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await pretendSource.getOrder(fails.orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'PAYMENT_FAILED' })
+    expect(await pretendSource.getOrder(works.orderId)).toMatchObject({ status: 'CONFIRMED' })
+  })
+
+  it('are all gone after a reset, and the shelves are full again', async () => {
+    const { orderId } = await settle(pretendSource.createOrder(mats(2), 'key-1'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await matsLeft()).toBe(1)
+    pretendSource.resetLocal()
+    expect(await matsLeft()).toBe(3)
+    await expect(pretendSource.getOrder(orderId)).rejects.toBeInstanceOf(ShopError)
+    expect(Object.keys(localStorage)).toEqual(['dbk.version'])
   })
 })

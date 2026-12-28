@@ -13,7 +13,13 @@ interface PageToSee {
   heading: string
   cart?: Record<string, number>
   asksForNothing?: boolean
+  only?: string
+  orders?: object[]
 }
+const at = (second: string) => `2026-12-28T10:00:${second}Z`
+const MOUSE = [{ sku: 'SKU-2', qty: 2 }]
+const DONE = { id: 'a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4', status: 'CONFIRMED', totalAmount: 59.98, cancelReason: null, items: MOUSE, createdAt: at('00.000'), updatedAt: at('04.500') }
+const CANCELLED = { ...DONE, id: 'f0f1f2f3f0f1f2f3f0f1f2f3f0f1f2f3', status: 'CANCELLED', cancelReason: 'PAYMENT_FAILED', updatedAt: at('03.000') }
 const PAGES: PageToSee[] = [
   { address: '', title: 'DeskBasket + OpsPilot', heading: 'DeskBasket + OpsPilot' },
   { address: 'shop/', title: 'DeskBasket', heading: 'Desk gear, fast' },
@@ -24,8 +30,13 @@ const PAGES: PageToSee[] = [
   { address: 'shop/#/p/SKU-0', title: 'Product | DeskBasket', heading: "We can't find that product.", asksForNothing: true },
   { address: 'shop/#/cart', title: 'Cart | DeskBasket', heading: 'Your cart is empty.' },
   { address: 'shop/#/cart', title: 'Cart | DeskBasket', heading: 'Your cart', cart: { 'SKU-1': 2, 'SKU-10': 5, 'SKU-77': 1 } },
+  { address: 'shop/#/checkout', title: 'Checkout | DeskBasket', heading: 'Checkout', cart: { 'SKU-1': 2, 'SKU-10': 1 } },
   { address: 'shop/#/orders', title: 'My orders | DeskBasket', heading: 'My orders' },
-  { address: 'shop/#/orders/nobodys', title: 'Your order | DeskBasket', heading: "We can't find that order." },
+  { address: 'shop/#/orders', title: 'My orders | DeskBasket', heading: 'My orders', orders: [DONE, CANCELLED] },
+  { address: `shop/#/orders/${DONE.id}`, title: 'Order #A1B2 | DeskBasket', heading: 'Order #A1B2', orders: [DONE] },
+  { address: `shop/#/orders/${CANCELLED.id}`, title: 'Order #F0F1 | DeskBasket', heading: 'Order #F0F1', orders: [CANCELLED] },
+  { address: 'shop/#/orders/nobodys', title: 'Your order | DeskBasket', heading: "We can't find that order.", asksForNothing: true },
+  { address: 'shop/#/test-controls', title: 'For testing only | DeskBasket', heading: 'For testing only', only: 'demo' },
   { address: 'shop/#/nowhere', title: 'Page not found | DeskBasket', heading: "That page doesn't exist." },
 ]
 const SCREENS = [
@@ -54,9 +65,11 @@ for (const { device, width, height } of SCREENS) {
   test.describe(device, () => {
     test.use({ viewport: { width, height }, contextOptions: { reducedMotion: 'reduce' } })
 
-    for (const { address, title, heading, cart, asksForNothing } of PAGES) {
-      test(`/${address}${cart ? ' with items' : ''}`, async ({ page, shop, baseURL }, { project }) => {
+    for (const { address, title, heading, cart, orders, asksForNothing, only } of PAGES) {
+      test(`/${address}${cart ? ' with items' : ''}${orders ? ' with orders' : ''}`, async ({ page, shop, baseURL }, { project }) => {
+        test.skip(only !== undefined && only !== project.name, `a page of the ${only ?? ''} only`)
         if (cart) await shop.fillCart(cart)
+        if (orders) await shop.remember('myOrders', orders.map((order) => ({ acceptedAt: at('00.000'), order })))
         const trouble = watchForTrouble(page, baseURL ?? '')
         await page.goto(address)
 
@@ -70,8 +83,8 @@ for (const { device, width, height } of SCREENS) {
         expect(sizes.content, 'no sideways scroll').toBeLessThanOrEqual(sizes.screen)
         expect(await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`))).toEqual(['Manrope loaded'])
         expect(await accessibilityProblems(page)).toEqual([])
-        // The browser itself notes the backend's 404 for a product that isn't sold. It is the only one, on this one page
-        expect(trouble.filter((each) => !(asksForNothing && project.name === 'live' && each.includes('404')))).toEqual([])
+        // The browser itself notes the backend's "no" to a product or an order that doesn't exist, on these pages only
+        expect(trouble.filter((each) => !(asksForNothing && project.name === 'live' && /\b40[04]\b/.test(each)))).toEqual([])
       })
     }
   })

@@ -27,7 +27,7 @@ both.
 
    | Library | For | Licence |
    |---|---|---|
-   | shadcn/ui parts (`@radix-ui/*`, `class-variance-authority`, `clsx`, `tailwind-merge`) | Buttons, cards, dialogs: copied into `src/components/ui` and restyled, so they are our code | MIT, Apache-2.0 |
+   | shadcn/ui parts (`@radix-ui/*`, `class-variance-authority`, `clsx`, `tailwind-merge`) | Buttons, cards, badges: copied into `src/components/ui` and restyled, so they are our code | MIT, Apache-2.0 |
    | `sonner` | Short messages ("That's all we have right now."), shadcn/ui's choice for them | MIT |
    | `lucide-react` | Icons | ISC |
    | `gsap` | Animation | GSAP's own: free on any website, not open source |
@@ -42,10 +42,21 @@ both.
 9. **Pages never ask the network or the browser's storage themselves.** They know one interface (`ShopDataSource`); behind
    it is the backend or the pretend shop. The build keeps only one of the two, so a live shop has no pretend products to
    fall back to: a browser test looks for them in its files.
+10. **An order has a key before it is sent** (`Idempotency-Key`), kept in the browser until the shop has answered with an
+    order. A double tap, "Try again" and a reload all send the same key, and the backend makes one order of it.
+11. **A pretend order is worked out from the time, not carried forward by timers.** Only placing an order writes anything
+    down. So a reload or a sleeping laptop never stops one, and two tabs can't take the same step twice.
+12. **A question that fails says nothing about the order.** The live shop asks once a second for a minute. Failed
+    questions are repeated and at most mentioned; only the backend's own answer makes an order confirmed or cancelled.
 
 ## What to know
 - **Nothing here is published yet.** The public page is still OpsPilot's alone; that changes in a later phase.
 - **The live mode is for the author's own machine**, beside Docker Compose. There is no public server ([ADR 0016](0016-publish-without-a-cloud-vm.md)).
+- **Two tabs that write at the same moment** need more than the browser's lock (Web Locks). It lets the next tab in before
+  that tab has heard what was written: with four busy tabs, 2 of 100 changes were lost, and none when the lock was kept
+  10 ms longer. `src/data/storage.ts` keeps it 50 ms.
+- The question before "My orders" is cleared uses the browser's own `<dialog>`. It traps the focus and closes with Esc by
+  itself; shadcn's dialog brings a library for the same.
 - shadcn's newest parts import a package called `cn`. It isn't used: `src/lib/cn.ts` does the same in a few lines.
 
 ## Not chosen
