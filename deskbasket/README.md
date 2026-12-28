@@ -4,8 +4,8 @@ The shop's own website: what a customer sees while OpsPilot watches from the oth
 nothing is sold. Why it is built this way: [ADR 0042](../docs/adr/0042-deskbasket.md).
 
 **Where it stands:** find products, fill a cart, place an order and follow it until it is confirmed or cancelled. In the
-demo, OpsPilot's replay of a bad release makes orders fail here, and what you order shows up there. None of it is on the
-public page yet.
+demo, OpsPilot's replay of a bad release makes orders fail here, and what you order shows up there. A tour leads through
+the whole story. None of it is on the public page yet.
 
 ## Run it
 ```bash
@@ -21,7 +21,11 @@ npm ci --prefix ../dashboard
 npm run build:demo && npm run build:site
 npm run preview:site    # http://localhost:4173/
 ```
-The first page has a button for each app. Open both, start the replay in OpsPilot, then order something in the shop.
+"Take the tour" on the first page leads through the whole story in six steps, from the first order to the last one after
+the repair. Each step is done by itself when it has really happened.
+
+**Recruiter mode**, the switch at the foot of every page of the shop, shows what is behind it: what OpsPilot was told about
+an order, when it read it, and how the last ten tries to order went. While it is off, the shop says nothing of all that.
 
 ## Two modes
 | | `demo` | `live` |
@@ -52,8 +56,9 @@ Both apps have the same address, so they share the browser's storage, and there 
 
 | In the storage | Who writes it | What it says |
 |---|---|---|
-| `dbk.fault` | OpsPilot | Is the recorded bad version out? While it is, 3 of 10 pretend orders fail |
+| `dbk.fault` | OpsPilot | Is the recorded bad version out, and since when? While it is, 3 of 10 pretend orders fail |
 | `dbk.events` | The shop | The newest 200 things that happened to orders: placed, failed, confirmed, cancelled |
+| `dbk.seen` | OpsPilot | When it read each of them |
 | `dbk.replay` | OpsPilot | When the visitor started the replay and pressed its two buttons |
 
 After writing, a page tells the other tabs to look again. A tab that was closed or asleep looks when it is back, so it
@@ -62,8 +67,10 @@ misses nothing. The names and shapes are in `src/shared/bridge.ts`; OpsPilot has
 ## What is where
 | Path | What |
 |---|---|
-| `index.html`, `src/first/` | The first page, where both apps start |
+| `index.html`, `src/first/` | The first page, where both apps start, with the pulse of the last ten minutes |
 | `shop/index.html`, `src/shop/` | The shop: frame, pages |
+| `src/shop/Hero.tsx`, `src/shop/ParcelBox.tsx`, `src/components/Desk.tsx` | The three slides, the order as a parcel, the drawn desk |
+| `src/components/TourCard.tsx`, `src/data/tour.ts` | The tour: its words, and when a step is done |
 | `src/components/ui/` | shadcn/ui parts in the shop's own look |
 | `src/data/` | Where the pages get everything: `live/` asks the backend, `pretend/` answers from the browser, and one line in `index.ts` picks by mode |
 | `src/data/pretend/engine.ts` | The pretend shop's orders: every step worked out from the time |
@@ -71,11 +78,13 @@ misses nothing. The names and shapes are in `src/shared/bridge.ts`; OpsPilot has
 | `src/data/following.ts` | Asks how an order is doing, once a second for a minute, and what it makes of the answers |
 | `src/data/bridge.ts` | The shop's side of the connection: tells what happened to orders, reads whether a bad version is out |
 | `src/data/trouble.ts` | When the shop says that ordering is having trouble, and when it stops saying so |
+| `src/data/pulse.ts` | The last ten minutes as a picture: what happened to orders, and when the bad version was out |
 | `src/shared/` | The contract between pages and data, and the cart's rules, without a page or a browser |
 | `src/shop/texts.ts` | What the customer reads when an order doesn't go the usual way |
 | `src/shop/pictures/` | The ten products, drawn in code. No picture files |
 | `src/styles.css` | The look: ten colours, one font, sizes. Nothing else exists |
 | `src/mode.ts` | Every text that differs between the two modes |
-| `src/lib/` | The router, the animation helper, joining class names |
+| `src/lib/gsap.ts` | The one door to the animation library: never for somebody who wants less motion, and undone when the page is left |
+| `src/lib/` | The rest that no page owns: the router, money, times, joining class names |
 | `tools/` | The mode check, the size check, the rules of the look as tests, and `site.ts`, which puts both apps at one address |
 | `tests/` | The browser tests |

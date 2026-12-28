@@ -65,6 +65,24 @@ both.
 17. **Beside the shop, OpsPilot wears the front page's dark teal.** `beside-the-shop.css` changes the values behind
     Tailwind's colour names, so no page had to change. A switch at build time (`VITE_WITH_SHOP`) turns on the look, the
     replay page and the connection. A build without it contains none of the three, so the public page stays what it was.
+18. **Movement answers the visitor or shows what changed, and nobody has to have it.** Everything goes through one helper
+    (`src/lib/gsap.ts`). For somebody who asks their computer for less motion it never starts: they see the final state at
+    once. When a page is left, its movement ends with it; a browser test counts the frames the page still asks for.
+19. **The desk and the parcel are drawn from the shop's own ten products**, as code. No picture files and no 3D library: the
+    whole finish added 9 KB of JavaScript.
+20. **The parcel is only a picture; the list of steps says the same in words**, and only the list is read out. The parcel
+    always draws the state the order is in, and the animation leads there from the one before. So a reload never shows it
+    half packed, and the live shop, which doesn't know the steps, shows a parcel that is being worked on.
+21. **Recruiter mode is off until somebody asks for it.** Without it this is a shop like any other: a test reads every word
+    on every page a customer can reach and finds no "fault" and no "OpsPilot". With it, each order says what OpsPilot was told and when it read
+    it, and ten dots show how the last ten tries to order went.
+22. **The tour watches and never acts.** A step is done when the thing has really happened: an order went through, the
+    replay's bad version went out, "Try again" worked. So it can't break anything, both tabs are always at the same step, and
+    a reload takes nothing away. The live shop has other words for it, because the replay can't break or repair a real shop.
+23. **"Seen by OpsPilot" is OpsPilot's own word.** It writes down when it read each piece of the shop's news. Until then the
+    shop says "Waiting", and after two seconds that the news is saved until OpsPilot is open.
+24. **The pulse on the front page is drawn from what both apps wrote down**: the visitor's own orders of the last ten
+    minutes, and the times at which the bad version came and went. Nothing in it is estimated.
 
 ## What to know
 - **Nothing here is published yet.** The public page is still OpsPilot's alone; that changes in a later phase.
@@ -79,8 +97,13 @@ both.
   after the last failed one it says nothing any more: a failure from this morning is no news about now.
 - **What the recording shows about OpsPilot:** before its wrong first answer it had already seen the new version and the
   front door's tripped circuit breaker, and used neither. The replay marks them "seen, not used".
-- **No "hello" and no "are you there?" between the apps:** the storage answers both. "OpsPilot has read this" comes with the
-  page that shows it (Phase 19).
+- **No "hello" and no "are you there?" between the apps:** the storage answers both. OpsPilot's note of what it has read
+  (decision 23) is the only answer there is.
+- **How fast it is:** measured once with Lighthouse on its phone profile (slow 4G, a processor four times slower), which is
+  no part of the project. Front page, shop and an order's page: performance 100, 99 and 99 of 100, accessibility 100 on
+  all three, the same in three runs. At least 85 and 95 were asked for. CI holds the size and the accessibility rules, not the speed.
+- **The opening** draws the shop's mark once per visit. Its two waits have a limit, so an animation that never reports its
+  end can't leave a white page over the shop.
 - Manrope lies in the repo twice, once per website, each with its licence.
 
 ## Not chosen
