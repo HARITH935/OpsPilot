@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ORDERING_TROUBLE } from '../src/shop/texts'
-import { cartCount, expect, sayYes, test, type Page } from './shop'
+import { cartCount, expect, sayYes, steps, test, type Page } from './shop'
 
 // The front page both apps share, and the shop's half of their connection. OpsPilot's half is played here: the test writes
 // down what OpsPilot would write, and says so on the channel. together.spec.ts has the real one.
@@ -22,7 +22,8 @@ async function badRelease(page: Page, is: 'out' | 'over', { lasts = 5 * 60_000, 
   await page.evaluate(
     ([isOut, ms]) => {
       const at = (later: number) => new Date(Date.now() + later).toISOString()
-      const fault = isOut ? { state: 'active', faultId: 'f1', startedAt: at(0), expiresAt: at(ms) } : { state: 'none', since: at(0) }
+      const { startedAt = at(0) } = JSON.parse(localStorage.getItem('dbk.fault') ?? '{}') as { startedAt?: string }
+      const fault = isOut ? { state: 'active', faultId: 'f1', startedAt: at(0), expiresAt: at(ms) } : { state: 'none', since: at(0), startedAt }
       localStorage.setItem('dbk.fault', JSON.stringify(fault))
     },
     [is === 'out', lasts] as const,
@@ -218,4 +219,199 @@ test('"Reset demo data" on the front page empties the shop in the other tab too'
   await expect(cartCount(customer)).toHaveAccessibleName('Cart empty')
   await expect(half(page, 'OpsPilot')).toContainText('Fault: none')
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('dbk.')))).toEqual(['dbk.version'])
+})
+
+test.describe('recruiter mode', () => {
+  const band = (page: Page) => page.getByRole('complementary', { name: 'Recruiter mode' })
+  const press = (page: Page) => page.getByRole('switch', { name: /^Recruiter mode/ }).click()
+  // An OpsPilot that reads all there is
+  const opspilotReads = async (page: Page) => {
+    await page.evaluate(() => {
+      const events = JSON.parse(localStorage.getItem('dbk.events') ?? '[]') as { id: string }[]
+      localStorage.setItem('dbk.seen', JSON.stringify(Object.fromEntries(events.map(({ id }) => [id, new Date().toISOString()]))))
+    })
+    await say(page, { v: 1, id: 's1', type: 'events-seen', payload: {} })
+  }
+
+  test('shows under an order what OpsPilot was told, and when it read it', async ({ page, shop }) => {
+    await shop.fillCart({ 'SKU-2': 1 })
+    await page.goto('shop/#/checkout')
+    await expect(band(page)).toHaveCount(0)
+    await press(page)
+    await expect(band(page)).toContainText('Replay of a recording')
+    await expect(band(page)).toContainText(isDemo() ? 'Fault: none' : 'OpsPilot replay: no fault')
+    await expect(band(page)).toContainText('No orders yet.')
+
+    await place(page)
+    await placed(page)
+    const first = steps(page).first()
+    await expect(first).toContainText('Sent to OpsPilotWaiting for OpsPilot')
+    await expect(first).toContainText('Saved until OpsPilot is open')
+    await opspilotReads(page)
+    await expect(first).toContainText(/Seen by OpsPilot, \d+:\d\d:\d\d [AP]M/)
+    await expect(page.getByRole('heading', { name: 'Order confirmed.' })).toBeVisible({ timeout: 10_000 })
+    await expect(steps(page).last()).toContainText('Sent to OpsPilot')
+    await expect(band(page)).toContainText('Last order: 1 ok, 0 failed')
+    const id = page.url().split('/').at(-1)
+    const see = page.getByRole('paragraph').filter({ hasText: 'See this in OpsPilot' })
+    await expect(see.getByRole('link')).toHaveAttribute('href', `../opspilot/?order=${String(id)}`)
+    await expect(see).toContainText('Replay of a recording')
+
+    await badRelease(page, 'out')
+    await expect(band(page)).toContainText(isDemo() ? /Fault: active since \d+:\d\d:\d\d [AP]M/ : 'OpsPilot replay: fault phase')
+    await press(page)
+    await expect(page.getByText(/OpsPilot|fault/i)).toHaveCount(0)
+  })
+
+  test('says it under the step where the order stopped', async ({ page, shop }) => {
+    await shop.remember('recruiter', true)
+    await shop.fillCart({ 'SKU-2': 1 })
+    await shop.nextOrder('payment-fails')
+    await page.goto('shop/#/checkout')
+    await place(page)
+    await placed(page)
+    await expect(steps(page).filter({ hasText: 'Stopped here' })).toContainText(/^Payment taken.*Sent to OpsPilot/, { timeout: 10_000 })
+    await expect(steps(page).filter({ hasText: 'Sent to OpsPilot' })).toHaveCount(2)
+  })
+
+  test('has a dot for each of the last ten tries to order', async ({ page, shop }) => {
+    const at = (second: number) => new Date(Date.now() - (60 - second) * 1000).toISOString()
+    const failed = [1, 4, 11] // of twelve: the first of them is no longer among the last ten
+    const events = Array.from({ length: 12 }, (_, index) => index).flatMap((index): object[] => {
+      const payload = { mode: 'demo', occurredAt: at(index) }
+      if (failed.includes(index)) return [{ v: 1, id: `t${String(index)}:order-failed`, type: 'order-failed', payload: { ...payload, attemptId: `t${String(index)}`, httpStatus: 500, errorCode: 'SERVER_ERROR', itemCount: 1 } }]
+      const orderId = `o${String(index)}`
+      return [
+        { v: 1, id: `${orderId}:order-placed`, type: 'order-placed', payload: { ...payload, orderId, items: [{ sku: 'SKU-2', qty: 1 }] } },
+        { v: 1, id: `${orderId}:order-cancelled`, type: 'order-cancelled', payload: { ...payload, orderId, reason: 'PAYMENT_FAILED' } }, // it was placed: no failed try
+      ]
+    })
+    await shop.remember('events', events)
+    await shop.remember('recruiter', true)
+    await page.goto('shop/')
+    await expect(band(page)).toContainText('Last 10 orders: 8 ok, 2 failed')
+    const dots = await band(page).locator('[data-attempt]').evaluateAll((all) => all.map((dot) => dot.getAttribute('data-attempt')))
+    expect(dots).toEqual(['ok', 'ok', 'failed', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'failed'])
+  })
+
+  test('counts three failed ones of ten while the bad release is out', async ({ page, shop }) => {
+    test.skip(!isDemo(), 'the live shop has no pretend trouble')
+    await shop.remember('recruiter', true)
+    await page.goto('shop/')
+    await badRelease(page, 'out')
+    const again = page.getByRole('button', { name: 'Try again' })
+    for (let tries = 0; tries < 10; tries += 1) {
+      if (await again.isVisible()) {
+        await again.click() // the same order once more is another try
+        await placed(page)
+        continue
+      }
+      await page.evaluate(() => { localStorage.setItem('dbk.cart', JSON.stringify([{ sku: 'SKU-2', qty: 1 }])) })
+      await page.goto('shop/#/checkout')
+      await page.reload()
+      await place(page)
+      await expect(again.or(page.getByRole('heading', { name: "We're working on your order." }))).toBeVisible()
+    }
+    await expect(band(page)).toContainText('Last 10 orders: 7 ok, 3 failed')
+    const dots = await band(page).locator('[data-attempt]').evaluateAll((all) => all.map((dot) => dot.getAttribute('data-attempt')))
+    expect(dots.flatMap((dot, index) => (dot === 'failed' ? index + 1 : []))).toEqual([1, 5, 8])
+  })
+})
+
+const clock = (iso: string) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(new Date(iso))
+
+test("the shop's pulse has the bad release where OpsPilot says it was, and new orders at once", async ({ page, context, shop }) => {
+  const now = Date.now()
+  const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString()
+  const placedAt = (orderId: string, seconds: number) => ({ v: 1, id: `${orderId}:order-placed`, type: 'order-placed', payload: { mode: 'demo', occurredAt: ago(seconds), orderId, items: [{ sku: 'SKU-2', qty: 1 }] } })
+  const failed = { v: 1, id: 't1:order-failed', type: 'order-failed', payload: { mode: 'demo', occurredAt: ago(200), attemptId: 't1', httpStatus: 500, errorCode: 'SERVER_ERROR', itemCount: 1 } }
+  // One failed in the very moment the bad release came, one went through when it had just gone
+  await shop.remember('events', [placedAt('a', 300), failed, placedAt('b', 80)])
+  await shop.remember('fault', { state: 'none', since: ago(80), startedAt: ago(200) })
+  await shop.fillCart({ 'SKU-2': 1 })
+  await page.goto('')
+  const [start, end] = isDemo() ? ['Fault started', 'Fixed'] : ['OpsPilot replay: fault phase', 'OpsPilot replay: fixed']
+  const strip = page.getByRole('img', { name: /^The last \d+ minutes?\./ })
+  await expect(strip).toHaveAccessibleName(`The last 5 minutes. Placed or confirmed: 2. Failed or cancelled: 1. ${start}: ${clock(ago(200))}. ${end}: ${clock(ago(80))}.`)
+  await strip.scrollIntoViewIfNeeded()
+  for (const words of [start, end]) await expect(strip.getByText(words, { exact: true })).toBeVisible()
+  const middle = async (tick: string) => {
+    const box = await strip.locator(`[data-pulse=${tick}] path`).last().boundingBox()
+    return (box?.x ?? 0) + (box?.width ?? 0) / 2
+  }
+  const fault = await strip.locator('[data-pulse=fault]').boundingBox()
+  expect(Math.abs((fault?.x ?? 0) - (await middle('failed')))).toBeLessThan(2)
+  expect(Math.abs((fault?.x ?? 0) + (fault?.width ?? 0) - (await middle('ok')))).toBeLessThan(2)
+  expect(fault?.width).toBeGreaterThan(200)
+  const numbers = page.locator('dl dd .sr-only')
+  await expect(numbers).toHaveText(['2', '0', '1', '1'])
+
+  const customer = await context.newPage()
+  await customer.goto('shop/#/checkout')
+  await place(customer)
+  await placed(customer)
+  await expect(strip.locator('[data-pulse=ok]')).toHaveCount(3, { timeout: 1000 })
+  await expect(numbers).toHaveText(['3', '0', '1', '1'])
+})
+
+test('the tour goes on when each thing has happened, and a reload takes nothing away', async ({ page: front, context, shop }) => {
+  await context.clock.install()
+  const tour = (tab: Page) => tab.getByRole('complementary', { name: 'Tour' })
+  const REPLAY = "OpsPilot's investigation is a replay of a recording. It is not live analysis."
+  await front.goto('')
+  await expect(tour(front)).toHaveCount(0)
+  await front.getByRole('button', { name: 'Take the tour' }).click()
+  await expect(tour(front)).toContainText('Step 1 of 6')
+  const [customer] = await Promise.all([context.waitForEvent('page'), tour(front).getByRole('link', { name: 'Open the shop' }).click()])
+  // Both tabs are at the same step, and one of them also after it was loaded again
+  const isAt = async (step: number, title: string, hint: string) => {
+    for (const tab of [customer, front]) {
+      await expect(tour(tab)).toContainText(`Step ${String(step)} of 6${title}${hint}`)
+      await expect(tour(tab).getByText(REPLAY)).toHaveCount(step === 2 || step === 5 ? 1 : 0)
+    }
+    const again = step % 2 === 0 ? customer : front
+    await again.reload()
+    await expect(tour(again)).toContainText(`Step ${String(step)} of 6${title}${hint}`)
+  }
+  const order = async () => {
+    await customer.goto('shop/#/p/SKU-2')
+    await customer.locator('main').getByRole('button', { name: 'Add to cart' }).click()
+    await customer.goto('shop/#/checkout')
+    await place(customer)
+  }
+  const goesThrough = async () => {
+    await placed(customer)
+    await expect(async () => {
+      await context.clock.fastForward(5000)
+      await expect(customer.getByRole('heading', { name: 'Order confirmed.' })).toBeVisible({ timeout: 300 })
+    }).toPass()
+  }
+
+  await expect(customer.getByRole('complementary', { name: 'Recruiter mode' })).toBeVisible() // the tour tells of OpsPilot anyway
+  await isAt(1, 'Place an order', 'Put anything in the cart and check out.')
+  await order()
+  await goesThrough()
+  const start: [string, string] = isDemo() ? ['Start the replay in OpsPilot', 'A bad release goes out.'] : ['Start the OpsPilot replay (a recording)', 'Switch the bad release on in the real shop as well.']
+  await isAt(2, ...start)
+  await badRelease(customer, 'out')
+  const fails: [string, string] = isDemo() ? ['Place another order', 'The bad release is out, so this one fails.'] : ['Keep placing orders until one fails', 'About 3 in 10 fail while the bad release is on.']
+  await isAt(3, ...fails)
+  if (!isDemo()) await shop.nextOrder('server-error') // its bad release is a real one
+  await order()
+  await expect(customer.getByRole('alert')).toContainText("We couldn't place your order.")
+  await isAt(4, 'Press “Try again”', 'The shop kept your cart, and the same order goes through.')
+  await customer.getByRole('button', { name: 'Try again' }).click()
+  await placed(customer)
+  await isAt(5, 'In OpsPilot, reject the first answer and approve the second', isDemo() ? 'The first one is wrong. The second one repairs the shop.' : 'The replay can’t repair the real shop. Take the bad release back there as well.')
+  await goesThrough()
+  await badRelease(customer, 'over')
+  await isAt(6, 'Place one more order', 'The old version is back: ordering works again.')
+  await order()
+  await goesThrough()
+  for (const tab of [customer, front]) await expect(tour(tab)).toContainText(/All 6 steps doneThat was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./)
+
+  await tour(front).getByRole('button', { name: 'Restart tour' }).click()
+  await isAt(1, 'Place an order', 'Put anything in the cart and check out.')
+  await tour(customer).getByRole('button', { name: 'Skip tour' }).click()
+  for (const tab of [customer, front]) await expect(tour(tab)).toHaveCount(0)
 })

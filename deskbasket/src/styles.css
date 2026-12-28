@@ -69,6 +69,27 @@
   }
 }
 
+/* Under a drawn thing that lies on something: its own shape again, a little lower. Flat like the drawings, never blurred */
+@utility flat-shadow {
+  filter: drop-shadow(7px 9px 0 rgb(0 49 53 / 0.16));
+}
+
+/* Drifts a little against the page while it scrolls past. In a browser that can't do this it simply lies still */
+@utility drift {
+  @supports (animation-timeline: view()) {
+    animation: drift linear both;
+    animation-timeline: view();
+  }
+}
+@keyframes drift {
+  from {
+    translate: 0 48px;
+  }
+  to {
+    translate: 0 -48px;
+  }
+}
+
 @layer base {
   html {
     scroll-padding: 128px 0 176px; /* whatever gets the focus stops short of the bars at the top and the bottom */
@@ -111,5 +132,50 @@
       animation: none !important;
       transition: none !important;
     }
+  }
+}
+
+/* The loader (shop/index.html): 600 ms to draw the handle, the desk and the basket. It never covers a click */
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: var(--color-white);
+  pointer-events: none;
+
+  svg {
+    width: 104px;
+  }
+  path {
+    stroke-dasharray: 1;
+    animation: draw 0.3s ease-out both;
+  }
+  path:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  path:nth-child(3) {
+    transform-origin: 50% 58%;
+    animation: fill-up 0.3s 0.3s ease-out both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes fill-up {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
   }
 }

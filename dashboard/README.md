@@ -109,8 +109,9 @@ contains none of that.
 | `src/lib/story.ts` | One recorded bad release (scenario C05, 2026-12-20) as a story: every time, number and quote read out of `public/recorded/incidents.json`. Something missing is an error, never a guess |
 | `src/lib/replay.ts` | What shows when. It only remembers when the visitor pressed what, so a reload goes on where it was. Also tells the shop whether the bad version is out |
 | `src/lib/bridge.ts` | What the two sites tell each other: a word-for-word copy of the shop's file, and a test compares them |
+| `src/lib/shopNews.ts` | Writes down when each piece of the shop's news was read here, on whichever page. The shop shows it as "Seen by OpsPilot" |
 | `src/lib/shopStore.ts` | The browser's storage and message channel, as far as this page shares them with the shop |
-| `src/pages/Replay.tsx`, `src/components/Tape.tsx`, `src/components/ShopOrders.tsx` | The page: the steps, the twelve minutes to scale, and the visitor's own orders as they arrive |
+| `src/pages/Replay.tsx`, `src/components/Tape.tsx`, `src/components/ShopOrders.tsx` | The page: the steps, the twelve minutes to scale, and the visitor's own orders as they arrive. The shop's "See this in OpsPilot" opens it with `?order=…`, and that order is marked |
 | `src/beside-the-shop.css` | The look: other values behind Tailwind's colour names, so no page had to change |
 
 The recording says more than the two answers. Before the wrong one, OpsPilot had already seen the new version and the

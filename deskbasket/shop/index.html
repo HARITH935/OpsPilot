@@ -10,6 +10,14 @@
     <title>DeskBasket</title>
   </head>
   <body>
+    <!-- The shop's mark (src/components/Mark.tsx) draws itself while the shop loads: src/shop/loader.ts -->
+    <div id="loader" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none">
+        <path pathLength="1" d="M9.5 12a6.5 6.5 0 0 1 13 0" stroke="#AFDDE5" stroke-width="3" />
+        <path pathLength="1" d="M3 15h26" stroke="#003135" stroke-width="3" />
+        <path d="M6.5 18.6h19a9.5 9.5 0 0 1-19 0z" fill="#0FA4AF" />
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/shop/main.tsx"></script>
   </body>

@@ -7,13 +7,16 @@ import type { Product } from '../shared/types'
 import { ProductPicture } from './pictures/ProductPicture'
 import { QuickAdd } from './QuickAdd'
 import { isScarce } from './StockNote'
+import { useTilt } from './useTilt'
 
 export function ProductCard({ product }: { product: Product }) {
   const { sku, name, price, available } = product
+  const ref = useTilt()
   return (
-    <Card className="relative h-full transition duration-200 hover:border-lagoon hover:shadow-3">
-      <div className="relative rounded-control bg-mist-tint">
+    <Card ref={ref} className="relative h-full transition-[border-color,box-shadow] duration-200 hover:border-lagoon hover:shadow-3">
+      <div className="relative overflow-hidden rounded-control bg-mist-tint">
         <ProductPicture sku={sku} className={cn('mx-auto aspect-[5/4] h-auto w-full', available === 0 && 'opacity-40')} />
+        <span data-glare aria-hidden="true" className="absolute inset-0 bg-radial from-white/40 to-transparent to-60% opacity-0" />
         {isScarce(available) && (
           <Badge variant="attention" className="absolute top-2 left-2">
             {available === 0 ? 'Sold out' : `Only ${String(available)} left`}

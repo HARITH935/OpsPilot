@@ -2,14 +2,13 @@ import { RotateCcw, RotateCw } from 'lucide-react'
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button } from '../../components/ui/button'
 import { cn } from '../../lib/cn'
+import { wantsLessMotion } from '../../lib/motion'
 import { PICTURES, UNKNOWN } from './pictures'
 
 const FURTHEST = 35 // degrees, to either side
 const STEP = 10
 const FLAT = [0]
 const THICK = [-10, -8, -6, -4, -2, 0] // a thick layer is drawn again behind itself: from the side it looks solid
-
-const wantsLessMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // A product's picture that turns: by dragging, with the two buttons, or with the arrow keys. For a screen reader it is a
 // slider, which is the element people already know how to move left and right.

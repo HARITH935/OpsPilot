@@ -12,13 +12,15 @@ export function CartBar() {
   const count = countAll(lines)
   if (count === 0) return null
   return (
-    <a href={hrefOf({ page: 'cart' })} className="on-abyss mx-4 mb-2 flex h-[48px] items-center justify-between rounded-control bg-abyss px-4 font-bold text-white shadow-3 sm:hidden">
-      <span className="tabular-nums">
-        {count} {count === 1 ? 'item' : 'items'} · {showCents(estimateInCents(lines, products))}
-      </span>
-      <span className="flex items-center gap-2 text-mist-blue">
-        View cart <ArrowRight aria-hidden="true" className="size-[18px]" />
-      </span>
-    </a>
+    <nav aria-label="Your cart" className="sm:hidden">
+      <a href={hrefOf({ page: 'cart' })} className="mx-4 mb-2 flex h-[48px] items-center justify-between rounded-control bg-abyss px-4 font-bold text-white shadow-3">
+        <span className="tabular-nums">
+          {count} {count === 1 ? 'item' : 'items'} · {showCents(estimateInCents(lines, products))}
+        </span>
+        <span className="flex items-center gap-2 text-mist-blue">
+          View cart <ArrowRight aria-hidden="true" className="size-[18px]" />
+        </span>
+      </a>
+    </nav>
   )
 }

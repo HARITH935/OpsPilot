@@ -20,7 +20,8 @@ export function rememberOrder(id: string, items: OrderItem[]): Promise<void> {
     const mine = myOrdersNow()
     if (mine.some(({ order }) => order.id === id)) return // a second try, and the first one had come through after all
     const acceptedAt = new Date().toISOString()
-    const order: Order = { id, status: 'PENDING', totalAmount: null, cancelReason: null, items, createdAt: acceptedAt, updatedAt: acceptedAt }
+    const firstStep = source.mode === 'demo' ? { progress: 1 as const, stepTimes: { 1: acceptedAt } } : {} // or it would look like a live one until the first answer
+    const order: Order = { id, status: 'PENDING', totalAmount: null, cancelReason: null, items, createdAt: acceptedAt, updatedAt: acceptedAt, ...firstStep }
     write(NAME, [{ acceptedAt, order }, ...mine].slice(0, MOST))
     addEvent('order-placed', id, acceptedAt, { orderId: id, items })
   })

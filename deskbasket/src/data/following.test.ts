@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Order } from '../shared/types'
 import { pretendBrowser } from '../../tools/pretendBrowser'
 
-// How an order is followed, with a clock that is turned by hand and a shop that answers what each test wants
+// How an order is followed, with a clock that is turned by hand and a shop that answers what each test wants. These tests
+// run as the demo, whose shop also says how far an order is
 const START = Date.parse('2026-12-28T10:00:00.000Z')
-const pending: Order = { id: 'a1', status: 'PENDING', totalAmount: null, cancelReason: null, items: [{ sku: 'SKU-1', qty: 1 }], createdAt: '2026-12-28T10:00:00.000Z', updatedAt: '2026-12-28T10:00:00.000Z' }
-const confirmed: Order = { ...pending, status: 'CONFIRMED', totalAmount: 89.99, updatedAt: '2026-12-28T10:00:04.500Z' }
+const pending: Order = { id: 'a1', status: 'PENDING', totalAmount: null, cancelReason: null, items: [{ sku: 'SKU-1', qty: 1 }], createdAt: '2026-12-28T10:00:00.000Z', updatedAt: '2026-12-28T10:00:00.000Z', progress: 1, stepTimes: { 1: '2026-12-28T10:00:00.000Z' } }
+const confirmed: Order = { ...pending, status: 'CONFIRMED', totalAmount: 89.99, updatedAt: '2026-12-28T10:00:04.500Z', progress: 4 }
 const down = (): Promise<Order> => Promise.reject(new page.ShopError('server', { httpStatus: 503 }))
 const missing = (): Promise<Order> => Promise.reject(new page.ShopError('not-found', { httpStatus: 404 }))
 const tooMany = (retryAfterSeconds: number | null) => (): Promise<Order> => Promise.reject(new page.ShopError('rate-limited', { httpStatus: 429, retryAfterSeconds }))
@@ -46,7 +47,7 @@ afterEach(() => {
 })
 
 describe('an order that was just placed', () => {
-  it('is known before the shop is asked, with what was ordered', () => {
+  it('is known before the shop is asked, with what was ordered and its first step', () => {
     expect(page.myOrdersNow()).toEqual([{ acceptedAt: '2026-12-28T10:00:00.000Z', order: pending }])
   })
 

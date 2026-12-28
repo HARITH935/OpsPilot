@@ -16,7 +16,10 @@ export function QuickAdd({ product }: { product: Product }) {
   if (available === 0 && qty === 0) {
     return <p className="flex h-[40px] items-center text-small font-bold text-muted">Not available</p>
   }
-  const press = 'grid h-full cursor-pointer place-items-center rounded-control transition duration-150 active:scale-[0.96]'
+  const press = cn(
+    'grid h-full cursor-pointer place-items-center rounded-control transition duration-150 active:scale-[0.96]',
+    qty > 0 && 'focus-visible:-outline-offset-4 focus-visible:outline-mist-blue', // inside the dark bar, where it can be seen
+  )
   return (
     <div className={cn('flex h-[40px] w-full items-center rounded-control font-bold sm:w-[112px]', qty > 0 ? 'bg-deep-teal text-white' : 'bg-lagoon text-abyss hover:shadow-2')}>
       {qty > 0 && (
@@ -38,7 +41,7 @@ export function QuickAdd({ product }: { product: Product }) {
           </span>
         </>
       )}
-      <button ref={adds} type="button" aria-label={qty > 0 ? `One more: ${name}` : `Add ${name} to the cart`} className={cn(press, qty > 0 ? 'w-[40px]' : 'w-full')} onClick={() => addOrExplain(product)}>
+      <button ref={adds} type="button" aria-label={qty > 0 ? `One more: ${name}` : `Add ${name} to the cart`} className={cn(press, qty > 0 ? 'w-[40px]' : 'w-full')} onClick={({ currentTarget }) => addOrExplain(product, 1, currentTarget)}>
         {qty > 0 ? <Plus aria-hidden="true" className="size-[18px]" /> : 'Add'}
       </button>
     </div>

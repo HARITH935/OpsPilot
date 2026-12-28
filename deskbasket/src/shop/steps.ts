@@ -39,6 +39,12 @@ const ENDED: Record<CancelReason, readonly [Step['state'], Step['state'], Step['
   TIMEOUT: ['unknown', 'unknown', 'skipped'],
 }
 
+// The step that says how it ended: the last one, or where it stopped
+export const whereItEnded = (steps: Step[]): number => {
+  const stopped = steps.findIndex(({ state }) => state === 'stopped')
+  return stopped === -1 ? steps.length - 1 : stopped
+}
+
 export const isUnclear = (steps: Step[]): boolean => steps.some(({ state }) => state === 'unknown')
 
 // For the bar that goes along with the visitor through the shop

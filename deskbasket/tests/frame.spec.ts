@@ -1,7 +1,7 @@
-import { accessibilityProblems, expect, test, type Page } from './shop'
+import { accessibilityProblems, expect, stopsOfTheTabKey, test, wordsOf, type Page } from './shop'
 
 // Every page of both builds, on a laptop and on a phone, in a real browser: does it say which mode it is, does it fit,
-// can everybody use it, and does it load nothing from anywhere else?
+// can everybody use it, does it promise nothing that isn't so, and does it load nothing from anywhere else?
 const MODE_LINES: Record<string, { label: string; line: string }> = {
   demo: { label: 'Demo mode', line: 'Demo only. DeskBasket is a pretend shop. Orders are pretend and stay in your browser.' },
   live: { label: 'Live mode', line: 'Test shop. Orders go to a real test backend. No real money moves and nothing is delivered.' },
@@ -15,7 +15,13 @@ interface PageToSee {
   asksForNothing?: boolean
   only?: string
   orders?: object[]
+  recruiter?: string // the name of the test: what recruiter mode shows here
+  tour?: number // how many of its steps are done
 }
+// A pretend shop has no ratings, no sales and no deliveries, and its drawings are flat
+const PROMISES = /\b(ratings?|reviews?|stars|best.?sellers?|discounts?|on sale|selling fast|hurry|trusted by|delivery|deliveries|3D)\b|% off|[★⭐]/i
+const BEHIND_THE_SHOP = /fault|OpsPilot|bad release/i // nothing for a customer
+
 const at = (second: string) => `2026-12-28T10:00:${second}Z`
 const MOUSE = [{ sku: 'SKU-2', qty: 2 }]
 const DONE = { id: 'a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4', status: 'CONFIRMED', totalAmount: 59.98, cancelReason: null, items: MOUSE, createdAt: at('00.000'), updatedAt: at('04.500') }
@@ -38,14 +44,36 @@ const PAGES: PageToSee[] = [
   { address: 'shop/#/orders/nobodys', title: 'Your order | DeskBasket', heading: "We can't find that order.", asksForNothing: true },
   { address: 'shop/#/test-controls', title: 'For testing only | DeskBasket', heading: 'For testing only', only: 'demo' },
   { address: 'shop/#/nowhere', title: 'Page not found | DeskBasket', heading: "That page doesn't exist." },
+  { address: '', title: 'DeskBasket + OpsPilot', heading: 'DeskBasket + OpsPilot', recruiter: 'the pulse and the tour', tour: 1 },
+  { address: 'shop/', title: 'DeskBasket', heading: 'Desk gear, fast', cart: { 'SKU-1': 2 }, recruiter: 'the dots and the tour', tour: 1 },
+  { address: 'shop/#/orders', title: 'My orders | DeskBasket', heading: 'My orders', orders: [DONE], recruiter: "the tour's end", tour: 6 },
+  { address: `shop/#/orders/${DONE.id}`, title: 'Order #A1B2 | DeskBasket', heading: 'Order #A1B2', orders: [DONE], recruiter: 'what OpsPilot has seen' },
+  { address: `shop/#/orders/${CANCELLED.id}`, title: 'Order #F0F1 | DeskBasket', heading: 'Order #F0F1', orders: [CANCELLED], recruiter: "what OpsPilot hasn't seen" },
 ]
+
+// The last five minutes, as the two apps wrote them down: orders, a bad release that broke one of them, and its end
+function lastMinutes(mode: string): Record<string, unknown> {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+  const told = (type: string, about: string, seconds: number, payload: object) => ({ v: 1, id: `${about}:${type}`, type, payload: { mode, occurredAt: ago(seconds), ...payload } })
+  const events = [
+    told('order-placed', DONE.id, 280, { orderId: DONE.id, items: MOUSE }),
+    told('order-confirmed', DONE.id, 275, { orderId: DONE.id, totalAmount: 59.98 }),
+    told('order-failed', 'try-1', 150, { attemptId: 'try-1', httpStatus: 500, errorCode: 'SERVER_ERROR', itemCount: 1 }),
+    told('order-placed', CANCELLED.id, 140, { orderId: CANCELLED.id, items: MOUSE }),
+    told('order-cancelled', CANCELLED.id, 137, { orderId: CANCELLED.id, reason: 'PAYMENT_FAILED' }),
+  ]
+  const fault = { state: 'active', faultId: 'f1', startedAt: ago(200), expiresAt: ago(-120) }
+  const steps = [275, 200, 150, 140, 60, 20].map(ago)
+  return { events, fault, seen: { [`${DONE.id}:order-placed`]: ago(279), [`${DONE.id}:order-confirmed`]: ago(274) }, steps, startedAt: ago(300) }
+}
 const SCREENS = [
   { device: 'laptop', width: 1280, height: 800 },
   { device: 'phone', width: 360, height: 740 },
 ]
 
-// Anything a visitor's browser would complain about, and every request to somebody else's server
-function watchForTrouble(page: Page, home: string): string[] {
+// Anything a visitor's browser would complain about, and every request to somebody else's server. The demo is only files:
+// once they are loaded, it asks nobody anything
+function watchForTrouble(page: Page, home: string, isDemo: boolean): string[] {
   const trouble: string[] = []
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning') trouble.push(`console: ${message.text()}`)
@@ -57,6 +85,7 @@ function watchForTrouble(page: Page, home: string): string[] {
   })
   page.on('request', (request) => {
     if (!request.url().startsWith(home) && !request.url().startsWith('data:')) trouble.push(`another host: ${request.url()}`)
+    if (isDemo && !['document', 'script', 'stylesheet', 'font', 'image', 'other'].includes(request.resourceType())) trouble.push(`the demo asks ${request.url()}`)
   })
   return trouble
 }
@@ -65,12 +94,18 @@ for (const { device, width, height } of SCREENS) {
   test.describe(device, () => {
     test.use({ viewport: { width, height }, contextOptions: { reducedMotion: 'reduce' } })
 
-    for (const { address, title, heading, cart, orders, asksForNothing, only } of PAGES) {
-      test(`/${address}${cart ? ' with items' : ''}${orders ? ' with orders' : ''}`, async ({ page, shop, baseURL }, { project }) => {
+    for (const { address, title, heading, cart, orders, asksForNothing, only, recruiter, tour } of PAGES) {
+      const more = recruiter === undefined ? `${cart ? ' with items' : ''}${orders ? ' with orders' : ''}` : ` in recruiter mode: ${recruiter}`
+      test(`/${address}${more}`, async ({ page, shop, baseURL }, { project }) => {
         test.skip(only !== undefined && only !== project.name, `a page of the ${only ?? ''} only`)
         if (cart) await shop.fillCart(cart)
         if (orders) await shop.remember('myOrders', orders.map((order) => ({ acceptedAt: at('00.000'), order })))
-        const trouble = watchForTrouble(page, baseURL ?? '')
+        if (recruiter !== undefined) {
+          const { steps, startedAt, ...stored } = lastMinutes(project.name)
+          for (const [name, value] of Object.entries({ ...stored, recruiter: true })) await shop.remember(name, value)
+          if (tour !== undefined) await shop.remember('tour', { startedAt, done: (steps as string[]).slice(0, tour) })
+        }
+        const trouble = watchForTrouble(page, baseURL ?? '', project.name === 'demo')
         await page.goto(address)
 
         await expect(page).toHaveTitle(title)
@@ -83,6 +118,12 @@ for (const { device, width, height } of SCREENS) {
         expect(sizes.content, 'no sideways scroll').toBeLessThanOrEqual(sizes.screen)
         expect(await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`))).toEqual(['Manrope loaded'])
         expect(await accessibilityProblems(page)).toEqual([])
+        const words = await wordsOf(page)
+        expect(words).not.toMatch(PROMISES)
+        if (address.startsWith('shop/') && recruiter === undefined && only === undefined) expect(words).not.toMatch(BEHIND_THE_SHOP)
+        const { stops, withoutRing } = await stopsOfTheTabKey(page)
+        expect(stops).toBeGreaterThan(3)
+        expect(withoutRing).toEqual([])
         // The browser itself notes the backend's "no" to a product or an order that doesn't exist, on these pages only
         expect(trouble.filter((each) => !(asksForNothing && project.name === 'live' && /\b40[04]\b/.test(each)))).toEqual([])
       })

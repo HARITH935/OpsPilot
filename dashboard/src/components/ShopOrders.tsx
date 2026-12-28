@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { asEvents, EVENTS, type OrderEvent } from '../lib/bridge'
 import { useShared } from '../lib/shopStore'
 
@@ -24,6 +25,12 @@ function words(event: OrderEvent): { what: string; more: string; bad: boolean } 
 // The visitor's own orders, as the shop in the other tab tells them. Real news from there, beside a replay of old news
 export function ShopOrders({ since }: { since: number | null }) {
   const events = useShared(EVENTS, asEvents)
+  // The shop's "See this in OpsPilot" leads here with the order's number. On a phone the list lies far down the page
+  const [asked] = useState(() => new URLSearchParams(window.location.search).get('order'))
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
+  }, [])
   const tries = events.filter(({ type, payload }) => (type === 'order-placed' || type === 'order-failed') && since !== null && Date.parse(payload.occurredAt) >= since)
   const failed = tries.filter(({ type }) => type === 'order-failed').length
   return (
@@ -39,11 +46,16 @@ export function ShopOrders({ since }: { since: number | null }) {
       {events.length === 0 ? (
         since === null && <p className="mt-1 text-sm text-slate-300">None yet. Place one in the shop, and it shows up here at once.</p>
       ) : (
-        <ol aria-label="Newest first" className="mt-4 grid gap-3">
+        <ol ref={list} aria-label="Newest first" className="mt-4 grid gap-3">
           {events.slice(-SHOWN).reverse().map((event) => {
             const { what, more, bad } = words(event)
+            const isAsked = event.type !== 'order-failed' && event.payload.orderId === asked
             return (
-              <li key={event.id} className={`flex flex-wrap items-baseline gap-x-2 border-l-4 pl-3 text-sm ${bad ? 'border-rust' : 'border-sky-500'}`}>
+              <li
+                key={event.id}
+                aria-current={isAsked || undefined}
+                className={`flex flex-wrap items-baseline gap-x-2 border-l-4 py-1 pl-3 text-sm aria-[current]:bg-slate-700 aria-[current]:pr-3 ${bad ? 'border-rust' : 'border-sky-500'}`}
+              >
                 <span className="font-bold text-white">{what}</span>
                 <span className="text-slate-300">{more}</span>
                 <span className="ml-auto text-xs text-slate-400 tabular-nums">{time.format(new Date(event.payload.occurredAt))}</span>

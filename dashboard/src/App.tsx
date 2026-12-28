@@ -11,6 +11,7 @@ import { graphqlIncident, incidentWithFallback, recordedIncident } from './lib/i
 import { graphqlIncidents, incidentsWithFallback, recordedIncidents } from './lib/incidents'
 import { recordedEvals } from './lib/evals'
 import { useTellTheShop } from './lib/replay'
+import { useConfirmSeen } from './lib/shopNews'
 import { recordedStory } from './lib/story'
 import { labSource, noLab } from './lib/live'
 import { recordedScenarios } from './lib/scenarios'
@@ -47,9 +48,10 @@ function IncidentRoute({ id, viewer }: { id: string; viewer: Viewer }) {
   return <IncidentDetail key={id} source={source} viewer={viewer} health={health} />
 }
 
-// The shop's trouble follows the replay, whichever page is open. Draws nothing
-function TellTheShop() {
+// The shop's trouble follows the replay, and the shop's news is read, whichever page is open. Draws nothing
+function BesideTheShop() {
   useTellTheShop()
+  useConfirmSeen()
   return null
 }
 
@@ -60,7 +62,7 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      {WITH_SHOP && <TellTheShop />}
+      {WITH_SHOP && <BesideTheShop />}
       <Banners />
       <Header page={page} viewer={viewer} onLogout={() => void logOut()} />
       {/* break-words: evidence holds long ids and addresses without a space, wider than a phone */}

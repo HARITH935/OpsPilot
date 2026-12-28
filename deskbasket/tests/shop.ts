@@ -167,6 +167,20 @@ export const card = (page: Page, name: string) => cards(page).filter({ hasText: 
 export const cartCount = (page: Page) => page.locator('header').getByRole('link', { name: /^Cart / })
 export const steps = (page: Page) => page.getByRole('list', { name: 'Steps of your order' }).getByRole('listitem')
 
+// Every look the drawn parcel has had since the page was opened. Call `watch` before that
+export const parcel = {
+  watch: (page: Page) =>
+    page.addInitScript(() => {
+      const looks: string[] = []
+      Object.assign(window, { looks })
+      new MutationObserver(() => {
+        const look = document.querySelector('[data-parcel]')?.getAttribute('data-parcel')
+        if (typeof look === 'string' && look !== looks.at(-1)) looks.push(look)
+      }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-parcel'] })
+    }),
+  looks: (page: Page) => page.evaluate(() => (window as unknown as { looks: string[] }).looks),
+}
+
 // The answer to the question before "Reset demo data" or "Forget my orders". The page then loads itself again: a test that
 // goes on sooner runs into that
 export async function sayYes(page: Page, name: string): Promise<void> {
@@ -184,3 +198,43 @@ export async function accessibilityProblems(page: Page): Promise<string[]> {
     return violations.map(({ impact, id, nodes }) => `${impact ?? '?'} ${id}: ${nodes.map((node) => node.html).join(' ')}`)
   })
 }
+
+// Everything the Tab key stops at, and those of them that don't show it: a ring of 2 px or more that stands out (3:1) from
+// what is behind it. The link that skips to the content is left out: it can be seen only while it has the focus
+export async function stopsOfTheTabKey(page: Page): Promise<{ stops: number; withoutRing: string[] }> {
+  const withoutRing: string[] = []
+  let stops = 0
+  while (stops < 120) {
+    await page.keyboard.press('Tab')
+    const stop = await page.evaluate(() => {
+      const element = document.activeElement
+      if (!(element instanceof HTMLElement) || element === document.body || element.dataset.stop !== undefined) return null
+      element.dataset.stop = 'been here'
+      if (element.getAttribute('href') === '#content') return { ring: true, html: '' }
+      const parts = (colour: string): number[] => (colour.match(/[\d.]+/g) ?? []).map(Number)
+      const light = (colour: string): number => {
+        const [red = 0, green = 0, blue = 0] = parts(colour).map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+      }
+      let behind: Element | null = element.parentElement
+      while (behind !== null && (parts(getComputedStyle(behind).backgroundColor)[3] ?? 1) === 0) behind = behind.parentElement
+      const back = light(behind === null ? 'rgb(255, 255, 255)' : getComputedStyle(behind).backgroundColor)
+      const ring = [getComputedStyle(element), getComputedStyle(element, '::after')].some(({ outlineStyle, outlineWidth, outlineColor }) => {
+        const front = light(outlineColor)
+        return outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2 && (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05) >= 3
+      })
+      return { ring, html: element.outerHTML.slice(0, 160) }
+    })
+    if (stop === null) break
+    stops += 1
+    if (!stop.ring) withoutRing.push(stop.html)
+  }
+  return { stops, withoutRing }
+}
+
+// Every word on the page, also those that are only read out
+export const wordsOf = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const labels = [...document.querySelectorAll('[aria-label], [title], [alt], [placeholder]')]
+    return [document.title, document.body.innerText, ...labels.flatMap((element) => ['aria-label', 'title', 'alt', 'placeholder'].map((name) => element.getAttribute(name) ?? ''))].join('\n')
+  })

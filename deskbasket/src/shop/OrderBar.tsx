@@ -46,15 +46,17 @@ function Bar({ order }: { order: Order }) {
   if (state === 'not-found' || state === 'lost-touch') return null // nobody knows how it is doing: then don't say it
   const Sign = SIGNS[order.status]
   return (
-    <a
-      href={hrefOf({ page: 'order', id: order.id })}
-      className="mx-4 mb-2 flex h-[48px] items-center gap-3 rounded-control border border-lagoon bg-white px-4 text-small shadow-3 sm:mx-auto sm:w-[440px] sm:text-body"
-    >
-      <Sign aria-hidden="true" className={`size-[20px] shrink-0 ${COLOURS[order.status]}`} strokeWidth={2.5} />
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-bold">Order {shortNumber(order.id)}:</span> {inShort(order)}
-      </span>
-      <ArrowRight aria-hidden="true" className="size-[18px] shrink-0 text-deep-teal" />
-    </a>
+    <nav aria-label="Your order">
+      <a
+        href={hrefOf({ page: 'order', id: order.id })}
+        className="mx-4 mb-2 flex h-[48px] items-center gap-3 rounded-control border border-lagoon bg-white px-4 text-small shadow-3 sm:mx-auto sm:w-[440px] sm:text-body"
+      >
+        <Sign aria-hidden="true" className={`size-[20px] shrink-0 ${COLOURS[order.status]}`} strokeWidth={2.5} />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-bold">Order {shortNumber(order.id)}:</span> {inShort(order)}
+        </span>
+        <ArrowRight aria-hidden="true" className="size-[18px] shrink-0 text-deep-teal" />
+      </a>
+    </nav>
   )
 }
