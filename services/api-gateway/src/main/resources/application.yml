@@ -63,6 +63,15 @@ spring:
                 - Path=/graphql
               filters:
                 - Resilience=graphql
+            # The Chaos API (12.7, ADR 0040): "Break it yourself". Only where the live lab is installed: elsewhere nothing
+            # answers there, the gateway says 503 and the Command Center keeps the button off.
+            - id: chaos
+              uri: ${CHAOS_API_URL:http://localhost:9200}
+              predicates:
+                - Path=/api/chaos/**
+              filters:
+                - Caller                  # who is asking, for its limit of one start per 10 minutes (CallerFilterFunctions)
+                - Resilience=chaos
 
 server:
   port: ${SERVER_PORT:8080}   # env var SERVER_PORT, default 8080

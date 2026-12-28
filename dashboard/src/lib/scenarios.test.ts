@@ -2,8 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parseDetail } from './incidentDetail'
-import { breakItState, nextShown, offsetLabel, parseScenarioList, publicScenarios, recordedScenarios, replayOutcome } from './scenarios'
-import type { Viewer } from '../types/auth'
+import { nextShown, offsetLabel, parseScenarioList, publicScenarios, recordedScenarios, replayOutcome } from './scenarios'
 import type { Scenario } from '../types/scenarios'
 
 const card = (over: Record<string, unknown> = {}) => ({
@@ -53,27 +52,6 @@ describe('publicScenarios: the whitelist of Part A section 9', () => {
   it('lists only what is marked public', () => {
     const parsed = parseScenarioList(list([card(), card({ id: 'C03', public: false })]))
     expect(publicScenarios(parsed).map((s) => s.id)).toEqual(['C05'])
-  })
-})
-
-describe('breakItState: live injection is off, and always says why', () => {
-  const anonymous: Viewer = { status: 'anonymous' }
-  const user: Viewer = { status: 'user', me: { subject: 'github:octocat', roles: ['VIEWER'], expiresAt: '2026-12-17T10:00:00Z' } }
-
-  it.each<[string, Viewer, boolean, string]>([
-    ['the Pages build', anonymous, true, 'no cluster'],
-    ['a visitor who is not logged in', anonymous, false, 'Log in with GitHub'],
-    ['a logged-in user: the Chaos API does not exist yet', user, false, 'Chaos API'],
-    ['while it is still asking who you are', { status: 'loading' }, false, 'Checking'],
-    ['when the gateway does not answer', { status: 'error', message: 'x' }, false, 'did not answer'],
-  ])('%s', (_name, viewer, replayMode, words) => {
-    const state = breakItState(viewer, replayMode)
-    expect(state.enabled).toBe(false)
-    expect(state.reason).toContain(words)
-  })
-
-  it('on the Pages build even a logged-in user gets the no-cluster reason', () => {
-    expect(breakItState(user, true).reason).toContain('no cluster')
   })
 })
 

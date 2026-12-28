@@ -33,6 +33,10 @@ on:
         description: '"false": the kill switch stays on even when grading (8.7: grade only the detector, no Gemini quota)'
         type: string
         default: "true"
+      live:
+        description: '"Break it yourself" in a real browser (12.7): people start and repair the fault on the page, no script'
+        type: boolean
+        default: false
 
 jobs:
   lab:
@@ -87,10 +91,20 @@ jobs:
       # Before the shop, so the shop's chart creates its ServiceMonitors.
       - name: The observability stack
         run: deploy/k3s/obs-up.sh
+      # The shop runs the images published from main. The live proof (12.7, ADR 0040) must test this checkout's gateway:
+      # its login rule and its /api/chaos route. A second values file gives only that service another tag.
+      - name: The gateway from this checkout
+        if: ${{ inputs.live }}
+        run: |
+          tag="dev-$(git rev-parse --short HEAD)"
+          image="ghcr.io/harith935/opspilot-api-gateway:$tag"
+          docker build --build-arg SERVICE=api-gateway -t "$image" services
+          kind load docker-image "$image" --name opspilot
+          printf 'api-gateway:\n  image:\n    tag: %s\n' "$tag" > "$RUNNER_TEMP/gateway.yaml"
       # With the lab's own values: a history of old orders, for C03 and C06 (ADR 0020)
       - name: The whole shop
         env:
-          SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml
+          SHOP_VALUES: deploy/helm/opspilot/values-chaos.yaml${{ inputs.live && format(',{0}/gateway.yaml', runner.temp) || '' }}
         run: deploy/k3s/shop-up.sh
       - name: Chaos Mesh
         run: deploy/k3s/chaos-up.sh
@@ -106,7 +120,7 @@ jobs:
         if: ${{ inputs.remediate }}
         run: deploy/k3s/sandbox-up.sh
       # Step 9.6 (ADR 0027): the agent, built from this checkout, reads what the detector raises and investigates it.
-      # Its model (Gemini, the repository's free key) only when grading or remediating: every other run installs it
+      # Its model (Gemini, the repository's free key) only when grading, remediating or live: every other run installs it
       # with the kill switch on, so each run proves it fits beside everything else and reports, without spending any
       # quota. Langfuse traces only for those runs too. The github tool gets this job's own token: read-only, except
       # when remediating, where it can also push a branch and open a pull request. Then the executor gets it too, to
@@ -120,16 +134,17 @@ jobs:
           EXECUTOR_GITHUB_TOKEN: ${{ inputs.remediate && github.token || '' }}
           SANDBOX: ${{ inputs.remediate }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AGENT_LLM_OFF: ${{ (inputs.grade != 'true' && !inputs.remediate) || inputs.llm == 'false' }}
+          AGENT_LLM_OFF: ${{ (inputs.grade != 'true' && !inputs.remediate && !inputs.live) || inputs.llm == 'false' }}
           AGENT_MEMORY: ${{ inputs.memory }}
-          LANGFUSE_PUBLIC_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_PUBLIC_KEY || '' }}
-          LANGFUSE_SECRET_KEY: ${{ (inputs.grade == 'true' || inputs.remediate) && secrets.LANGFUSE_SECRET_KEY || '' }}
+          LANGFUSE_PUBLIC_KEY: ${{ (inputs.grade == 'true' || inputs.remediate || inputs.live) && secrets.LANGFUSE_PUBLIC_KEY || '' }}
+          LANGFUSE_SECRET_KEY: ${{ (inputs.grade == 'true' || inputs.remediate || inputs.live) && secrets.LANGFUSE_SECRET_KEY || '' }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
           LANGFUSE_TRACING_ENVIRONMENT: chaos
         run: deploy/k3s/agent-up.sh
       # Each scenario: Locust shoppers start, the signal must be quiet, the fault goes in, the signal must show, the
       # fault stays for its duration, it's reverted (always), the rollout settles and an order is CONFIRMED again.
       - name: The chaos scenarios (inject, seen in Prometheus, reverted, the shop recovers)
+        if: ${{ !inputs.live }}
         env:
           SCENARIOS: ${{ matrix.group.scenarios || inputs.scenarios }}
           GRADE: ${{ inputs.grade }}
@@ -180,6 +195,45 @@ jobs:
             if [ -n "$marks" ]; then echo "$marks"; else echo "::warning::no chaos marks found in Grafana"; fi
           fi
           exit $status
+      # Step 12.7 (ADR 0040): the service behind "Break it yourself", now that the scenarios are over. Never beside them:
+      # it takes out any fault it did not start itself. So a graded or remediate run doesn't have it at all.
+      - name: The Chaos API breaks something with its own permissions, and tidies up
+        if: ${{ !inputs.live && inputs.grade != 'true' && !inputs.remediate }}
+        run: |
+          deploy/k3s/chaos-api-up.sh
+          deploy/k3s/chaos-api-check.sh
+      # The live proof: a person breaks the shop on the page and another repairs it there, in the Chrome that GitHub's
+      # machines have. 30 min for the fault: the agent may need a second look, after a rejected plan.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ inputs.live }}
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: The Chaos API
+        if: ${{ inputs.live }}
+        env:
+          FAULT_AT_MOST: "1800"
+        run: deploy/k3s/chaos-api-up.sh
+      - name: A visitor breaks the shop in a real browser, an admin approves the fix there
+        if: ${{ inputs.live }}
+        run: |
+          (cd dashboard && npm ci)
+          DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' deploy/docker/.env | cut -d= -f2-)
+          export DEMO_USERS_PASSWORD
+          deploy/k3s/live-check.sh chaos-results/live
+      - name: What happened live, on the run's summary page
+        if: ${{ !cancelled() && inputs.live }}
+        run: |
+          {
+            echo "### \"Break it yourself\", live in a browser"
+            echo
+            echo "A script plays the visitor and the admin (the demo users); it approves only the plan that is right for the scenario."
+            echo
+            echo "| What | When / which |"
+            echo "|---|---|"
+            jq -r 'to_entries[] | "| \(.key | gsub("_"; " ")) | \(.value | if type == "array" then (if length == 0 then "none" else join("; ") end) else . end) |"' chaos-results/live/live.json
+          } >> "$GITHUB_STEP_SUMMARY"
       # What the agent concluded (9.6): every incident in its final state, once the last fault's alerts are in and
       # read. Before the detector's report, so every alert the agent could have seen is in that one too.
       - name: What the agent concluded
@@ -214,7 +268,7 @@ jobs:
       # This cluster's scenarios graded by ADR 0027's rules, on its own (a graded run's four come together in the grade
       # job). With the model off every answer is "escalated": what this proves is the report and the grading.
       - name: The agent's conclusions, graded
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.live }}
         working-directory: agent
         run: |
           uv sync --locked

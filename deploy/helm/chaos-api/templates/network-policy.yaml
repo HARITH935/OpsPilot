@@ -1,0 +1,43 @@
+{{- /* Who may call it: the api-gateway only, because the gateway checks the login and says who is asking. What it may
+       reach: Prometheus and the Kubernetes API (DNS is allowed for every pod here, deploy/k8s/network-policies.yaml). */}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "chaosApi.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "chaosApi.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.gateway.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.gateway.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.port }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.prometheus.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.prometheus.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $np.prometheus.port }}
+    - ports:   # no "to": the API server isn't a pod, so it can't be named by labels; only these ports
+        {{- range $np.kubernetesPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+{{- end }}

@@ -157,7 +157,7 @@ describe('touches and connectionsOf', () => {
   it('lists whom a part sends to and receives from', () => {
     const { to, from } = connectionsOf('gateway')
     // its own arrows, and the data plane's telemetry arrow (the gateway is in the data plane and sends telemetry too)
-    expect(to.map((f) => f.to).sort()).toEqual(['agent', 'redis', 'shop-services', 'telemetry'])
+    expect(to.map((f) => f.to).sort()).toEqual(['agent', 'chaos', 'redis', 'shop-services', 'telemetry'])
     // chaos injects faults into the whole data plane, the gateway included
     expect(from.map((f) => f.from).sort()).toEqual(['chaos', 'dashboard', 'traefik'])
   })

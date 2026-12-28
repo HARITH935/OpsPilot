@@ -197,6 +197,7 @@ class Incident:
     service: str | None  # the first service that alarmed
     services: list[str]
     started_at: datetime
+    last_alert_at: datetime  # the newest alarm: one within 5 minutes joins the incident instead of opening another
     resolved_at: datetime | None
     mttr_seconds: float | None  # first alert to resolved; null while open
     root_cause_summary: str | None  # the root cause in one sentence, for lists
@@ -264,6 +265,7 @@ def _incident(row: IncidentSummary) -> Incident:
         service=row.services[0] if row.services else None,
         services=list(row.services),
         started_at=row.started_at,
+        last_alert_at=row.last_alert_at,
         resolved_at=row.resolved_at,
         mttr_seconds=row.mttr_seconds,
         root_cause_summary=row.root_cause,

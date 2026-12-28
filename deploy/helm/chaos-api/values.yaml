@@ -1,0 +1,46 @@
+# The Chaos API (step 12.7, ADR 0040): "Break it yourself" for logged-in visitors. Only for a cluster that may be broken:
+# the CI lab. It needs Chaos Mesh (deploy/k3s/chaos-up.sh), Prometheus and the shop, and somebody shopping.
+# Install: helm upgrade --install chaos-api deploy/helm/chaos-api -n opspilot-agent --set image.tag=...
+#   (deploy/k3s/chaos-api-up.sh does it). While it is installed, don't run chaos/run.py: it takes every fault out that
+#   isn't its own run's.
+
+image:
+  registry: ghcr.io/harith935
+  name: opspilot-chaos-api
+  tag: ""               # required; on main CI publishes sha-<commit>, the lab builds and loads its own
+  pullPolicy: IfNotPresent
+
+port: 9200
+
+# Where each scenario's signal is read (chaos/opspilot_chaos/api.py)
+prometheusUrl: http://obs-kube-prometheus-stack-prometheus.opspilot-obs.svc:9090
+faultAtMost: 1200       # seconds a fault nobody repairs stays in: 20 min to see the diagnosis and answer the plan
+
+# What it may break, and nothing else (templates/rbac.yaml). The Deployments are those the public scenarios of
+# chaos/scenarios/ change with set_env; a test keeps the two equal (chaos/tests/test_chart.py).
+target:
+  namespace: opspilot-apps
+  deployments: [inventory-service, order-service, payment-service]
+experiments:
+  namespace: chaos-mesh   # where Chaos Mesh's experiment objects live
+  kinds: [networkchaos, podchaos, stresschaos]
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
+
+# Network rules: opspilot-agent is closed by default (deploy/k8s/network-policies.yaml). Only the api-gateway may call
+# it, because the gateway checks the login and says who is asking; it may reach Prometheus and the Kubernetes API.
+networkPolicy:
+  enabled: true
+  gateway:
+    namespace: opspilot-apps
+    podLabels: {app.kubernetes.io/name: api-gateway}
+  prometheus:
+    namespace: opspilot-obs
+    podLabels: {app.kubernetes.io/name: prometheus}
+    port: 9090
+  kubernetesPorts: [443, 6443]   # the API server: its Service's 443, or 6443 on kind's control-plane node

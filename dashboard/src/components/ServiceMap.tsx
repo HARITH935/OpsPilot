@@ -11,7 +11,7 @@ import {
   type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { layout, mergeLinks, statusOf } from '../lib/health'
+import { arrowSides, layout, mergeLinks, statusOf } from '../lib/health'
 import type { HealthSnapshot, HealthStatus } from '../types/health'
 import { STATUS_COLOURS, STATUS_WORDS } from './status'
 
@@ -61,17 +61,16 @@ export function ServiceMap({ snapshot }: { snapshot: HealthSnapshot }) {
   const edges: RoutedEdge[] = mergeLinks(snapshot.links, placed).map((link) => {
     const from = where.get(link.from)
     const to = where.get(link.to)
-    const sameColumn = from !== undefined && to !== undefined && from.x === to.x
-    const neighbours = sameColumn && Math.abs(from.y - to.y) <= 130 // one row apart: top to bottom; further: round the side
+    const sides = from && to ? arrowSides(from, to) : null
     return {
       id: `${link.from}->${link.to}`,
       source: link.from,
       target: link.to,
       // An arrow between boxes that are not next to each other in a column goes round the side, far enough out
       // that its label isn't hidden behind the box in between
-      ...(sameColumn && !neighbours ? { type: 'smoothstep' as const, pathOptions: { offset: 70, borderRadius: 12 } } : {}),
-      sourceHandle: !sameColumn ? 'r' : neighbours ? 'b' : 'r',
-      targetHandle: !sameColumn ? 'l' : neighbours ? 't' : 'r',
+      ...(sides?.round ? { type: 'smoothstep' as const, pathOptions: { offset: 70, borderRadius: 12 } } : {}),
+      sourceHandle: sides?.source,
+      targetHandle: sides?.target,
       label: `${link.calls.toLocaleString('en')} ${link.calls === 1 ? 'call' : 'calls'}`,
       markerEnd: arrow,
       markerStart: link.both ? arrow : undefined,

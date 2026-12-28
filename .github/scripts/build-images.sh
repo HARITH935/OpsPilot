@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the four service images, the anomaly detector's (step 8.4) and the agent's (step 9.1) for amd64 + arm64, scans
-# each one with Trivy and checks it inside: a service's OpenTelemetry agent starts, the detector loads its models, the
-# agent's app imports. With --push, and only if every check passed, it publishes them to GHCR as
-# ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
-# --services / --detector / --agent: only those (images.yml passes what a change can affect); none = all.
+# Builds the four service images, the anomaly detector's (step 8.4), the agent's (step 9.1) and the Chaos API's (step
+# 12.7) for amd64 + arm64, scans each one with Trivy and checks it inside: a service's OpenTelemetry agent starts, the
+# detector loads its models, the agent's app and the Chaos API import. With --push, and only if every check passed, it
+# publishes them to GHCR as ghcr.io/harith935/opspilot-<name>:sha-<first 7 of the commit>.
+# --services / --detector / --agent / --chaos: only those (images.yml passes what a change can affect); none = all.
 # For CI (.github/workflows/images.yml): it sets up QEMU, a BuildKit builder and Trivy on a GitHub Ubuntu runner.
 set -euo pipefail
 
@@ -11,16 +11,20 @@ PUSH=false
 SERVICES_TOO=false
 DETECTOR_TOO=false
 AGENT_TOO=false
+CHAOS_TOO=false
 for arg in "$@"; do
   case "$arg" in
     --push) PUSH=true ;;
     --services) SERVICES_TOO=true ;;
     --detector) DETECTOR_TOO=true ;;
     --agent) AGENT_TOO=true ;;
+    --chaos) CHAOS_TOO=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-if ! $SERVICES_TOO && ! $DETECTOR_TOO && ! $AGENT_TOO; then SERVICES_TOO=true; DETECTOR_TOO=true; AGENT_TOO=true; fi
+if ! $SERVICES_TOO && ! $DETECTOR_TOO && ! $AGENT_TOO && ! $CHAOS_TOO; then
+  SERVICES_TOO=true; DETECTOR_TOO=true; AGENT_TOO=true; CHAOS_TOO=true
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 REGISTRY=ghcr.io/harith935
@@ -165,6 +169,34 @@ if $AGENT_TOO; then
   echo "::endgroup::"
 fi
 
+CHAOS=opspilot-chaos-api
+if $CHAOS_TOO; then
+  cd "$ROOT/chaos"
+  build=(docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA")
+
+  echo "::group::chaos-api: build for amd64 + arm64"
+  "${build[@]}" --platform "$PLATFORMS" .
+  echo "::endgroup::"
+
+  echo "::group::chaos-api: scan (Trivy: vulnerabilities + secrets, HIGH and CRITICAL)"
+  "${build[@]}" --platform linux/amd64 --load -t "scan/$CHAOS:$TAG" .
+  if ! trivy image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress "${TRIVY_IGNORE[@]}" "scan/$CHAOS:$TAG"; then
+    failed+=(chaos-api)
+  fi
+  echo "::endgroup::"
+
+  echo "::group::chaos-api: the app imports and finds its scenarios (as the image's own user, read-only)"
+  # Only its runtime packages are in the image, so a package it needs but doesn't list would fail here. No cluster.
+  offered=$(docker run --rm --read-only --network none --entrypoint python "scan/$CHAOS:$TAG" -c \
+    "import opspilot_chaos.api, kubernetes; from opspilot_chaos import scenario; print('offers', *(i for i, s in scenario.load_all().items() if s.public))" 2>&1 || true)
+  echo "$offered"
+  if [ "$offered" != "offers C01 C02 C04 C05 C07 C08 C11 C12" ]; then
+    echo "::error::chaos-api: the app or its scenarios are not usable in the image"
+    failed+=("chaos-api (import)")
+  fi
+  echo "::endgroup::"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "::error::Trivy found HIGH or CRITICAL problems, or a check inside the image failed, in: ${failed[*]} (nothing was published)"
   exit 1
@@ -191,6 +223,13 @@ if $PUSH; then
     echo "::group::agent: publish $REGISTRY/$AGENT:$TAG"
     docker buildx build --build-context "runbooks=$ROOT/docs/runbooks" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
       --platform "$PLATFORMS" --push -t "$REGISTRY/$AGENT:$TAG" .
+    echo "::endgroup::"
+  fi
+  if $CHAOS_TOO; then
+    cd "$ROOT/chaos"
+    echo "::group::chaos-api: publish $REGISTRY/$CHAOS:$TAG"
+    docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+      --platform "$PLATFORMS" --push -t "$REGISTRY/$CHAOS:$TAG" .
     echo "::endgroup::"
   fi
 fi
