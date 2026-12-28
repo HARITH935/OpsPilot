@@ -46,6 +46,7 @@ const picture = async (page: Page, name: string): Promise<void> => {
 // Logs a browser in as one of the demo users: the token goes where the GitHub login puts it. A login lasts 30 minutes and
 // this story can take longer, so people log in again before they need it.
 async function logIn(context: BrowserContext, name: 'viewer' | 'engineer' | 'admin'): Promise<string> {
+  await context.clearCookies() // with the old login's cookie, this write would need the page's XSRF header too (ADR 0022)
   const answer = await context.request.post('/auth/token', { data: { username: name, password: PASSWORD } })
   expect(answer.status(), `login of ${name}`).toBe(200)
   const { access_token: token } = (await answer.json()) as { access_token: string }

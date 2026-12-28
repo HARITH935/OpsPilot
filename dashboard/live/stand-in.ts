@@ -149,7 +149,6 @@ function respond(request: IncomingMessage, body: Json): [number, Json] {
   const user = request.headers.authorization?.replace('Bearer ', '') ?? cookie ?? null // the token is simply the name
   const { pathname } = new URL(request.url ?? '/', 'http://stand-in')
   if (pathname === '/graphql') return [200, { data: graphql(String(body.query), (body.variables ?? {}) as Json) }]
-  if (pathname === '/auth/token') return [200, { access_token: String(body.username) }]
   if (pathname === '/auth/me') {
     if (user === null) return refuse(401, 'Login required', 'This request needs a token')
     return [200, { subject: `demo:${user}`, roles: [user.toUpperCase()], expiresAt: iso(now() + 1800) }]
@@ -158,6 +157,7 @@ function respond(request: IncomingMessage, body: Json): [number, Json] {
   if (write && cookie !== undefined && request.headers.authorization === undefined && request.headers['x-xsrf-token'] !== 'stand-in') {
     return refuse(403, 'CSRF token missing', 'A change made with the login cookie needs the X-XSRF-TOKEN header')
   }
+  if (pathname === '/auth/token') return [200, { access_token: String(body.username) }]
   if (pathname === '/api/chaos') return [200, { scenarios: scenarios.map(({ id, name }) => ({ id, name })), run: run() }]
   if (pathname === '/api/chaos/runs' && write) return start(user, String(body.scenario))
   const [, id = '', verb] = /^\/api\/incidents\/([^/]+)(?:\/(approve|reject))?$/.exec(pathname) ?? []
