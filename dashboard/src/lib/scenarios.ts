@@ -1,4 +1,3 @@
-import type { Viewer } from '../types/auth'
 import type { Scenario, ScenarioList } from '../types/scenarios'
 import { isObject, parseProvenance } from './healthSource'
 import type { Source } from './useSource'
@@ -38,7 +37,7 @@ export function parseScenarioList(data: unknown): ScenarioList {
   return { provenance, scenarios: data.scenarios.map(parseScenario) }
 }
 
-// The Chaos Lab reads the recording only: there is no live source until the Chaos API exists (12.7's backend)
+// The cards and their replays are always the recording's; what can be broken right now is the live lab's to say (live.ts)
 export function recordedScenarios(url: string, fetchFn: typeof fetch = fetch): Source<ScenarioList> {
   return {
     async load() {
@@ -51,16 +50,6 @@ export function recordedScenarios(url: string, fetchFn: typeof fetch = fetch): S
 
 // Part A section 9: a visitor may only break what is whitelisted with `public: true`. The page never offers the rest.
 export const publicScenarios = (list: ScenarioList): Scenario[] => list.scenarios.filter((s) => s.public)
-
-// "Break it yourself": every case is off for now, and says why. Live injection needs a Chaos API (B1's "Chaos API" box)
-// that does not exist yet, plus the rate limits of section 9; the public page has no cluster at all (ADR 0016).
-export function breakItState(viewer: Viewer, replayMode: boolean): { enabled: false; reason: string } {
-  if (replayMode) return { enabled: false, reason: 'This public page has no cluster behind it (ADR 0016): replay a recorded run instead.' }
-  if (viewer.status === 'loading') return { enabled: false, reason: 'Checking who you are…' }
-  if (viewer.status === 'anonymous') return { enabled: false, reason: 'Log in with GitHub to break it yourself (one run per user per 10 minutes).' }
-  if (viewer.status === 'error') return { enabled: false, reason: 'The gateway did not answer, so login can not be checked.' }
-  return { enabled: false, reason: 'Live injection needs the Chaos API, which is not built yet. Replay a recorded run meanwhile.' }
-}
 
 // Seconds since the start as "+m:ss": the timeline of a replay is relative, like a stopwatch
 export function offsetLabel(startIso: string, atIso: string): string {

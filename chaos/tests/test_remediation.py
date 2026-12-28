@@ -212,7 +212,7 @@ def test_without_a_verdict_the_fault_goes_after_the_watch_and_the_run_still_pass
     result, cluster, lines = run_with(watcher, watch_at_most=600)
     assert result.held_seconds == 600 and watcher.looks == 600 / SAMPLE
     assert result.passed  # the lab worked; the agent's part is reported, not a failure of the run
-    assert "no verdict from the agent within 600 s: the fault goes now" in "\n".join(lines)
+    assert "still in after 600 s, the longest it may stay: the fault goes now" in "\n".join(lines)
     assert "PAYMENT_FAILURE_RATE" not in cluster.env["payment-service"]
 
 

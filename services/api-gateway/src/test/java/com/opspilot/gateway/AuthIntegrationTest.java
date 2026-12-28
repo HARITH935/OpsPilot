@@ -58,12 +58,14 @@ class AuthIntegrationTest {
     private static final FakeService orders = FakeService.start();
     private static final FakeService products = FakeService.start();
     private static final FakeService agent = FakeService.start();   // the incident history and its approvals (Phase 10)
+    private static final FakeService chaos = FakeService.start();   // "Break it yourself" (12.7)
 
     @DynamicPropertySource
     static void serviceUrls(DynamicPropertyRegistry registry) {
         registry.add("ORDER_SERVICE_URL", orders::url);
         registry.add("INVENTORY_SERVICE_URL", products::url);
         registry.add("AGENT_SERVICE_URL", agent::url);
+        registry.add("CHAOS_API_URL", chaos::url);
     }
 
     @Autowired
@@ -83,6 +85,7 @@ class AuthIntegrationTest {
         orders.reset();
         products.reset();
         agent.reset();
+        chaos.reset();
     }
 
     @AfterAll
@@ -90,6 +93,7 @@ class AuthIntegrationTest {
         orders.close();
         products.close();
         agent.close();
+        chaos.close();
     }
 
     @Test
@@ -196,6 +200,45 @@ class AuthIntegrationTest {
         assertThat(sent.pathAndQuery()).isEqualTo("/api/incidents/det-e1/approve");
         assertThat(sent.body()).isEqualTo(body);
         assertThat(sent.header("Authorization")).isEqualTo("Bearer " + admin);   // the agent reads who answered from it
+    }
+
+    @Test
+    void anyoneMayLookAtTheLiveLabButOnlySomebodyLoggedInMayBreakSomething() throws Exception {
+        chaos.answer(202, "{\"state\":\"checking\"}", Map.of());
+        String body = "{\"scenario\":\"C05\"}";
+
+        mockMvc.perform(get("/api/chaos")).andExpect(status().isAccepted());   // the fake's answer: it was asked
+        mockMvc.perform(post("/api/chaos/runs").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Login required"));
+        assertThat(chaos.received()).extracting(FakeService.Received::method).containsExactly("GET");   // not the POST
+
+        mockMvc.perform(post("/api/chaos/runs").contentType(MediaType.APPLICATION_JSON).content(body)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor("viewer")))   // any role will do
+                .andExpect(status().isAccepted());
+        FakeService.Received sent = chaos.lastReceived();
+        assertThat(sent.pathAndQuery()).isEqualTo("/api/chaos/runs");
+        assertThat(sent.body()).isEqualTo(body);
+        assertThat(sent.header("X-OpsPilot-User")).isEqualTo("demo:viewer");
+        assertThat(sent.header("X-OpsPilot-Client-Ip")).isEqualTo("127.0.0.1");
+    }
+
+    @Test
+    void theLiveLabIsToldWhoAsksByTheGatewayNeverByTheClient() throws Exception {
+        // Somebody who used up their one start pretends to be someone else, from somewhere else
+        mockMvc.perform(post("/api/chaos/runs").contentType(MediaType.APPLICATION_JSON).content("{}")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor("viewer"))
+                        .header("X-OpsPilot-User", "github:somebody-else")
+                        .header("X-OpsPilot-Client-Ip", "203.0.113.9")
+                        .header("X-Forwarded-For", "203.0.113.9"))   // no trusted proxy here: not believed either
+                .andExpect(status().isOk());
+        FakeService.Received sent = chaos.lastReceived();
+        assertThat(sent.headers().get("x-opspilot-user")).containsExactly("demo:viewer");
+        assertThat(sent.headers().get("x-opspilot-client-ip")).containsExactly("127.0.0.1");
+
+        // Anonymous: no name at all, not the client's own
+        mockMvc.perform(get("/api/chaos").header("X-OpsPilot-User", "github:somebody-else")).andExpect(status().isOk());
+        assertThat(chaos.lastReceived().header("X-OpsPilot-User")).isNull();
     }
 
     @Test

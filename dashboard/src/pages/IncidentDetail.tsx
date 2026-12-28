@@ -1,7 +1,11 @@
+import { useMemo } from 'react'
+import { BlastRadiusMap } from '../components/BlastRadiusMap'
 import { DecisionPanel, LiveDecision } from '../components/DecisionPanel'
 import { Provenance } from '../components/Provenance'
 import { SeverityBadge, StatusText } from '../components/IncidentBadges'
+import { blastWords } from '../lib/blastRadius'
 import { decisionMode } from '../lib/decision'
+import type { HealthSource } from '../lib/healthSource'
 import {
   alternatives,
   incidentProvenance,
@@ -166,7 +170,16 @@ function Decision({ incident, viewer, live }: { incident: Incident; viewer: View
   )
 }
 
-function Body({ incident, viewer, live }: { incident: Incident; viewer: Viewer; live: boolean }) {
+// The blast radius on the shop's map. Without a map (nobody could say who calls whom) the names still say it.
+function Radius({ incident, health }: { incident: Incident; health: HealthSource }) {
+  const once = useMemo(() => ({ load: () => health.load() }), [health]) // one look is enough: the page itself reloads
+  const map = useSource(once)
+  if (map.status === 'loading') return <p className="mt-2 text-sm text-slate-400">Loading the map…</p>
+  if (map.status === 'ready') return <BlastRadiusMap service={incident.service} radius={incident.blastRadius} snapshot={map.data} />
+  return <p className="mt-2 text-sm text-slate-200">{blastWords(incident.service, incident.blastRadius)}</p>
+}
+
+function Body({ incident, viewer, live, health }: { incident: Incident; viewer: Viewer; live: boolean; health: HealthSource }) {
   const others = alternatives(incident)
   return (
     <>
@@ -206,18 +219,11 @@ function Body({ incident, viewer, live }: { incident: Incident; viewer: Viewer; 
           <p className="mt-2 text-sm text-slate-400">Not worked out yet.</p>
         ) : (
           <>
-            <p className="mt-1 text-xs text-slate-400">Services that depend on {incident.service}, found by walking the call graph from it.</p>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {[incident.service, ...incident.blastRadius.filter((s) => s !== incident.service)].map((name) => (
-                <li
-                  key={name}
-                  className={`rounded border px-2 py-1 text-sm ${name === incident.service ? 'border-rose-400/60 text-rose-200' : 'border-slate-700 text-slate-200'}`}
-                >
-                  {name}
-                  {name === incident.service && <span className="text-xs text-slate-400"> · alarmed</span>}
-                </li>
-              ))}
-            </ul>
+            <p className="mt-1 text-xs text-slate-400">
+              How far this can reach: the services that alarmed and every service that depends on one of them, found by walking the
+              call graph.
+            </p>
+            <Radius incident={incident} health={health} />
           </>
         )}
       </section>
@@ -274,7 +280,7 @@ function Body({ incident, viewer, live }: { incident: Incident; viewer: Viewer; 
   )
 }
 
-export function IncidentDetail({ source, viewer }: { source: IncidentViewSource; viewer: Viewer }) {
+export function IncidentDetail({ source, viewer, health }: { source: IncidentViewSource; viewer: Viewer; health: HealthSource }) {
   const state = useSource(source)
   return (
     <div>
@@ -292,7 +298,7 @@ export function IncidentDetail({ source, viewer }: { source: IncidentViewSource;
         {state.status === 'ready' && (
           <>
             <Provenance provenance={incidentProvenance(state.data.provenance, state.data.incident)} />
-            <Body incident={state.data.incident} viewer={viewer} live={state.data.provenance.kind === 'live'} />
+            <Body incident={state.data.incident} viewer={viewer} live={state.data.provenance.kind === 'live'} health={health} />
           </>
         )}
       </div>

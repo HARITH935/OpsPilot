@@ -50,7 +50,8 @@ class FakeCluster:
     def unset_env(self, deployment: str, container: str, names: list[str]) -> None:
         self._maybe_fail("unset_env")
         for n in names:
-            del self.env[deployment][n]
+            # Already gone is fine, as in the real cluster (C01 and C05 of 2026-12-20: rolled back first, then reverted)
+            self.env[deployment].pop(n, None)
 
     def replicas(self, kind: str, name: str) -> int:
         self._maybe_fail("replicas")
@@ -67,6 +68,9 @@ class FakeCluster:
     def delete_chaos(self, kind: str, name: str) -> None:
         self._maybe_fail("delete_chaos")
         self.chaos.pop(name, None)
+
+    def chaos_objects(self) -> list[tuple[str, str]]:
+        return [(kind, name) for name, (kind, _spec) in self.chaos.items()]
 
     def not_ready(self) -> list[str]:
         self.calls.append("not_ready")

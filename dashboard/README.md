@@ -11,8 +11,9 @@ path that exists. **Step 12.6b:** the **Incidents** list (severity, status, serv
 agent's root cause; a recording shows the injected scenario and the grader's verdict beside the agent's answer). Its
 rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). **Step 12.7 (replay half):** the **Chaos Lab**: a card for each of the 8 scenarios marked `public: true`, with what is
 injected and what really breaks; **Replay it** steps through the recorded incident's timeline (one step every 0.6 s, each with
-its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** is shown but off, with
-the reason (the Pages build has no cluster; live injection needs a Chaos API that is not built). **Step 12.8b:** the **Evals** page: the
+its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** (step 12.7, [ADR 0040](../docs/adr/0040-the-live-lab.md)) really breaks the running shop, for anyone
+who is logged in, when the live lab is behind the gateway (only on the CI cluster); everywhere else the button is off and
+says why. **Step 12.8b:** the **Evals** page: the
 anomaly detector's 7 graded runs and the agent's 6, side by side, with the targets said in words ("target ≥ 8: missed") and
 every run linked to the CI run that made it. A table lists every scenario: what really broke, whether the detector alarmed
 in its newest run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario
@@ -95,12 +96,29 @@ python3 scripts/evals_from_results.py \
   --scenarios ../chaos/scenarios --out public/recorded/evals.json   # a new graded run = one more --detector/--agent
 ```
 
+## Break it yourself
+`src/lib/live.ts` asks the Chaos API what is going on (`GET /api/chaos`, every 5 s) and starts a fault
+(`POST /api/chaos/runs`). The rules are the server's (login, one fault at a time, one start per person every 10 minutes);
+the page says in words what it answered. `LiveRunPanel` shows the run to everybody as five steps. Whoever pressed the button is
+taken to the incident as soon as the agent has one with an alarm since the fault went in.
+
+**The browser test** (`live/break-it.live.ts`, Playwright, in the Chrome that is installed) plays the whole story: locked
+without a login, broken by a visitor, the live incident, a wrong plan rejected and the right one approved by an admin on the
+page, the shop repaired, a second start too soon refused.
+
+```bash
+npm run test:live      # against a stand-in for the gateway, the lab and the agent (live/stand-in.ts): a minute, no cluster
+```
+
+`ci-dashboard` runs that on every pull request. The `chaos` workflow's "live" button runs the same test against the real
+cluster, with `VITE_GATEWAY_URL=http://localhost`, and keeps its pictures and times as an artifact.
+
 ## Decisions worth knowing
 - **Hash routing, no router library.** Everything after `#` stays in the browser, which suits GitHub Pages (no rewrites);
   React Router is not in the agreed stack. Revisit if a page needs nested layouts.
 - **Hidden buttons are not security.** `capabilities()` decides what to *show*; the gateway checks the token on every request.
-- **Tests without a browser.** The logic takes `fetch` as an argument, so tests pass a fake. No jsdom / Testing Library
-  (not in the stack); component rendering was checked in headless Chrome for this step.
+- **Tests without a browser, and one with.** The logic takes `fetch` as an argument, so its tests pass a fake. No jsdom /
+  Testing Library (not in the stack). What needs a real page (logins, redirects, two people at once) is the browser test above.
 - **TypeScript is pinned to 6.0.x**: `typescript-eslint` doesn't support 7 yet (its range is `<6.1`).
 - **Vite 8 runs one dev server per project** (`vite:command-lock`); stop one before starting another.
 - **Merged edges in the map.** The saga's services call each other both ways; two arrows between the same boxes draw on top of each other, so a pair is one double arrow with the calls added up.

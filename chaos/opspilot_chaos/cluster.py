@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from opspilot_chaos.safety import APPS_NAMESPACE, CHAOS_NAMESPACE
 from opspilot_chaos.scenario import CHAOS_KINDS
 
+PART_OF, OURS = "app.kubernetes.io/part-of", "opspilot-chaos"  # the label on every Chaos Mesh object made here
 TIMEOUT = 10  # seconds for every call to the API server (a guardrail: a hung call must not hang the run)
 
 
@@ -31,6 +32,10 @@ class Cluster(Protocol):
     def create_chaos(self, kind: str, name: str, spec: dict[str, Any]) -> None: ...
 
     def delete_chaos(self, kind: str, name: str) -> None: ...
+
+    def chaos_objects(self) -> list[tuple[str, str]]:
+        """(kind, name) of every Chaos Mesh object this code created and didn't delete yet."""
+        ...
 
     def not_ready(self) -> list[str]:
         """Deployments / StatefulSets in the namespace that are still rolling out or missing ready pods."""
@@ -103,7 +108,7 @@ class KubeCluster:
             "metadata": {
                 "name": name,
                 "namespace": CHAOS_NAMESPACE,
-                "labels": {"app.kubernetes.io/part-of": "opspilot-chaos"},
+                "labels": {PART_OF: OURS},
             },
             "spec": spec,
         }
@@ -119,6 +124,20 @@ class KubeCluster:
         except self._api_exception as e:
             if e.status != 404:  # already gone is fine
                 raise
+
+    def chaos_objects(self) -> list[tuple[str, str]]:
+        found = []
+        for kind, plural in CHAOS_KINDS.items():
+            objects = self._custom.list_namespaced_custom_object(
+                "chaos-mesh.org",
+                "v1alpha1",
+                CHAOS_NAMESPACE,
+                plural,
+                label_selector=f"{PART_OF}={OURS}",
+                _request_timeout=TIMEOUT,
+            )
+            found += [(kind, item["metadata"]["name"]) for item in objects["items"]]
+        return found
 
     def not_ready(self) -> list[str]:
         waiting = []
