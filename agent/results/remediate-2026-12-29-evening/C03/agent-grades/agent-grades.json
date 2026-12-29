@@ -1,0 +1,112 @@
+{
+  "grades": [
+    {
+      "id": "C03",
+      "root_service": "order-service",
+      "category": "missing_index",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "order-service",
+      "alert_seconds": 68.3,
+      "incident": "4afac76e-6412-43a4-a862-a86ea90e2e4b",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.88,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 393.4,
+      "tokens": 208099,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "352f49ed-d600-4f76-bd2c-538a7c077d14",
+      "first_alert": "2026-12-29T12:26:02.337652Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 74640,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "4afac76e-6412-43a4-a862-a86ea90e2e4b",
+      "first_alert": "2026-12-29T12:33:02.264921Z",
+      "services": [
+        "inventory-service",
+        "order-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.88,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C03",
+      "tokens": 208099,
+      "probes": 3
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "75e3959b-0e60-4d3f-af4a-a1d2ebff090c",
+      "first_alert": "2026-12-29T13:06:17.329754Z",
+      "services": [
+        "order-service",
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "faulty_release",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C03",
+      "tokens": 70493,
+      "probes": 1
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 1,
+    "tokens": 353232,
+    "model_calls": 20,
+    "citations": 21,
+    "citations_found": 21
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "grades": [
+    {
+      "id": "C10",
+      "root_service": "api-gateway",
+      "category": "config_error",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "api-gateway",
+      "alert_seconds": 79.4,
+      "incident": "3aa82f78-e3f5-44c2-b9dc-200b4632a8ea",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": false,
+      "seconds_to_conclusion": 3.7,
+      "tokens": 247681,
+      "probes": 2
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "3aa82f78-e3f5-44c2-b9dc-200b4632a8ea",
+      "first_alert": "2026-12-29T12:12:47.257404Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway",
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C10",
+      "tokens": 247681,
+      "probes": 2
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "863dc1d0-0b32-4e94-8553-8ed2b9eb347a",
+      "first_alert": "2026-12-29T12:32:17.257243Z",
+      "services": [
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "resolved",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C10",
+      "tokens": 66274,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "18f830c0-5aaf-44da-b142-4ee49a09d451",
+      "first_alert": "2026-12-29T12:41:02.262641Z",
+      "services": [
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "config_error",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C10",
+      "tokens": 53650,
+      "probes": 1
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 0,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 0,
+    "tokens": 367605,
+    "model_calls": 18,
+    "citations": 23,
+    "citations_found": 23
+  }
+}

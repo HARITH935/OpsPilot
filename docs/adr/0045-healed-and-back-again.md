@@ -16,7 +16,7 @@ the point: the alarms came back, a second look began for that very reason, and i
 ADR 0030 already treats an alarm after "transient" as a contradiction. The plan didn't.
 
 ## Decision
-**If the look before said "transient", alarms came after it, and this look says "transient" again about a service whose new
+**If an earlier look said "transient" (until addendum 2: the look before), alarms came after it, and this look says "transient" again about a service whose new
 revision is a suspect (as ADR 0043 defines it), the plan is to undo that revision.** The first "transient" is still
 believed: a release's start is often just noisy. An admin still decides, and the reason given says all of this.
 
@@ -48,3 +48,25 @@ leave the tools' raw answers out, and it can't say whether the shop recovers.
   each). But in this lab the new revision is always guilty, so the lab would praise the rule and could never catch it being wrong.
 - **Not offering "transient" while there is a new revision.** The model would then have to name some other kind for every noisy start.
 - **More than three looks an incident,** for C08. The limit protects the free quota (ADR 0028) and is a safety rule of the project.
+
+## Addendum 1 (2026-12-29): the same moment, looked at twice
+C02's run that evening (`chaos` 52514724249, before this ADR's rule) showed a bug in ADR 0043's facts. Two services alarmed in one
+detector poll, so two looks examined the same moment. The second asked the same questions, its answers were dropped as already
+there, and `fresh_rollout()`, which read only the newest look's evidence, found no new revision. The plan was a scale; the rollback
+came one look, 4 min, later.
+
+**Now** the facts also read an earlier look's answer if it is about the same moment (the id of an evidence item is made from its
+question and its moment, so the two can be compared). An answer about an earlier moment is still left out: it may be out of date.
+
+## Addendum 2 (2026-12-29): once per incident, not once in a row
+C03's run that evening (`chaos` 52517022849, [results](../../agent/results/remediate-2026-12-29-evening/README.md)) had this ADR's rule and was
+missed. The looks said "transient", "resource_saturation", "transient". The rule counted only the look just before, so the third
+look's plan was "no action". I had chosen that on purpose, and a test held it. It was wrong: another conclusion in between
+doesn't make the first "healed by itself" true, and the alarms had come back all the same.
+
+**Now** `came_back` stays true for the rest of the incident. The replay couldn't have shown this: on all runs saved before that evening both
+versions propose the same plans, so the table above holds for both. Addendum 1's bug cost the same run its second look; with it fixed, that look
+would have planned the rollback about 2 min after the fault.
+
+**C08 is still not solved.** The same evening its three looks were gone before the fault, as on 2026-12-28. In 7 of the 87 saved runs an incident had
+used its three looks, said "transient" last, and alarmed again during the fault.

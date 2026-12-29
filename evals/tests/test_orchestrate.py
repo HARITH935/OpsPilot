@@ -202,6 +202,28 @@ def test_next_makes_one_run_per_day_of_the_free_quota():
     assert len(gh.started()) == 1
 
 
+def by_hand(branch: str, created_at: str) -> dict:
+    return {
+        "databaseId": 99,
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "headBranch": branch,
+        "createdAt": created_at,
+    }
+
+
+def test_next_leaves_a_day_alone_whose_quota_other_runs_took_from():
+    """A run cut short by the quota is one of the ten approved, so starting on what is left would waste it."""
+    gh = FakeBenchmark(runs=[by_hand("run/remediate-c03", "2026-12-30T08:05:00Z")])
+    assert "run/remediate-c03" in orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert gh.started() == []
+    # Yesterday's (07:50 UTC is still the 29th in California), and a run from another kind of branch, hold nothing back
+    other = [by_hand("run/remediate-c03", "2026-12-30T07:50:00Z"), by_hand("feat/button", "2026-12-30T08:05:00Z")]
+    gh = FakeBenchmark(runs=other)
+    orchestrate.next_run(go=True, now=MORNING, gh=gh)
+    assert len(gh.started()) == 1
+
+
 def test_next_waits_for_a_benchmark_run_still_going():
     gh = FakeBenchmark(on=[made(1, "29", status="in_progress")])
     assert "still going" in orchestrate.next_run(go=True, now=MORNING, gh=gh)

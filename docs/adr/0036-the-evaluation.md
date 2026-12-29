@@ -116,5 +116,7 @@ the static rules' 2 of 11, 117 of 117 citations real, 1.86 M tokens. It says lit
    the about 4.3 M free tokens. `.github/workflows/benchmark.yml` starts it every morning with `run_all.py next --go`,
    which takes the setting with fewer clean runs and stops at ten. This replaces the last row of the table above
    ("Dispatching runs unattended in a loop"): the ten were approved as one batch, and the limit is in the code.
+   *Since 2026-12-29:* no run starts on a day on which a test with the model on was started by hand (from a `run/...` branch).
+   What is left of the quota may be too little, and a run cut short is one of the ten. The benchmark ends a day later for each.
 5. **What to expect, said now:** the agent has changed little since its last graded run (4 correct of the 9 scenarios that
    ran), so it will probably miss its target of 8 of 12 again. Nothing is tuned between the runs.

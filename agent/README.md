@@ -42,8 +42,9 @@ more if they fail, and a passed fix becomes a pull request that only a human mer
 ([ADR 0043](../docs/adr/0043-repair-first.md)): a new revision that went out just before the alarms is rolled back before
 anything else, and a dependency scaled to 0 is brought back. On 2026-12-29 ([results](results/remediate-2026-12-29/README.md))
 C09 was repaired that way on a cluster; C07's rollback was planned but not answered, as the fault was too weak to show.
-"It healed by itself" is believed once: said again after the alarms came back, the new revision is undone too
-([ADR 0045](../docs/adr/0045-healed-and-back-again.md)).
+"It healed by itself" is believed once an incident: said again after the alarms came back, the new revision is undone too
+([ADR 0045](../docs/adr/0045-healed-and-back-again.md)). That evening ([results](results/remediate-2026-12-29-evening/README.md)):
+C02, C06, C07 and C10 repaired, C03 and C08 not.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -187,10 +188,13 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 
 8. **The raised floor stays.** A scale raises the HPA's `minReplicas` and nothing lowers it again: the postmortem says
    to, and the next Helm upgrade resets it (ADR 0032).
-9. **Proven end to end on 2 of 3 scenarios** (10.6). The chaos workflow's "remediate" run, a script logged in as
+9. **Seven of the nine faults that need a repair were repaired on a cluster at least once** (C01, C02, C05, C06, C07, C09, C10;
+   not C03 and C08; C04, C11 and C12 need none). At first 2 of 3 (10.6). The chaos workflow's "remediate" run, a script logged in as
    the demo admin standing in for the person who approves: C01 and C05 healthy again after a rollback; C07 never got
-   the scale planned. Since then C09: Redis brought back from 0 (2026-12-29). An autoscaled service's scale is proven only
-   by `deploy/k3s/executor-check.sh`. One sample per scenario.
+   the scale planned. Since then five more on 2026-12-29,
+   C07 with a stronger fault (ADR 0044). An autoscaled service's scale is proven only
+   by `deploy/k3s/executor-check.sh`. Mostly one sample per scenario.
+   **False alarms can use up an incident's three looks before the real fault comes** (C08 on 2026-12-28 and 2026-12-29).
    A restart of the agent starts a recovery's 3 minutes over (they are kept in memory; the 10 minutes are not).
 10. **A fix's sandbox runs no container tests** (10.4). Tests that need Docker (Testcontainers) are skipped, so a new
     migration (C03's fix) is compiled but never run against Postgres before the pull request; the pull request says
