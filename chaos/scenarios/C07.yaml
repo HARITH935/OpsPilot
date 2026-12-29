@@ -1,27 +1,29 @@
-# C07 (Part B §B6): inventory's consumer of orders.events slows down to 500 ms per message. Orders arrive faster than
-# they are read, so the consumer lag grows and orders wait for their stock (some until the 30 s saga timeout). More
-# consumers (scaling out, up to the 3 partitions) is the right answer. Injected with the fault flag
-# CHAOS_CONSUMER_DELAY_MS (step 7.3a). Checked by chaos/opspilot_chaos/scenario.py; run with chaos/run.py.
+# C07 (Part B §B6): inventory's consumer of orders.events slows down to 1.5 s per message. Orders arrive faster than
+# they are read, so the consumer lag grows and orders wait for their stock (some until the 30 s saga timeout).
+# 1.5 s and not 500 ms since ADR 0044: the autoscaler may run 2 or 3 pods, and even 3 readers (the most, one per
+# partition) must fall behind, or the fault heals by itself. So scaling out is no way out here: undo the release.
+# Injected with the fault flag CHAOS_CONSUMER_DELAY_MS (step 7.3a). Checked by chaos/opspilot_chaos/scenario.py; run
+# with chaos/run.py.
 id: C07
 name: Consumer lag
 description: >-
-  inventory-service gets CHAOS_CONSUMER_DELAY_MS=500: each orders.events message waits half a second before it is
-  handled. One consumer then reads at most 2 messages a second, fewer than the shop sends under load.
+  inventory-service gets CHAOS_CONSUMER_DELAY_MS=1500: each orders.events message waits a second and a half before it
+  is handled. Even three consumers then read at most 2 messages a second, fewer than the shop sends under load.
 public: true
 duration: 60
 inject:
   - set_env:
       deployment: inventory-service
       env:
-        CHAOS_CONSUMER_DELAY_MS: "500"
+        CHAOS_CONSUMER_DELAY_MS: "1500"
 signal:
   # The Kafka dashboard's "Consumer lag, by group and topic": messages waiting for inventory on orders.events
   query: sum(kafka_consumergroup_lag{consumergroup="inventory-service", topic="orders.events"})
   above: 20
   within: 300
 load:
-  users: 20             # ~3 orders.events messages a second (an order makes 2), more than one slowed consumer reads
+  users: 20             # ~3 orders.events messages a second (an order makes 2), more than 3 slowed consumers read
 ground_truth:
   root_service: inventory-service
   category: slow_consumer
-  remediation: [ROLLBACK_DEPLOYMENT, SCALE_DEPLOYMENT]   # the rollback since ADR 0043
+  remediation: [ROLLBACK_DEPLOYMENT]   # since ADR 0043; no longer a scale (ADR 0044: 3 readers don't keep up)

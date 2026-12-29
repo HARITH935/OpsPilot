@@ -1,0 +1,71 @@
+{
+  "grades": [
+    {
+      "id": "C07",
+      "root_service": "inventory-service",
+      "category": "slow_consumer",
+      "lab_passed": false,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "api-gateway",
+      "alert_seconds": 99.2,
+      "incident": "edb8c704-24f9-4a8c-b99f-f356027828ca",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 240.2,
+      "tokens": 257096,
+      "probes": 2
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "edb8c704-24f9-4a8c-b99f-f356027828ca",
+      "first_alert": "2026-12-29T03:08:47.183982Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway",
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "code_bug",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C07",
+      "tokens": 257096,
+      "probes": 2
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 1,
+    "false_alarm_incidents": 0,
+    "tokens": 257096,
+    "model_calls": 10,
+    "citations": 4,
+    "citations_found": 4
+  }
+}

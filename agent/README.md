@@ -40,7 +40,8 @@ an approved code or config fix is written by the model as search-and-replace edi
 commit, tested by the executor in a sandbox Job that reaches nothing (the service's unit and web tests), written once
 more if they fail, and a passed fix becomes a pull request that only a human merges. **Repair first**
 ([ADR 0043](../docs/adr/0043-repair-first.md)): a new revision that went out just before the alarms is rolled back before
-anything else, and a dependency scaled to 0 is brought back. Not shown on a cluster yet.
+anything else, and a dependency scaled to 0 is brought back. On 2026-12-29 ([results](results/remediate-2026-12-29/README.md))
+C09 was repaired that way on a cluster; C07's rollback was planned but not answered, as the fault was too weak to show.
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
@@ -186,7 +187,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
    to, and the next Helm upgrade resets it (ADR 0032).
 9. **Proven end to end on 2 of 3 scenarios** (10.6). The chaos workflow's "remediate" run, a script logged in as
    the demo admin standing in for the person who approves: C01 and C05 healthy again after a rollback; C07 never got
-   the scale planned, so the scale is proven only by `deploy/k3s/executor-check.sh`. One sample per scenario.
+   the scale planned. Since then C09: Redis brought back from 0 (2026-12-29). An autoscaled service's scale is proven only
+   by `deploy/k3s/executor-check.sh`. One sample per scenario.
    A restart of the agent starts a recovery's 3 minutes over (they are kept in memory; the 10 minutes are not).
 10. **A fix's sandbox runs no container tests** (10.4). Tests that need Docker (Testcontainers) are skipped, so a new
     migration (C03's fix) is compiled but never run against Postgres before the pull request; the pull request says
@@ -197,7 +199,7 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
     `known_services()`, and Redis got there through the pods that exist. Scaled to 0 it was missing from the list, so the
     agent wrote "Redis is down" and had to blame inventory-service. Fixed for the shop's own workloads (ADR 0039
     addendum 4): "pods wanted" names them with 0 pods too. PostgreSQL and Kafka run in another namespace and still
-    can't be named. The model still blamed inventory-service on 2026-12-28, so the plan no longer depends on it (ADR 0043).
+    can't be named. The model still blamed inventory-service on 2026-12-28 and 2026-12-29, so the plan no longer depends on it (ADR 0043).
 
 ## Commands
 ```bash
