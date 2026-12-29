@@ -153,7 +153,7 @@ jobs:
       - run: uv run pytest -q
       - run: uv run python run_all.py plan --runs 5   # the plan prints and calls nothing
 
-  # The door of the lab in a Codespace (12.9, ADR 0045): the login it adds, and what it keeps outside
+  # The door of the lab in a Codespace (12.9, ADR 0046): the login it adds, and what it keeps outside
   python-door:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.door != 'false' }}

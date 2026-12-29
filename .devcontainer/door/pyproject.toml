@@ -1,7 +1,7 @@
 [project]
 name = "opspilot-codespace-door"
 version = "0.1.0"
-description = "The way into the lab from a Codespace, logged in as the demo admin (step 12.9, ADR 0045)"
+description = "The way into the lab from a Codespace, logged in as the demo admin (step 12.9, ADR 0046)"
 requires-python = ">=3.11"
 dependencies = []   # Python's own library is enough
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The whole lab in this Codespace with one command (step 12.9, ADR 0045): the shop, OpsPilot, and the button that breaks
+# The whole lab in this Codespace with one command (step 12.9, ADR 0046): the shop, OpsPilot, and the button that breaks
 # the shop for real.   .devcontainer/start.sh
 #   1. looks whether this machine can do it
-#   2. installs everything, with the scripts CI uses (deploy/k3s/): about 15 minutes
-#   3. lets shoppers in and waits until the detector knows what normal looks like: about 15 minutes
+#   2. installs everything, with the scripts CI uses (deploy/k3s/): about 12 minutes
+#   3. lets shoppers in and waits until the detector knows what normal looks like: about 20 minutes
 #   4. says where to click, then writes a line a minute about what is going on
 # After a failure run it again: it goes on with the step that failed.
 # To test this script without a Gemini key: LAB_WITHOUT_MODEL=true (OpsPilot then notices a fault but names no cause).
@@ -35,14 +35,17 @@ step() {
 Run .devcontainer/start.sh again: it goes on from here."
   fi
   touch "$LAB/done/$name"
+  # What a step built is in the cluster now. Docker's own copy and its build cache would fill half of this disk
+  { docker builder prune --all --force && docker image prune --all --force; } > /dev/null 2>&1 || true
   echo "                done in $(((SECONDS - begin) / 60)) min $(((SECONDS - begin) % 60)) s"
 }
 
-# keep <name> <command...>: runs beside everything else, also after Ctrl+C here (setsid). Started once
+# keep <name> <command...>: runs beside everything else, also after Ctrl+C here (setsid). Started once. After a restart of
+# the machine its number can belong to another program, so the command's last word has to fit as well
 keep() {
   local name=$1
   shift
-  if [[ -f $LAB/$name.pid ]] && kill -0 "$(cat "$LAB/$name.pid")" 2> /dev/null; then return; fi
+  if [[ -f $LAB/$name.pid ]] && grep -qsz -- "${*: -1}" "/proc/$(cat "$LAB/$name.pid")/cmdline"; then return; fi
   setsid nohup "$@" > "$LAB/$name.log" 2>&1 < /dev/null &
   echo $! > "$LAB/$name.pid"
 }
@@ -67,10 +70,14 @@ if [[ -z ${GEMINI_API_KEY:-} && ${LAB_WITHOUT_MODEL:-} != true ]]; then
 3. Stop this Codespace and open it again: only then it can see the new secret.
 Never paste the key into a file here."
 fi
-# A Codespace that was stopped comes back without its cluster running: build it again
-if [[ -e $LAB/done/cluster ]] && ! kubectl get --raw /readyz > /dev/null 2>&1; then
-  echo "The cluster from last time doesn't run any more: building it again."
-  rm -f "$LAB"/done/* "$LAB"/*.pid
+# A Codespace that was stopped and opened again: start the cluster, too. If it doesn't come back, build it again
+if [[ -e $LAB/done/cluster ]]; then
+  docker ps --all --quiet --filter label=io.x-k8s.kind.cluster=opspilot | xargs -r docker start > /dev/null || true
+  for _ in $(seq 1 24); do kubectl get --raw /readyz > /dev/null 2>&1 && break; sleep 5; done
+  if ! kubectl get --raw /readyz > /dev/null 2>&1; then
+    echo "The cluster from last time doesn't come back: building it again."
+    rm -f "$LAB"/done/*
+  fi
 fi
 free=$(df --output=avail -BG /var/lib/docker | tail -n 1 | tr -dc 0-9)
 if [[ ! -e $LAB/done/cluster ]] && ((free < 20)); then
@@ -115,7 +122,7 @@ agent() {
     kubectl rollout status --namespace opspilot-agent deployment/agent --timeout 5m
 }
 
-echo "Installing (about 15 minutes; $LAB holds the details):"
+echo "Installing (about 12 minutes; $LAB holds the details):"
 step python       "the shoppers and the tools" python
 step cluster      "Kubernetes, with what runs the databases and the queue" cluster
 step monitoring   "monitoring: Prometheus, logs, traces" deploy/k3s/obs-up.sh
@@ -138,7 +145,7 @@ status() {
   curl -sf -m 5 --retry 3 --retry-delay 2 --retry-connrefused http://localhost:18090/status
 }
 echo
-echo "Everything runs. Shoppers are in the shop, and the detector learns what normal looks like (about 15 minutes)."
+echo "Everything runs. Shoppers are in the shop, and the detector learns what normal looks like (about 20 minutes)."
 echo "Look around meanwhile, but don't break anything yet: $page"
 # It can judge a service once it has 10 minutes of complete data
 for _ in $(seq 1 25); do

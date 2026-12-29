@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The four faults the page has no button for (step 12.9, ADR 0045): only the scenarios marked public have one (ADR 0040).
+# The four faults the page has no button for (step 12.9, ADR 0046): only the scenarios marked public have one (ADR 0040).
 #   .devcontainer/break.sh C09
 # The fault stays in for 30 minutes at most. OpsPilot's plan is answered on the page, as for any other. Ctrl+C takes the
 # fault out at once. Needs .devcontainer/start.sh to be through, and no other fault in the shop.
@@ -16,12 +16,19 @@ case $id in
      exit 1 ;;
 esac
 
+# One fault at a time: the button's own service refuses a second one, but it knows nothing of this script
+if curl -sf -m 10 http://localhost/api/chaos | jq -e '.run.state | IN("checking", "broken", "recovering")' > /dev/null; then
+  echo "A fault from the page is still in the shop. One at a time: wait until it is out."; exit 1
+fi
+
 # Prometheus through the cluster's API server: the runner reads there whether the fault shows
-kubectl proxy --port 8001 > /dev/null 2>&1 &
+kubectl proxy --port 18001 > /dev/null 2>&1 &
 proxy=$!
 trap 'kill $proxy 2> /dev/null || true' EXIT
-prometheus=http://localhost:8001/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy
-curl -sf --retry 15 --retry-delay 1 --retry-all-errors "$prometheus/-/ready" > /dev/null
+prometheus=http://localhost:18001/api/v1/namespaces/opspilot-obs/services/obs-kube-prometheus-stack-prometheus:9090/proxy
+if ! curl -sf --retry 15 --retry-delay 1 --retry-all-errors "$prometheus/-/ready" > /dev/null; then
+  echo "The monitoring doesn't answer. Is .devcontainer/start.sh through?"; exit 1
+fi
 
 DEMO_USERS_PASSWORD=$(grep '^DEMO_USERS_PASSWORD=' ../deploy/docker/.env | cut -d= -f2-)
 export DEMO_USERS_PASSWORD
