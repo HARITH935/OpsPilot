@@ -344,6 +344,21 @@ test('an order with the keyboard alone', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desk gear, fast')
 })
 
+// Both are white: where they touch, the buttons lose their edge. With the pause button, which only less motion hides
+test('on a phone the buttons of the slides stand clear of the desk in the picture', async ({ page }) => {
+  await page.goto('shop/')
+  const buttons = page.getByRole('region', { name: 'In the shop now' }).getByRole('button', { name: 'Previous slide' }).locator('..')
+  for (const width of [320, 360, 390, 430, 600]) {
+    await page.setViewportSize({ width, height: 740 })
+    const drawn = await buttons.evaluate((pill) => {
+      const { right, top, bottom } = pill.getBoundingClientRect()
+      const beside = [top, (top + bottom) / 2, bottom - 1].flatMap((y) => document.elementsFromPoint(right + 6, y))
+      return beside.filter((each) => each instanceof SVGElement && !(each instanceof SVGSVGElement)).length // the whole picture is an empty box
+    })
+    expect(drawn, `at ${String(width)} px`).toBe(0)
+  }
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, contextOptions: { reducedMotion: 'reduce' } })
 
