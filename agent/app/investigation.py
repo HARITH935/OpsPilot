@@ -244,6 +244,7 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
         "look_evidence": len(state.evidence),
         "look_tokens": state.token_usage,
         "look_cause": cause,
+        "came_back": healed(state),  # every later look is started by an alarm, whatever its cause is called (ADR 0045)
         "probes": 0,
         "next_check": "",
         "alternative": "",

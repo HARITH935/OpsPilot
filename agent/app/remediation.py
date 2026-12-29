@@ -8,7 +8,8 @@ anyone can recompute by hand. The same diagnosis always gives the same plan, it 
 pin every row. The model's work stays in the diagnosis; what to DO about a diagnosis is policy.
 
 Two facts come before the table (ADR 0043, app/facts.py): a dependency that is switched off is switched on again,
-and trouble that began with a new revision is undone first; the lasting fix follows when the shop is healthy.
+and trouble that began with a new revision is undone first; the lasting fix follows when the shop is healthy. "It
+healed by itself" doesn't stop that once the alarms have come back after an earlier look said so (ADR 0045).
 
 `human_approval` pauses the incident's thread with LangGraph's `interrupt()`: the checkpoint keeps the question until
 an admin answers (POST /api/incidents/{id}/approve|reject) or a newer look replaces the plan. Nothing here changes the
@@ -104,10 +105,15 @@ def score(rule: Rule, root: Hypothesis, blast_radius: list[str]) -> tuple[Risk, 
 
 
 def propose(
-    root: Hypothesis, blast_radius: list[str], down: Sequence[str] = (), rollout: Rollout | None = None
+    root: Hypothesis,
+    blast_radius: list[str],
+    down: Sequence[str] = (),
+    rollout: Rollout | None = None,
+    came_back: bool = False,
 ) -> RemediationPlan:
     """The plan for a diagnosis (pure: the same diagnosis and facts, the same plan). `down`: dependencies switched off
-    (facts.stopped); `rollout`: the root service's newest revision, if it is a suspect (facts.fresh_rollout)."""
+    (facts.stopped); `rollout`: the root service's newest revision, if it is a suspect (facts.fresh_rollout);
+    `came_back`: the look before said "healed by itself", and alarms came after it (state.came_back)."""
     rule = RULES.get(root.category)
     if rule is None:  # the reasoning step only allows known categories; a new one without a rule must not guess
         return RemediationPlan(
@@ -123,6 +129,12 @@ def propose(
     elif rollout is not None and root.category in UNDO_FIRST:
         rule = Rule(
             "ROLLBACK_DEPLOYMENT", 2, f"{_began(rollout)}: undo it first. The lasting fix comes after: {rule.why}"
+        )
+    elif rollout is not None and root.category == "transient" and came_back:
+        rule = Rule(
+            "ROLLBACK_DEPLOYMENT",
+            2,
+            f"called healed by itself for the second time, but alarms came in between; {_began(rollout)}: undo it",
         )
     risk, why = score(rule, root, blast_radius)
     reasons = f" ({', '.join(why)})" if why else ""
@@ -163,7 +175,7 @@ def make_plan(state: IncidentState, runtime: Runtime[Context]) -> dict[str, Any]
     if state.status != "diagnosed" or root is None:
         return _step(runtime, "plan", "no plan: escalated to a human", plan=None, approval=None)
     radius = state.blast_radius or state.affected_services
-    plan = propose(root, radius, stopped(state), fresh_rollout(state, root.root_service))
+    plan = propose(root, radius, stopped(state), fresh_rollout(state, root.root_service), state.came_back)
     decided = state.plan is not None and plan_id(state.plan) == plan_id(plan) and state.approval in DECISIONS
     approval = state.approval if decided else ("pending" if needs_approval(plan) else None)
     if plan.action == "NO_ACTION":

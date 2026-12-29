@@ -46,7 +46,8 @@ after 10 minutes.
   the postmortem still names the wrong kind.
 - **C03 is kinder in the lab than in life.** Our old revision creates the dropped index again when it starts (ADR 0020). A
   normal Flyway migration doesn't, and there the recovery check would hand it to a human.
-- **Not solved:** a wrong service, or "it healed by itself" while the fault goes on (C03's most common answer).
+- **Not solved:** a wrong service, or "it healed by itself" while the fault goes on (C03's most common answer; since
+  [ADR 0045](0045-healed-and-back-again.md) believed only once).
 - **A Deployment at 0 pods is not covered.** Its autoscaler is off at 0, so the executor's scale (the autoscaler's floor)
   wouldn't start it.
 - **Not shown on a cluster yet.** The unit tests cover the rules; a run with the model on spends Gemini quota and is asked

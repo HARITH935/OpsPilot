@@ -162,6 +162,8 @@ class IncidentState(BaseModel):
     look_evidence: int = 0  # how many evidence items came before the latest look (earlier looks', shown in short)
     look_tokens: int = 0  # token_usage when the latest look began: its token budget counts from here (9.8, ADR 0030)
     look_cause: LookCause | None = None  # why the latest look began (9.8): one after "transient" is told so
+    # The look before the latest one concluded "transient" (healed by itself), and yet alarms came (ADR 0045)
+    came_back: bool = False
     concluded: list[str] = []  # each finished look's conclusion, oldest first: what a later look is told
     # 9.9, ADR 0035: the alarmed signals still out of normal at the latest look's moment (app/signals.py); while
     # there is one, the model isn't offered "transient"

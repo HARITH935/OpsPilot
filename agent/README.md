@@ -42,6 +42,8 @@ more if they fail, and a passed fix becomes a pull request that only a human mer
 ([ADR 0043](../docs/adr/0043-repair-first.md)): a new revision that went out just before the alarms is rolled back before
 anything else, and a dependency scaled to 0 is brought back. On 2026-12-29 ([results](results/remediate-2026-12-29/README.md))
 C09 was repaired that way on a cluster; C07's rollback was planned but not answered, as the fault was too weak to show.
+"It healed by itself" is believed once: said again after the alarms came back, the new revision is undone too
+([ADR 0045](../docs/adr/0045-healed-and-back-again.md)).
 
 ```
 opspilot.incidents ──► consumer ──► store: which incident? ──► LangGraph ──► checkpoint (Postgres)
