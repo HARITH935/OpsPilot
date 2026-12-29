@@ -5,7 +5,9 @@
 - `fresh_rollout()`: a service's newest revision, if it went out shortly before the alarms. Undoing it is the quickest
   way back to a healthy shop, whatever exactly is wrong in it.
 
-Both read only the newest look's evidence: an earlier look's describes an earlier moment.
+Both read only the newest look's evidence: an earlier look's describes an earlier moment. Unless it is the same moment:
+two services alarming in one detector poll start two looks at it, and the second one's answers are left out as already
+there (state.add_evidence). In C02 on 2026-12-29 that hid the new revision from the second look's plan.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.investigation import ref_of
 from app.state import IncidentState
 
 FRESH = timedelta(minutes=15)  # how long before the first alarm a rollout may have begun and still be suspected
@@ -67,8 +70,11 @@ def fresh_rollout(state: IncidentState, service: str) -> Rollout | None:
 
 def _answers(state: IncidentState, asked: str) -> Iterator[dict[str, Any]]:
     """The tools' answers in the newest look to questions containing `asked`; one that isn't JSON is skipped."""
-    for item in state.evidence[state.look_evidence :]:
+    for n, item in enumerate(state.evidence):
         if asked not in item.query:
+            continue
+        same_moment = state.look_at is not None and item.data_ref == ref_of(item.source, item.query, state.look_at)
+        if n < state.look_evidence and not same_moment:
             continue
         try:
             data = json.loads(item.detail)

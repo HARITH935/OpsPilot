@@ -1,0 +1,90 @@
+{
+  "grades": [
+    {
+      "id": "C08",
+      "root_service": "inventory-service",
+      "category": "resource_saturation",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "inventory-service",
+      "alert_seconds": 74.3,
+      "incident": "ac83304a-1016-40c8-8929-391a471a05be",
+      "opened_before": true,
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": false,
+      "seconds_to_conclusion": null,
+      "tokens": 287478,
+      "probes": 3
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "ac83304a-1016-40c8-8929-391a471a05be",
+      "first_alert": "2026-12-29T12:26:17.207399Z",
+      "services": [
+        "api-gateway",
+        "order-service",
+        "payment-service",
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C08",
+      "tokens": 287478,
+      "probes": 3
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "e074f327-53cd-40b9-9d60-fc8fd4ead9a9",
+      "first_alert": "2026-12-29T13:07:47.267605Z",
+      "services": [
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "api-gateway",
+        "category": "resource_saturation",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C08",
+      "tokens": 74781,
+      "probes": 2
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 0,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 2,
+    "false_alarm_incidents": 0,
+    "tokens": 362259,
+    "model_calls": 18,
+    "citations": 13,
+    "citations_found": 13
+  }
+}

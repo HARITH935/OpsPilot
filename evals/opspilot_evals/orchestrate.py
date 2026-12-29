@@ -36,6 +36,7 @@ WORKFLOW = "chaos.yml"
 RUNS_PER_CONFIG = 5  # clean runs wanted per setting
 RUNS_APPROVED = 10  # started in all, the ones the quota cut short included; more needs a new yes
 GEMINI_DAY = ZoneInfo("America/Los_Angeles")  # the free quota's day starts at midnight there
+BY_HAND = "run/"  # chaos runs with the model on that aren't the benchmark's are started from branches named like this
 
 
 def real_gh(args: list[str]) -> str:
@@ -96,6 +97,19 @@ def _gemini_day(created_at: str) -> date:
     return datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(GEMINI_DAY).date()
 
 
+def _by_hand_today(now: datetime, gh: Gh) -> list[str]:
+    """The branches of other runs that took from today's free quota: what is left may not carry a benchmark run."""
+    listed = gh(
+        ["run", "list", "--workflow", WORKFLOW, "--event", "workflow_dispatch"]
+        + ["--limit", "50", "--json", "headBranch,createdAt"]
+    )
+    today = now.astimezone(GEMINI_DAY).date()
+    runs = json.loads(listed or "[]")
+    return [
+        r["headBranch"] for r in runs if r["headBranch"].startswith(BY_HAND) and _gemini_day(r["createdAt"]) == today
+    ]
+
+
 def _is_clean(run_id: str, config: str, gh: Gh) -> bool:
     """A finished run that counts: it was graded, and no incident was cut short by the free quota."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -107,8 +121,8 @@ def _is_clean(run_id: str, config: str, gh: Gh) -> bool:
 
 
 def next_run(go: bool, now: datetime, gh: Gh = real_gh) -> str:
-    """Today's benchmark run, if one is due: one per Gemini day, RUNS_APPROVED in all, and the setting with fewer clean
-    runs first. Says what it did, or why it did nothing."""
+    """Today's benchmark run, if one is due: one per Gemini day and none on a day whose quota other runs took from,
+    RUNS_APPROVED in all, and the setting with fewer clean runs first. Says what it did, or why it did nothing."""
     runs: dict[str, list[dict[str, Any]]] = {}
     for config in CONFIGS:
         listed = gh(
@@ -123,6 +137,8 @@ def next_run(go: bool, now: datetime, gh: Gh = real_gh) -> str:
         return f"nothing started: all {RUNS_APPROVED} approved runs have been made"
     if any(_gemini_day(run["createdAt"]) == now.astimezone(GEMINI_DAY).date() for run in started):
         return "nothing started: today's free quota already went into a benchmark run"
+    if others := _by_hand_today(now, gh):
+        return f"nothing started: other runs took from today's free quota ({', '.join(others)})"
     clean = {config: sum(_is_clean(str(r["databaseId"]), config, gh) for r in runs[config]) for config in CONFIGS}
     so_far = ", ".join(f"{config} {clean[config]} clean of {len(runs[config])}" for config in CONFIGS)
     missing = [config for config in CONFIGS if clean[config] < RUNS_PER_CONFIG]

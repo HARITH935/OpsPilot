@@ -1,0 +1,110 @@
+{
+  "grades": [
+    {
+      "id": "C06",
+      "root_service": "order-service",
+      "category": "misconfigured_pool",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "payment-service",
+      "alert_seconds": 69.1,
+      "incident": "7099677f-00e6-4a25-8cfb-c4112926e1c8",
+      "opened_before": true,
+      "status": "resolved",
+      "answer": {
+        "service": "order-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 161.1,
+      "tokens": 173899,
+      "probes": 2
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "3c88802a-321a-4c74-ba34-dde164007703",
+      "first_alert": "2026-12-29T12:25:47.980323Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "resource_saturation",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 79873,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "7099677f-00e6-4a25-8cfb-c4112926e1c8",
+      "first_alert": "2026-12-29T12:33:32.540355Z",
+      "services": [
+        "inventory-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "resolved",
+      "answer": {
+        "service": "order-service",
+        "category": "config_error",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C06",
+      "tokens": 173899,
+      "probes": 2
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "7ab3e666-a865-4729-9221-18da6dab9010",
+      "first_alert": "2026-12-29T12:43:32.455033Z",
+      "services": [
+        "payment-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "config_error",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C06",
+      "tokens": 58410,
+      "probes": 1
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 1,
+    "tokens": 312182,
+    "model_calls": 16,
+    "citations": 24,
+    "citations_found": 24
+  }
+}
