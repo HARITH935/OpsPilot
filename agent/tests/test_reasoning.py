@@ -447,8 +447,10 @@ def test_a_look_knows_whether_the_one_before_called_it_healed() -> None:
     service's alarm comes after "transient" just as well."""
     assert alarms(Scripted(*look("transient")), 0).came_back is False
     assert alarms(Scripted(*look("transient"), *look("transient")), 0, 120).came_back is True
-    three = Scripted(*look("transient"), *look("faulty_release"), *look("transient"))
-    assert alarms(three, 0, 120, 420).came_back is False  # only the look just before counts
+    other_first = Scripted(*look("faulty_release"), *look("transient"))
+    assert alarms(other_first, 0, 300).came_back is False  # nothing was called healed before this look
+    between = Scripted(*look("transient"), *look("faulty_release"), *look("transient"))
+    assert alarms(between, 0, 120, 420).came_back is True  # another conclusion in between doesn't undo the first (C03)
 
     graph, model = build_graph(InMemorySaver(serde=serializer())), Scripted(*look("transient"), *look("transient"))
     llm = Guarded(model, MemoryLedger())

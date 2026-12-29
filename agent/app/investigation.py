@@ -244,7 +244,9 @@ def dependency_analysis(state: IncidentState, runtime: Runtime[Context]) -> dict
         "look_evidence": len(state.evidence),
         "look_tokens": state.token_usage,
         "look_cause": cause,
-        "came_back": healed(state),  # every later look is started by an alarm, whatever its cause is called (ADR 0045)
+        # Every later look is started by an alarm, whatever its cause is called (ADR 0045). Once true it stays: in C03
+        # on 2026-12-29 the looks said "transient", "resource_saturation", "transient"
+        "came_back": state.came_back or healed(state),
         "probes": 0,
         "next_check": "",
         "alternative": "",

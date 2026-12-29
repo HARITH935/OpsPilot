@@ -113,7 +113,7 @@ def propose(
 ) -> RemediationPlan:
     """The plan for a diagnosis (pure: the same diagnosis and facts, the same plan). `down`: dependencies switched off
     (facts.stopped); `rollout`: the root service's newest revision, if it is a suspect (facts.fresh_rollout);
-    `came_back`: the look before said "healed by itself", and alarms came after it (state.came_back)."""
+    `came_back`: an earlier look said "healed by itself", and alarms came after it (state.came_back)."""
     rule = RULES.get(root.category)
     if rule is None:  # the reasoning step only allows known categories; a new one without a rule must not guess
         return RemediationPlan(
