@@ -467,17 +467,21 @@ def _done(step: str, evidence: list[Evidence], runtime: Runtime[Context]) -> dic
     }
 
 
+def ref_of(source: Source, query: str, anchor: datetime) -> str:
+    """An item's id, from the question and the moment the look examines: a replay of the look gets the same."""
+    return f"{source}:{hashlib.sha1(f'{query}@{iso(anchor)}'.encode()).hexdigest()[:8]}"
+
+
 def evidence_of(
     source: Source, answer: ToolAnswer, anchor: datetime, summary: str, timestamp: datetime | None = None
 ) -> Evidence:
     """`anchor`: the alert's moment the round looks at; `timestamp`: when the data is from, if not that (Kubernetes and
-    GitHub answer for "now"). The id comes from the question and the anchor: a replay of the round gets the same."""
-    digest = hashlib.sha1(f"{answer.query}@{iso(anchor)}".encode()).hexdigest()[:8]
+    GitHub answer for "now")."""
     return Evidence(
         source=source,
         summary=summary if answer.ok else f"no answer: {answer.text[:200]}",
         query=answer.query,
-        data_ref=f"{source}:{digest}",
+        data_ref=ref_of(source, answer.query, anchor),
         timestamp=timestamp or anchor,
         detail=answer.text,
     )

@@ -16,10 +16,10 @@ from test_remediation import INCIDENT, SCENARIOS, claim, scenario_truths
 from app.comparison import MEASURES
 from app.facts import Rollout, fresh_rollout, stopped
 from app.graph import build_graph, config, current, serializer
-from app.investigation import Context
+from app.investigation import Context, ref_of
 from app.reasoning import _categories, categories_for
 from app.remediation import propose
-from app.state import Evidence, IncidentState
+from app.state import Evidence, IncidentState, add_evidence
 from mcp_servers import kubernetes
 from mcp_servers.common import Replay
 
@@ -85,6 +85,21 @@ def test_only_the_newest_look_counts() -> None:
     """Redis was off at the first look and is back at the second."""
     assert stopped(incident(pods_wanted(0, 1), look_evidence=1)) == []
     assert fresh_rollout(incident(history(), look_evidence=1), SERVICE) is None
+
+
+def test_a_second_look_at_the_same_moment_still_knows_the_facts() -> None:
+    """C02 on 2026-12-29: inventory-service alarmed in the same poll as the first look's alerts. The second look asked
+    the same questions about the same moment, its answers were left out as already there, and the plan was a scale."""
+
+    def seen_at(asked: Evidence) -> Evidence:
+        return asked.model_copy(update={"data_ref": ref_of(asked.source, asked.query, T0)})
+
+    first = [seen_at(history()), seen_at(pods_wanted(0, 1))]
+    again = incident(*add_evidence(first, first), look_evidence=2, look_at=T0)
+    assert fresh_rollout(again, SERVICE) == Rollout(SERVICE, 4, 2) and stopped(again) == ["redis"]
+
+    later = incident(*first, look_evidence=2, look_at=T0 + timedelta(minutes=5))
+    assert fresh_rollout(later, SERVICE) is None and stopped(later) == []  # an earlier moment's answers
 
 
 @pytest.mark.parametrize("category", ["dependency_down", "code_bug", "config_error"])
