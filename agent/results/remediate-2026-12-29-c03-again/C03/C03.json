@@ -1,0 +1,47 @@
+{
+  "id": "C03",
+  "root_service": "order-service",
+  "category": "missing_index",
+  "passed": true,
+  "started_at": "2026-12-29T13:35:38+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 420.0,
+  "injected_at": "2026-12-29T13:47:39+00:00",
+  "signal_before": 0.002055208,
+  "pods_before": {
+    "order-service": 1
+  },
+  "signal_value": 0.029081906423180693,
+  "seconds_to_signal": 50.1,
+  "signal_during": [
+    0.022219891281124497,
+    0.02041227925000001,
+    0.021561829166666664,
+    0.01672284528888889,
+    0.01789569699999998,
+    0.016724787100000003,
+    0.016441671039999998,
+    0.020272469124999987,
+    0.010411118547946666,
+    0.0033825215697233474,
+    0.0032855359999999978,
+    0.0031107734999999983,
+    0.0023651201666666666,
+    0.0020846679642857135
+  ],
+  "reverted_at": "2026-12-29T13:55:29+00:00",
+  "seconds_to_recover": 1.0,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": {
+    "incident_id": "52387d1e-e84b-4668-a0e4-b655bcecd49e",
+    "plan": "ROLLBACK_DEPLOYMENT order-service",
+    "seconds_to_approval": 260.3,
+    "rejected": [],
+    "status": "resolved",
+    "recovered": true,
+    "verdict": "recovered: healthy for 3 min: order-service 1 of 1 pods ready; SLOs met by api-gateway, inventory-service, order-service, payment-service; no consumer more than 50 messages behind",
+    "seconds_to_verdict": 470.5,
+    "pull_request": null
+  }
+}
