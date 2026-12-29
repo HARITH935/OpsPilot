@@ -4,6 +4,9 @@ Two small tables in the agent's database, next to LangGraph's checkpoint tables:
 - agent_incidents: each incident's first and latest alert time, to find the one an alert joins;
 - agent_alerts: alert (eventId) → incident, so a redelivered alert lands in the same incident again.
 
+An incident that has used its looks and said "healed by itself" doesn't take a later alarm: that one opens a new
+incident, which can be looked at (ADR 0046). Once in a row: the new one (`follows`) keeps all its alarms.
+
 The LangGraph state holds everything else. These tables exist because "find the incident whose alerts span 09:25–09:31"
 is a database question, while a checkpoint is one blob per incident that can't be searched.
 
@@ -21,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
+from app.investigation import used_up_at
 from app.state import Alert, IncidentState
 from app.triage import DEDUP_WINDOW, joins
 
@@ -41,6 +45,9 @@ SCHEMA = (
     "ALTER TABLE agent_incidents ADD COLUMN IF NOT EXISTS root_cause text",
     "ALTER TABLE agent_incidents ADD COLUMN IF NOT EXISTS resolved_at timestamptz",
     "ALTER TABLE agent_incidents ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now()",
+    # ADR 0046: the moment after which an alarm no longer joins, and the used-up incident this one was opened after
+    "ALTER TABLE agent_incidents ADD COLUMN IF NOT EXISTS used_up_at timestamptz",
+    "ALTER TABLE agent_incidents ADD COLUMN IF NOT EXISTS follows text",
     # Newest first, the id breaking ties: the order of the list and of its cursor
     "CREATE INDEX IF NOT EXISTS agent_incidents_listing ON agent_incidents (first_alert_at DESC, incident_id DESC)",
     """CREATE TABLE IF NOT EXISTS agent_alerts (
@@ -116,13 +123,20 @@ class Cursor:
 
 
 def facts_of(state: IncidentState) -> dict[str, object]:
-    """What `record` copies out of an incident's state into its row (both stores use the same four facts)."""
+    """What `record` copies out of an incident's state into its row (both stores use the same facts)."""
     return {
         "status": state.status,
         "severity": state.severity,
         "services": list(state.affected_services),
         "root_cause": state.root_cause.statement if state.root_cause else None,
+        "used_up_at": used_up_at(state),
     }
+
+
+def takes(alert: Alert, used_up: datetime | None, follows: str | None) -> bool:
+    """Does an incident in reach still take this alert? Not if its looks are used up and the alert is about a later
+    moment, unless it was itself opened that way: endless false alarms must not open incident after incident."""
+    return used_up is None or follows is not None or alert.payload.window_end <= used_up
 
 
 class Store(Protocol):
@@ -165,7 +179,8 @@ class PostgresStore:
             conn.execute(
                 """UPDATE agent_incidents
                    SET status = %(status)s::text, severity = %(severity)s::text, services = %(services)s::text[],
-                       root_cause = %(root_cause)s::text, updated_at = %(now)s,
+                       root_cause = %(root_cause)s::text, used_up_at = %(used_up_at)s::timestamptz,
+                       updated_at = %(now)s,
                        resolved_at = CASE WHEN %(status)s::text = 'resolved' THEN coalesce(resolved_at, %(now)s) END
                    WHERE incident_id = %(id)s""",
                 {**facts_of(state), "now": now, "id": state.incident_id},
@@ -217,12 +232,13 @@ class PostgresStore:
             if row:  # seen before (Kafka redelivered it): the same incident as the first time
                 return _first(row), False
             row = conn.execute(
-                """SELECT incident_id FROM agent_incidents
+                """SELECT incident_id, used_up_at, follows FROM agent_incidents
                    WHERE first_alert_at - %(window)s <= %(at)s AND %(at)s <= last_alert_at + %(window)s
                    ORDER BY last_alert_at DESC LIMIT 1""",
                 {"at": at, "window": DEDUP_WINDOW},
             ).fetchone()
-            if row:
+            before = _first(row) if row else None
+            if row and takes(alert, row["used_up_at"], row["follows"]):
                 incident_id, created = _first(row), False
                 conn.execute(
                     """UPDATE agent_incidents SET first_alert_at = least(first_alert_at, %(at)s),
@@ -232,9 +248,9 @@ class PostgresStore:
             else:
                 incident_id, created = alert.payload.incident_id, True
                 conn.execute(
-                    """INSERT INTO agent_incidents (incident_id, first_alert_at, last_alert_at)
-                       VALUES (%(id)s, %(at)s, %(at)s)""",
-                    {"id": incident_id, "at": at},
+                    """INSERT INTO agent_incidents (incident_id, first_alert_at, last_alert_at, follows)
+                       VALUES (%(id)s, %(at)s, %(at)s, %(follows)s::text)""",
+                    {"id": incident_id, "at": at, "follows": before},
                 )
             conn.execute(
                 "INSERT INTO agent_alerts (event_id, incident_id) VALUES (%s, %s)", (alert.event_id, incident_id)
@@ -273,6 +289,7 @@ class MemoryStore:
     alerts: dict[str, str] = field(default_factory=dict)  # eventId → incident id
     facts: dict[str, dict[str, object]] = field(default_factory=dict)  # id → what `record` copied from its state
     stamps: dict[str, tuple[datetime, datetime | None]] = field(default_factory=dict)  # id → updated, resolved
+    follows: dict[str, str] = field(default_factory=dict)  # id → the used-up incident it was opened after (ADR 0046)
 
     def setup(self) -> None:
         pass
@@ -285,14 +302,18 @@ class MemoryStore:
             return self.alerts[alert.event_id], False
         at = alert.occurred_at
         near = [(last, iid) for iid, (first, last) in self.incidents.items() if joins(alert, first, last)]
-        if near:
-            _, incident_id = max(near)
+        before = max(near)[1] if near else None
+        used_up = self.facts.get(before, {}).get("used_up_at") if before else None
+        if before and takes(alert, used_up, self.follows.get(before)):  # type: ignore[arg-type]
+            incident_id = before
             first, last = self.incidents[incident_id]
             self.incidents[incident_id] = (min(first, at), max(last, at))
             created = False
         else:
             incident_id, created = alert.payload.incident_id, True
             self.incidents[incident_id] = (at, at)
+            if before:
+                self.follows[incident_id] = before
         self.alerts[alert.event_id] = incident_id
         return incident_id, created
 

@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 from conftest import T0, make_alert
 
-from app.state import IncidentState
+from app.state import Hypothesis, IncidentState, RemediationPlan
 from app.store import Cursor, IncidentFilter, MemoryStore, PostgresStore, Store
 
 POSTGRES = os.environ.get("AGENT_TEST_POSTGRES") == "1"
@@ -73,6 +73,81 @@ def test_with_two_incidents_in_reach_the_most_recent_one_wins(store: Store) -> N
     store.assign(make_alert("b", at=timedelta(minutes=8)))  # 8 min later: its own incident
     # 4 min: within 5 min of both; it joins the one whose latest alert is more recent
     assert store.assign(make_alert("c", at=timedelta(minutes=4))) == ("det-b", False)
+
+
+# ── An incident whose looks are used up (ADR 0046) ───────────────────────────────────────────────────────────────────
+def called(category: str) -> Hypothesis:
+    return Hypothesis(
+        id="h1",
+        statement="s",
+        root_service="order-service",
+        category=category,
+        confidence=0.9,
+        supporting=[],
+        contradicting=[],
+    )
+
+
+def healed_three_times(store: Store, incident_id: str, minutes: int, **changes: object) -> None:
+    """Records an incident whose third and last look, at this minute, said "healed by itself": nothing to do."""
+    state = IncidentState(
+        incident_id=incident_id,
+        status="diagnosed",
+        root_cause=called("transient"),
+        looks=3,
+        look_at=T0 + timedelta(minutes=minutes),
+        concluded=["look 1", "look 2", "look 3"],
+        plan=RemediationPlan(action="NO_ACTION", target="order-service", params={}, risk="low", rationale="r"),
+    )
+    store.record(state.model_copy(update=changes), T0 + timedelta(minutes=minutes, seconds=20))
+
+
+def test_an_alarm_after_the_looks_are_used_up_opens_a_new_incident(store: Store) -> None:
+    """C08 on 2026-12-29: false alarms had used the three looks, the fault alarmed 1.6 min later, and nobody looked."""
+    store.assign(make_alert("e1"))
+    store.assign(make_alert("e2", at=timedelta(minutes=4)))
+    healed_three_times(store, "det-e1", minutes=8)
+    # Another service's alarm about the moment that look examined is part of what it judged
+    assert store.assign(make_alert("same", "payment-service", at=timedelta(minutes=8))) == ("det-e1", False)
+    assert store.assign(make_alert("fault", at=timedelta(minutes=8, seconds=15))) == ("det-fault", True)
+    assert store.assign(make_alert("next", "api-gateway", at=timedelta(minutes=10))) == ("det-fault", False)
+    assert store.assign(make_alert("fault", at=timedelta(minutes=8, seconds=15))) == ("det-fault", False)  # redelivered
+    old = store.get_summary("det-e1")
+    assert old is not None and old.last_alert_at == T0 + timedelta(minutes=8)  # the new alarms aren't counted there
+
+
+def test_only_one_new_incident_in_a_row(store: Store) -> None:
+    """Endless false alarms must not open incident after incident: each may cost three looks of the free quota."""
+    store.assign(make_alert("e1"))
+    healed_three_times(store, "det-e1", minutes=4)
+    assert store.assign(make_alert("e2", at=timedelta(minutes=5))) == ("det-e2", True)
+    healed_three_times(store, "det-e2", minutes=9)
+    assert store.assign(make_alert("e3", at=timedelta(minutes=10))) == ("det-e2", False)
+    # Five quiet minutes later it is new trouble, as always, and that incident starts afresh
+    assert store.assign(make_alert("e4", at=timedelta(minutes=16))) == ("det-e4", True)
+    healed_three_times(store, "det-e4", minutes=20)
+    assert store.assign(make_alert("e5", at=timedelta(minutes=20, seconds=30))) == ("det-e5", True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"looks": 2, "concluded": ["look 1", "look 2"]},  # it can still look itself
+        {"looks": 3, "concluded": ["look 1", "look 2"]},  # its last look is not finished
+        {"status": "escalated", "root_cause": None},  # a human has it
+        {"status": "resolved"},
+        {"root_cause": called("code_bug")},
+        {  # "healed by itself" said twice about a new revision (ADR 0045): a repair waits, its alarms belong here
+            "plan": RemediationPlan(
+                action="ROLLBACK_DEPLOYMENT", target="order-service", params={}, risk="high", rationale="r"
+            )
+        },
+    ],
+)
+def test_any_other_incident_keeps_its_alarms(store: Store, changes: dict[str, object]) -> None:
+    store.assign(make_alert("e1"))
+    healed_three_times(store, "det-e1", minutes=4, **changes)
+    assert store.assign(make_alert("e2", at=timedelta(minutes=5))) == ("det-e1", False)
 
 
 # ── The read model (12.2): one summary row per incident, for the list and its filters ───────────────────────────────
