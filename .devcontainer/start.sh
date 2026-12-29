@@ -20,6 +20,7 @@ number=0
 unset GITHUB_TOKEN GH_TOKEN EXECUTOR_GITHUB_TOKEN
 
 stop() { printf '\n%s\n' "$*" >&2; exit 1; }
+trap 'stop "Something unforeseen failed: line $LINENO of start.sh, $BASH_COMMAND"' ERR   # never without a word
 clock() { date +%H:%M; }
 
 # running <name> <word>: does the program with this name still run? After a restart of the machine its number can belong

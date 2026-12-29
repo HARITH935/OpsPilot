@@ -3,7 +3,7 @@
 # Twenty of them, because "Consumer lag" (C07) needs that many: the orders of fewer can still be read in time.
 # Locust ends when nobody can log in, as right after a Codespace was opened again. So: wait for the shop, shop, repeat.
 set -uo pipefail
-cd "$(dirname "$0")/../loadgen"
+cd "$(dirname "$0")/../loadgen" || exit 1
 while true; do
   # For two faults break.sh brings its own shoppers. These stay away as long as that file is there
   if [[ ! -e $HOME/opspilot-lab/own-shoppers ]] && curl -sf -m 5 'http://localhost/api/products?size=1' > /dev/null; then
