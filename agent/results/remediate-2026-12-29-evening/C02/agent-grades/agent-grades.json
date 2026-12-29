@@ -1,0 +1,133 @@
+{
+  "grades": [
+    {
+      "id": "C02",
+      "root_service": "inventory-service",
+      "category": "code_bug",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "api-gateway",
+      "alert_seconds": 292.2,
+      "incident": "298eef97-1989-4c1a-9799-24ebb76a9846",
+      "opened_before": false,
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.8,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": true,
+      "seconds_to_conclusion": 466.1,
+      "tokens": 74308,
+      "probes": 1
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "c5308b78-b7d2-4cfe-a5fa-de8870d11b76",
+      "first_alert": "2026-12-29T12:10:47.287041Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.8,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 74694,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "45d968b2-637c-4d74-8df1-634995c8d93c",
+      "first_alert": "2026-12-29T12:16:32.144674Z",
+      "services": [
+        "payment-service",
+        "inventory-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 62963,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "298eef97-1989-4c1a-9799-24ebb76a9846",
+      "first_alert": "2026-12-29T12:24:02.154175Z",
+      "services": [
+        "api-gateway",
+        "payment-service",
+        "order-service"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "inventory-service",
+        "category": "transient",
+        "confidence": 0.8,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 74308,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "052e6219-fcd4-4a62-852d-6b49ab8995d6",
+      "first_alert": "2026-12-29T12:30:47.258641Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "resolved",
+      "answer": {
+        "service": "inventory-service",
+        "category": "resource_saturation",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C02",
+      "tokens": 246769,
+      "probes": 3
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 1,
+    "escalated_guess_right": 0,
+    "opened_before": 0,
+    "median_seconds_to_conclusion": null,
+    "incidents": 4,
+    "false_alarm_incidents": 2,
+    "tokens": 458734,
+    "model_calls": 24,
+    "citations": 48,
+    "citations_found": 48
+  }
+}

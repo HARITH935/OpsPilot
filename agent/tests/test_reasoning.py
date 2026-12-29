@@ -442,6 +442,24 @@ def test_an_alarm_after_a_transient_conclusion_gets_a_look_and_is_told_why() -> 
     assert analyses[1].startswith('look 2, because an alarm after look 1 concluded "transient": ')
 
 
+def test_a_look_knows_whether_the_one_before_called_it_healed() -> None:
+    """ADR 0045: what the plan needs to stop believing "healed by itself". Also when the look has another cause: a new
+    service's alarm comes after "transient" just as well."""
+    assert alarms(Scripted(*look("transient")), 0).came_back is False
+    assert alarms(Scripted(*look("transient"), *look("transient")), 0, 120).came_back is True
+    other_first = Scripted(*look("faulty_release"), *look("transient"))
+    assert alarms(other_first, 0, 300).came_back is False  # nothing was called healed before this look
+    between = Scripted(*look("transient"), *look("faulty_release"), *look("transient"))
+    assert alarms(between, 0, 120, 420).came_back is True  # another conclusion in between doesn't undo the first (C03)
+
+    graph, model = build_graph(InMemorySaver(serde=serializer())), Scripted(*look("transient"), *look("transient"))
+    llm = Guarded(model, MemoryLedger())
+    for n, service in enumerate(("api-gateway", "payment-service")):
+        alert = make_alert(f"e{n}", service=service, features=("error_share_5xx",), at=timedelta(seconds=120 * n))
+        state = run_alert(graph, "inc-1", alert, FakeTools(signal=HEALED), llm)
+    assert state.look_cause == "new_service" and state.came_back is True
+
+
 def test_after_any_other_conclusion_the_same_alarm_waits_for_the_five_minutes() -> None:
     """Only "transient" claims the trouble is over: a diagnosed fault or an escalation is not contradicted by more
     alarms, so they still get the next look from 9.7's rules (a new service, or 5 minutes on)."""

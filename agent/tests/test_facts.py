@@ -1,5 +1,5 @@
-"""The two facts code reads in the evidence (app/facts.py, ADR 0043) and the plans they lead to. The cases where a
-rollback would do harm matter most: an undo, a restart, an old release, a change made after the alarms."""
+"""The two facts code reads in the evidence (app/facts.py, ADR 0043) and the plans they lead to (also ADR 0045). The
+cases where a rollback would do harm matter most: an undo, a restart, an old release, a change made after the alarms."""
 
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ from test_remediation import INCIDENT, SCENARIOS, claim, scenario_truths
 from app.comparison import MEASURES
 from app.facts import Rollout, fresh_rollout, stopped
 from app.graph import build_graph, config, current, serializer
-from app.investigation import Context
+from app.investigation import Context, ref_of
 from app.reasoning import _categories, categories_for
 from app.remediation import propose
-from app.state import Evidence, IncidentState
+from app.state import Evidence, IncidentState, add_evidence
 from mcp_servers import kubernetes
 from mcp_servers.common import Replay
 
@@ -85,6 +85,21 @@ def test_only_the_newest_look_counts() -> None:
     """Redis was off at the first look and is back at the second."""
     assert stopped(incident(pods_wanted(0, 1), look_evidence=1)) == []
     assert fresh_rollout(incident(history(), look_evidence=1), SERVICE) is None
+
+
+def test_a_second_look_at_the_same_moment_still_knows_the_facts() -> None:
+    """C02 on 2026-12-29: inventory-service alarmed in the same poll as the first look's alerts. The second look asked
+    the same questions about the same moment, its answers were left out as already there, and the plan was a scale."""
+
+    def seen_at(asked: Evidence) -> Evidence:
+        return asked.model_copy(update={"data_ref": ref_of(asked.source, asked.query, T0)})
+
+    first = [seen_at(history()), seen_at(pods_wanted(0, 1))]
+    again = incident(*add_evidence(first, first), look_evidence=2, look_at=T0)
+    assert fresh_rollout(again, SERVICE) == Rollout(SERVICE, 4, 2) and stopped(again) == ["redis"]
+
+    later = incident(*first, look_evidence=2, look_at=T0 + timedelta(minutes=5))
+    assert fresh_rollout(later, SERVICE) is None and stopped(later) == []  # an earlier moment's answers
 
 
 @pytest.mark.parametrize("category", ["dependency_down", "code_bug", "config_error"])
@@ -209,7 +224,46 @@ def test_each_scenario_a_new_revision_brings_accepts_the_rollback(
     assert propose(claim(category=category), [], rollout=Rollout("order-service", 4, 2)).action in accepted
 
 
+# ── "It healed by itself", and the alarms came back (ADR 0045) ──────────────────────────────────────────────────────
+def test_a_new_revision_is_undone_when_healed_by_itself_was_wrong_once() -> None:
+    """C03 on 2026-12-21 and 2026-12-25: every look said "transient" while the fault stayed in for 30 minutes."""
+    plan = propose(claim(SERVICE, "transient"), [SERVICE], rollout=Rollout(SERVICE, 4, 2), came_back=True)
+    assert (plan.action, plan.target, plan.params) == ("ROLLBACK_DEPLOYMENT", SERVICE, {"to": "previous_revision"})
+    assert "called healed by itself for the second time, but alarms came in between" in plan.rationale
+    assert f"{SERVICE}'s revision 4 went out 2 min before the first alarm: undo it" in plan.rationale
+
+
+@pytest.mark.parametrize(
+    ("category", "rollout", "came_back"),
+    [
+        ("transient", Rollout(SERVICE, 4, 2), False),  # said for the first time: a release's start may well be a blip
+        ("transient", None, True),  # nothing to undo
+        ("network_latency", Rollout(SERVICE, 4, 2), True),
+        ("external_dependency", Rollout(SERVICE, 4, 2), True),
+    ],
+)
+def test_otherwise_nothing_is_changed(category: str, rollout: Rollout | None, came_back: bool) -> None:
+    assert propose(claim(SERVICE, category), [SERVICE], rollout=rollout, came_back=came_back).action == "NO_ACTION"
+
+
+def test_a_switched_off_dependency_still_comes_first() -> None:
+    plan = propose(claim(SERVICE, "transient"), [SERVICE], ["redis"], Rollout(SERVICE, 4, 2), True)
+    assert (plan.action, plan.target) == ("SCALE_DEPLOYMENT", "redis")
+
+
 # ── Through the real graph ──────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(("came_back", "action"), [(True, "ROLLBACK_DEPLOYMENT"), (False, "NO_ACTION")])
+def test_the_plan_step_knows_that_the_alarms_came_back(came_back: bool, action: str) -> None:
+    graph = build_graph(InMemorySaver(serde=serializer()))
+    values = incident(history(), status="diagnosed", root_cause=claim(SERVICE, "transient"), came_back=came_back)
+    names = ("incident_id", "alerts", "evidence", "status", "root_cause", "came_back")
+    graph.update_state(config(INCIDENT), {n: getattr(values, n) for n in names}, as_node="conclude")
+    graph.invoke(None, config(INCIDENT), context=Context())
+    state = current(graph, INCIDENT)
+    assert state.plan is not None and state.plan.action == action
+    assert state.approval == ("pending" if came_back else None)
+
+
 @pytest.mark.parametrize(
     ("evidence", "action", "target"),
     [
