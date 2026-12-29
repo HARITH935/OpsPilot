@@ -1,0 +1,31 @@
+// A machine that can run the whole lab: a GitHub Codespace (step 12.9, ADR 0045). What to do in it: README.md here.
+{
+  "name": "OpsPilot live lab",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  // The smallest machine it fits on. A free GitHub account has 30 hours of it a month
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "features": {
+    // Docker inside the Codespace; the Kubernetes cluster is one container in it (kind)
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
+      "dockerDashComposeVersion": "none",
+      "disableIp6tables": true // where the machine's Linux has no IPv6 tables, Docker could not make a network
+    }
+  },
+  // GitHub's page for a new Codespace asks for it ("New with options")
+  "secrets": {
+    "GEMINI_API_KEY": {
+      "description": "OpsPilot finds the cause of a fault with Google's Gemini. A free key is enough.",
+      "documentationUrl": "https://aistudio.google.com/apikey"
+    }
+  },
+  // One way in: the Command Center, logged in as the demo admin (door/main.py). GitHub keeps a port private unless
+  // somebody changes that by hand. Leave it so: whoever can open this one is the admin
+  "forwardPorts": [8000],
+  "portsAttributes": { "8000": { "label": "OpsPilot Command Center", "onAutoForward": "silent" } },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postAttachCommand": "cat .devcontainer/welcome.txt",
+  "customizations": {
+    "codespaces": { "openFiles": [".devcontainer/README.md"] },
+    "vscode": { "settings": { "workbench.editorAssociations": { "*.md": "vscode.markdown.preview.editor" } } }
+  }
+}

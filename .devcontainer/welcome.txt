@@ -1,0 +1,7 @@
+
+  OpsPilot live lab: break the shop yourself, and watch OpsPilot repair it.
+
+  Start it with this one command (about 30 minutes, then it says where to click):
+
+      .devcontainer/start.sh
+
