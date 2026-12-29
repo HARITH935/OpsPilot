@@ -10,7 +10,7 @@ import pytest
 from fakes import FakeClock, FakeCluster, FakePrometheus
 
 from opspilot_chaos import scenario
-from opspilot_chaos.live import LiveLab, Refused, Run
+from opspilot_chaos.live import LiveLab, Refused, Repaired, Run
 
 ALL = scenario.load_all()  # the real files: what a visitor could really start
 SWITCH = "CHAOS_ORDER_ERROR_RATE"  # C05's fault, on order-service
@@ -103,6 +103,16 @@ def test_a_slow_network_stays_until_the_time_is_up() -> None:
     shop = Shop(lambda cluster: lambda: 9.0 if cluster.chaos else 1.0)
     shop.start("C04")
     assert shop.clock.t >= 1200 and shop.cluster.chaos == {}
+
+
+def test_a_scaled_down_redis_is_repaired_once_it_has_pods_again() -> None:
+    """C09, from the terminal (break.sh, ADR 0046): not a public scenario, but watched the same way."""
+    cluster = FakeCluster()
+    watch = Repaired(cluster, ALL["C09"])
+    cluster.replica_counts[("StatefulSet", "redis")] = 0
+    assert not watch.check() and not watch.by_somebody
+    cluster.replica_counts[("StatefulSet", "redis")] = 1
+    assert watch.check() and watch.by_somebody
 
 
 def test_one_fault_at_a_time() -> None:
