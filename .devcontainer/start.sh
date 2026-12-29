@@ -70,7 +70,7 @@ fi
 # A Codespace that was stopped comes back without its cluster running: build it again
 if [[ -e $LAB/done/cluster ]] && ! kubectl get --raw /readyz > /dev/null 2>&1; then
   echo "The cluster from last time doesn't run any more: building it again."
-  rm -f "$LAB"/done/*
+  rm -f "$LAB"/done/* "$LAB"/*.pid
 fi
 free=$(df --output=avail -BG /var/lib/docker | tail -n 1 | tr -dc 0-9)
 if [[ ! -e $LAB/done/cluster ]] && ((free < 20)); then
@@ -94,6 +94,17 @@ export DEMO_USERS_PASSWORD
 sudo sysctl -q -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
 # kind would make this network itself, but with IPv6, which not every Codespace has
 docker network inspect kind > /dev/null 2>&1 || docker network create kind > /dev/null
+# One Kubernetes node, as on a laptop: three would each keep their own copy of every image, too much for this disk
+if [[ -z ${KIND_CONFIG:-} ]]; then
+  export KIND_CONFIG=$LAB/kind-config.yaml
+  cp deploy/k3s/kind-config.yaml "$KIND_CONFIG"
+  cat >> "$KIND_CONFIG" << END
+    extraMounts:   # images of Docker Hub from a public copy first (docker-hub.toml says why)
+      - containerPath: /etc/containerd/certs.d/docker.io/hosts.toml
+        hostPath: $PWD/.devcontainer/docker-hub.toml
+        readOnly: true
+END
+fi
 
 cluster() { kind delete cluster --name opspilot; deploy/k3s/kind-up.sh; }   # what a failed try left is in the way
 python() { (cd loadgen && uv sync --locked) && (cd chaos && uv sync --locked) && (cd .devcontainer/door && uv sync --locked); }
