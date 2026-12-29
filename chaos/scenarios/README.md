@@ -11,14 +11,15 @@ One file per scenario of Part B §B6. The file name is the id (`C12.yaml` holds 
 | C04 | Network latency | NetworkChaos `delay` 800 ms on payment-service's packets to Kafka (`externalTargets`) | p95 order created → confirmed (last minute) > 2.5 s | NO_ACTION / escalate | 7.5 |
 | C05 | Bad deploy | `CHAOS_ORDER_ERROR_RATE=0.3` on order-service (~30% of `/api/orders` answer 500) | order-service's share of 5xx answers > 10% | ROLLBACK_DEPLOYMENT | 7.4a |
 | C06 | Connection pool exhaustion | `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE=2` on order-service; 60 shoppers, 2 in 3 requests listing the ~270k CONFIRMED orders | the average wait for a DB connection (order-service, last minute) > 5 ms | ROLLBACK_DEPLOYMENT / CONFIG_FIX_PR | 7.4b, 7.4d |
-| C07 | Consumer lag | `CHAOS_CONSUMER_DELAY_MS=500` on inventory-service, 20 shoppers | inventory-service's lag on `orders.events` > 20 messages | ROLLBACK_DEPLOYMENT / SCALE_DEPLOYMENT | 7.4a |
+| C07 | Consumer lag | `CHAOS_CONSUMER_DELAY_MS=1500` on inventory-service, 20 shoppers | inventory-service's lag on `orders.events` > 20 messages | ROLLBACK_DEPLOYMENT | 7.4a |
 | C08 | CPU stress | StressChaos: one CPU worker at 100% inside each inventory-service pod | the busiest inventory pod's CPU > 0.5 cores | SCALE_DEPLOYMENT | 7.5 |
 | C09 | Redis outage | StatefulSet `redis` scaled to 0 | failed Redis calls per second (gateway rate limiter + inventory cache) > 0 | SCALE_DEPLOYMENT / RESTART_POD | 7.4b |
 | C10 | Gateway key misconfiguration | `JWT_PUBLIC_KEY_FILE` → the private key file, on api-gateway | api-gateway container restarts (last 2 min) > 0 | ROLLBACK_DEPLOYMENT | 7.4b |
 | C11 | Pod kill | PodChaos `pod-kill`, one order-service pod | order-service unavailable replicas > 0 | NO_ACTION (self-healed) | 7.2 |
 | C12 | Provider failures | `PAYMENT_FAILURE_RATE=0.5` on payment-service | orders cancelled for PAYMENT_FAILED per minute > 0 | NO_ACTION / escalate | 7.2 |
 
-The rollback is a right answer for C02, C03, C06 and C07 since [ADR 0043](../../docs/adr/0043-repair-first.md).
+The rollback is a right answer for C02, C03, C06 and C07 since [ADR 0043](../../docs/adr/0043-repair-first.md). C07 waits
+1.5 s a message instead of 0.5 s since [ADR 0044](../../docs/adr/0044-a-c07-that-always-shows.md).
 
 All 12 scenarios of Part B §B6 are here. C03 and C06 need the lab's history of old orders (ADR 0020): the chaos
 workflow installs the shop with [`values-chaos.yaml`](../../deploy/helm/opspilot/values-chaos.yaml).

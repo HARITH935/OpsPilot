@@ -92,13 +92,12 @@
   {
    "id": "C07",
    "name": "Consumer lag",
-   "description": "inventory-service gets CHAOS_CONSUMER_DELAY_MS=500: each orders.events message waits half a second before it is handled. One consumer then reads at most 2 messages a second, fewer than the shop sends under load.",
+   "description": "inventory-service gets CHAOS_CONSUMER_DELAY_MS=1500: each orders.events message waits a second and a half before it is handled. Even three consumers then read at most 2 messages a second, fewer than the shop sends under load.",
    "public": true,
    "truthService": "inventory-service",
    "truthCategory": "slow_consumer",
    "remediation": [
-    "ROLLBACK_DEPLOYMENT",
-    "SCALE_DEPLOYMENT"
+    "ROLLBACK_DEPLOYMENT"
    ],
    "incidentId": "a61cefed-bac4-4fa2-b28d-407a3b3e7966",
    "outcome": "wrong"

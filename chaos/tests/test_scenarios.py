@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from opspilot_chaos import safety, scenario
 from opspilot_chaos.prom import parse
+
+ROOT = Path(__file__).resolve().parents[2]
 
 GOOD = """
 id: C99
@@ -34,6 +37,22 @@ def test_every_scenario_file_loads_and_is_inside_the_fence() -> None:
     assert {"C11", "C12"} <= set(scenarios)
     for s in scenarios.values():
         safety.check(s)
+
+
+def test_c07_outruns_every_reader_the_autoscaler_can_add() -> None:
+    """ADR 0044: at 500 ms the fault often healed by itself once the autoscaler had added pods, so C07 proved nothing.
+    Three readers (one per partition of orders.events) must fall behind too, by a clear margin. And one batch must end
+    well inside Kafka's 5 minutes, or the reader is thrown out of its group and the fault becomes another one."""
+    c07 = scenario.load_all()["C07"]
+    env = next(i.set_env.env for i in c07.inject if i.set_env)
+    seconds = int(env["CHAOS_CONSUMER_DELAY_MS"]) / 1000
+    arriving = 1.47 * 2  # messages a second: orders from its 20 shoppers, as measured on 2026-12-29, two for each
+    assert c07.load is not None and c07.load.users == 20
+    assert arriving > 1.3 * (3 / seconds)
+
+    lab = yaml.safe_load((ROOT / "deploy/helm/opspilot/values-chaos.yaml").read_text())
+    batch = int(lab["inventory-service"]["env"]["SPRING_KAFKA_CONSUMER_MAXPOLLRECORDS"])
+    assert batch * seconds < 300 / 2
 
 
 def test_a_good_file_loads(tmp_path: Path) -> None:

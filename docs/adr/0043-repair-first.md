@@ -50,7 +50,8 @@ after 10 minutes.
 - **A Deployment at 0 pods is not covered.** Its autoscaler is off at 0, so the executor's scale (the autoscaler's floor)
   wouldn't start it.
 - **Not shown on a cluster yet.** The unit tests cover the rules; a run with the model on spends Gemini quota and is asked
-  for separately.
+  for separately. *(2026-12-29: [the run](../../agent/results/remediate-2026-12-29/README.md). Decision 1 repaired C09;
+  decision 2 planned C07's rollback, but the fault was too weak and the plan was never answered: ADR 0044.)*
 
 ## Not chosen
 - **Correcting the diagnosis in code** (writing "redis" over the model's answer): the grade would then measure our rule, not

@@ -15,3 +15,7 @@ inventory-service:
     # shopping (the first normal-traffic proof run: cancellations from minute 15, 20 a minute by minute 23), and from
     # then on every order is cancelled OUT_OF_STOCK: neither a 50-min chaos run nor a 5 h normal segment may see that.
     LAB_STOCK: "1000000"
+    # At most 20 messages a batch (Kafka's default: 500). Kafka throws a consumer out of its group when one batch takes
+    # more than 5 min; at C07's 1.5 s a message that would be 200 messages, and the fault would turn into another one
+    # (ADR 0044). Set for the whole lab, not by the fault: no change of C07's revision may give it away to the agent.
+    SPRING_KAFKA_CONSUMER_MAXPOLLRECORDS: "20"

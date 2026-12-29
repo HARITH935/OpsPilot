@@ -1,0 +1,42 @@
+{
+  "id": "C09",
+  "root_service": "redis",
+  "category": "dependency_down",
+  "passed": true,
+  "started_at": "2026-12-29T03:06:39+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 330.0,
+  "injected_at": "2026-12-29T03:18:39+00:00",
+  "signal_before": 0.0,
+  "pods_before": {},
+  "signal_value": 0.19621851851851851,
+  "seconds_to_signal": 10.0,
+  "signal_during": [
+    5.923130555555556,
+    10.133333333333333,
+    10.133333333333333,
+    9.377777777777776,
+    9.799999999999997,
+    4.288888888888889,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "reverted_at": "2026-12-29T03:24:20+00:00",
+  "seconds_to_recover": 1.1,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": {
+    "incident_id": "06294b13-97c9-4887-954f-108484d0f7b7",
+    "plan": "SCALE_DEPLOYMENT redis",
+    "seconds_to_approval": 130.3,
+    "rejected": [],
+    "status": "resolved",
+    "recovered": true,
+    "verdict": "recovered: healthy for 3 min: redis 1 of 1 pods ready; SLOs met by api-gateway, inventory-service; no consumer more than 50 messages behind",
+    "seconds_to_verdict": 340.6,
+    "pull_request": null
+  }
+}

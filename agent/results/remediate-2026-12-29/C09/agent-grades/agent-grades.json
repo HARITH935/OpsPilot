@@ -1,0 +1,109 @@
+{
+  "grades": [
+    {
+      "id": "C09",
+      "root_service": "redis",
+      "category": "dependency_down",
+      "lab_passed": true,
+      "graded": true,
+      "outcome": "wrong",
+      "alert_service": "api-gateway",
+      "alert_seconds": 68.2,
+      "incident": "06294b13-97c9-4887-954f-108484d0f7b7",
+      "opened_before": true,
+      "status": "resolved",
+      "answer": {
+        "service": "inventory-service",
+        "category": "dependency_down",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "right_service": false,
+      "seconds_to_conclusion": 118.7,
+      "tokens": 62264,
+      "probes": 1
+    }
+  ],
+  "incidents": [
+    {
+      "cluster": "chaos-results",
+      "incident": "7cfdbf25-ec68-4c5d-a00c-5e53113ecc6a",
+      "first_alert": "2026-12-29T03:09:02.215868Z",
+      "services": [
+        "order-service",
+        "payment-service",
+        "api-gateway"
+      ],
+      "status": "diagnosed",
+      "answer": {
+        "service": "order-service",
+        "category": "transient",
+        "confidence": 0.85,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 75730,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "06294b13-97c9-4887-954f-108484d0f7b7",
+      "first_alert": "2026-12-29T03:17:32.216620Z",
+      "services": [
+        "inventory-service",
+        "api-gateway"
+      ],
+      "status": "resolved",
+      "answer": {
+        "service": "inventory-service",
+        "category": "dependency_down",
+        "confidence": 0.9,
+        "guess": false,
+        "grounded": true
+      },
+      "scenario": "C09",
+      "tokens": 62264,
+      "probes": 1
+    },
+    {
+      "cluster": "chaos-results",
+      "incident": "e117cbd4-d805-4056-a54b-cd741822d5db",
+      "first_alert": "2026-12-29T03:26:47.252036Z",
+      "services": [
+        "order-service"
+      ],
+      "status": "escalated",
+      "answer": {
+        "service": "order-service",
+        "category": "network_latency",
+        "confidence": 0.2,
+        "guess": true,
+        "grounded": true
+      },
+      "scenario": null,
+      "tokens": 101210,
+      "probes": 3
+    }
+  ],
+  "summary": {
+    "graded": 1,
+    "correct": 0,
+    "target": 8,
+    "alerted": 1,
+    "investigated": 1,
+    "diagnosed": 1,
+    "escalated": 0,
+    "right_service": 0,
+    "escalated_guess_right": 0,
+    "opened_before": 1,
+    "median_seconds_to_conclusion": null,
+    "incidents": 3,
+    "false_alarm_incidents": 2,
+    "tokens": 239204,
+    "model_calls": 16,
+    "citations": 29,
+    "citations_found": 29
+  }
+}

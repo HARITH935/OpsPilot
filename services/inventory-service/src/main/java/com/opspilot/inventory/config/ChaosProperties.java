@@ -16,7 +16,7 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "chaos")
 @Validated
 public record ChaosProperties(
-        // Extra wait before each orders.events message is handled (scenario C07 uses 500 ms). 0 = off. At most 10 s:
+        // Extra wait before each orders.events message is handled (scenario C07: 1500 ms). 0 = off. At most 10 s:
         // Kafka drops a consumer that takes longer than 5 min for one batch of up to 500 messages (max.poll.interval.ms)
         @NotNull @DurationMin(millis = 0) @DurationMax(seconds = 10) Duration consumerDelay,
         // A local product cache in front of Redis (scenario C02, LocalProductCache)
