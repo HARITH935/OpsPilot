@@ -1,4 +1,4 @@
-import { accessibilityProblems, expect, stopsOfTheTabKey, test, wordsOf, type Page } from './shop'
+import { accessibilityProblems, cards, expect, stopsOfTheTabKey, test, wordsOf, type Page } from './shop'
 
 // Every page of both builds, on a laptop and on a phone, in a real browser: does it say which mode it is, does it fit,
 // can everybody use it, does it promise nothing that isn't so, and does it load nothing from anywhere else?
@@ -156,6 +156,43 @@ test('typing in the search box leads to the results and keeps the cursor', async
   await page.goBack() // once, not once per letter
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desk gear, fast')
   await expect(box).toHaveValue('')
+})
+
+// Half a laptop's screen, with OpsPilot in the other half, or a tablet: more than a phone has, less than a laptop
+test('in a window of middle size no words are covered and nothing sticks out', async ({ page, shop }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await shop.fillCart({ 'SKU-1': 2 })
+  for (const width of [640, 700, 768, 900, 1024]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('')
+    await expect(page.getByRole('button', { name: 'Take the tour' })).toBeVisible()
+    const covered = await page.locator('h1, h1 + p').evaluateAll((words) => {
+      const lines = words.flatMap((each) => {
+        const range = document.createRange()
+        range.selectNodeContents(each)
+        return [...range.getClientRects()]
+      })
+      const isDrawn = (each: Element) => each instanceof SVGElement && !(each instanceof SVGSVGElement) // the whole picture is an empty box
+      return lines.filter(({ left, right, top, bottom }) => {
+        for (let x = left; x <= right; x += 8) if (document.elementsFromPoint(x, (top + bottom) / 2).some(isDrawn)) return true
+        return false
+      }).length
+    })
+    expect(covered, `lines on the first page with the desk behind them, at ${String(width)} px`).toBe(0)
+
+    await page.goto('shop/')
+    await expect(cards(page)).toHaveCount(10)
+    const stickOut = await cards(page).evaluateAll((all) => all.filter((each) => [...each.querySelectorAll('p, button')].some((part) => part.getBoundingClientRect().right > each.getBoundingClientRect().right)).length)
+    expect(stickOut, `products with a part outside their card, at ${String(width)} px`).toBe(0)
+    const { room, needed } = await page.locator('header input').evaluate((box: HTMLInputElement) => {
+      const { paddingLeft, paddingRight, font } = getComputedStyle(box)
+      const pen = document.createElement('canvas').getContext('2d')
+      if (pen === null) throw new Error('no canvas to measure with')
+      pen.font = font
+      return { room: box.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight), needed: pen.measureText(box.placeholder).width }
+    })
+    expect(room, `room to read "Search desk gear", at ${String(width)} px`).toBeGreaterThanOrEqual(needed)
+  }
 })
 
 test('a new page starts at the top, and a screen reader hears its title', async ({ page }) => {

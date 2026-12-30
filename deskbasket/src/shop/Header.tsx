@@ -19,7 +19,8 @@ export function Header({ route }: { route: Route }) {
             <Mark className="size-[32px]" />
             <span className="text-heading leading-none font-extrabold tracking-[-0.03em]">DeskBasket</span>
           </a>
-          <p className="min-w-0 text-note leading-tight text-mist-blue sm:border-l sm:border-deep-teal sm:pl-6">
+          {/* Not in a window between a phone's and a laptop's width: there the search box needs the room */}
+          <p className="min-w-0 text-note leading-tight text-mist-blue sm:hidden lg:block lg:border-l lg:border-deep-teal lg:pl-6">
             Deliver to:
             <br />
             <span className="font-bold text-white">Pretend City</span>
@@ -37,7 +38,7 @@ export function Header({ route }: { route: Route }) {
             </a>
             <a href={hrefOf({ page: 'cart' })} data-cart className="relative flex h-[44px] items-center gap-2 rounded-control font-bold">
               <ShoppingBasket aria-hidden="true" className="size-[28px]" />
-              <span className="sr-only sm:not-sr-only">Cart</span>
+              <span className="sr-only md:not-sr-only">Cart</span>
               {cartCount > 0 ? (
                 <span data-count className="min-w-[20px] rounded-full bg-lagoon px-1 text-center text-note leading-[20px] text-abyss tabular-nums">
                   {cartCount}

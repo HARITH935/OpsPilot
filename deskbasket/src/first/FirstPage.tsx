@@ -32,7 +32,8 @@ export function FirstPage() {
     <div className="flex min-h-dvh flex-col">
       <main className="flex flex-1 flex-col">
         <div className="relative overflow-hidden bg-mist-blue">
-          <Desk className="absolute -right-[112px] -bottom-[104px] h-[230px] sm:-right-[180px] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />
+          {/* 941px: in a window of middle size the desk starts right of the words, never under them */}
+          <Desk className="absolute -right-[112px] -bottom-[104px] h-[230px] sm:right-[min(-180px,calc(100%-941px))] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />
           <div className="relative mx-auto flex min-h-[392px] w-full max-w-[1168px] flex-col items-start px-4 py-8 sm:min-h-[360px] sm:justify-center sm:px-6 lg:min-h-[376px]">
             <Headline lines={['DeskBasket', '+ OpsPilot']} />
             <p className="mt-3 max-w-[30ch] text-heading leading-[1.4] text-balance">Customers order here. Something breaks. OpsPilot finds the cause. Ordering works again.</p>

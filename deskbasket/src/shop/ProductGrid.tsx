@@ -29,9 +29,9 @@ export function ProductGridLoading() {
           <Card key={place}>
             <Skeleton className="aspect-[5/4]" />
             <Skeleton className="h-[20px] w-4/5" />
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
               <Skeleton className="h-[24px] w-1/3" />
-              <Skeleton className="h-[40px] w-full sm:w-[112px]" />
+              <Skeleton className="h-[40px] w-full md:w-[112px]" />
             </div>
           </Card>
         ))}

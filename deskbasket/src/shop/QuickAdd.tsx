@@ -21,7 +21,7 @@ export function QuickAdd({ product }: { product: Product }) {
     qty > 0 && 'focus-visible:-outline-offset-4 focus-visible:outline-mist-blue', // inside the dark bar, where it can be seen
   )
   return (
-    <div className={cn('flex h-[40px] w-full items-center rounded-control font-bold sm:w-[112px]', qty > 0 ? 'bg-deep-teal text-white' : 'bg-lagoon text-abyss hover:shadow-2')}>
+    <div className={cn('flex h-[40px] w-full items-center rounded-control font-bold md:w-[112px]', qty > 0 ? 'bg-deep-teal text-white' : 'bg-lagoon text-abyss hover:shadow-2')}>
       {qty > 0 && (
         <>
           <button
