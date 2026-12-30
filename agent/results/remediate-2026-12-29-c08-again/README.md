@@ -22,7 +22,8 @@ answers a plan whose look examined a moment after the fault ([ADR 0032](../../..
 
 ## What this shows, and what it doesn't
 - **Shown:** the agent can find C08's cause and the accepted repair, 3 min into the fault.
-- **Not shown:** that the scale brings the shop back. It was never carried out.
+- **Not shown:** that the scale brings the shop back. It was never carried out. [The next run](../remediate-2026-12-30-c08/README.md) showed that the
+  autoscaler had already added the pods, and that the shop met its targets.
 - **Not shown: ADR 0046's rule.** Every incident of this run had one look, so none was used up.
 - **The official grade is wrong (✗)** and stays: ADR 0027 grades the first incident with an alarm after the fault, and that one said
   "transient" about api-gateway.

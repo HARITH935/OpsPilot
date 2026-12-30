@@ -1,0 +1,41 @@
+{
+  "id": "C08",
+  "root_service": "inventory-service",
+  "category": "resource_saturation",
+  "passed": true,
+  "started_at": "2026-12-30T02:52:49+00:00",
+  "warmup_seconds": 720.0,
+  "held_seconds": 240.0,
+  "injected_at": "2026-12-30T03:04:49+00:00",
+  "signal_before": 0.04290781014909076,
+  "pods_before": {
+    "inventory-service": 1
+  },
+  "signal_value": 0.5011849506728158,
+  "seconds_to_signal": 30.0,
+  "signal_during": [
+    0.8456752160313558,
+    1.0260454227548534,
+    0.7411482810710581,
+    1.0394830083263273,
+    0.8503174547702893,
+    0.71508307686402,
+    0.767667992552202,
+    0.8085847753871985
+  ],
+  "reverted_at": "2026-12-30T03:09:19+00:00",
+  "seconds_to_recover": 1.0,
+  "order_after": "CONFIRMED",
+  "errors": [],
+  "remediation": {
+    "incident_id": "5a96d2f4-122c-4662-9a60-d77e03aa6266",
+    "plan": "SCALE_DEPLOYMENT inventory-service",
+    "seconds_to_approval": 240.6,
+    "rejected": [],
+    "status": "escalated",
+    "recovered": false,
+    "verdict": "not carried out: the executor refused (409): inventory-service runs 3 pods, its autoscaler's most: nothing to add; a human takes over",
+    "seconds_to_verdict": 270.6,
+    "pull_request": null
+  }
+}
