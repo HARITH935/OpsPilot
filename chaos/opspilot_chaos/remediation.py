@@ -1,8 +1,9 @@
 """Phase 10's acceptance in the chaos lab (step 10.6, ADR 0032 addendum 2): a stand-in for the admin.
 
 While a fault is in, the runner calls `StandIn.check()` every 30 s. It reads the agent's incidents through the front
-door, as the dashboard does, and answers the plan of an incident that this fault started. It logs in as the demo admin,
-so the gateway checks the ADMIN role as it would for a person:
+door, as the dashboard does, and answers the plan of an incident that is about this fault: one of its alarms came, or
+the agent looked, after the fault went in. It logs in as the demo admin, so the gateway checks the ADMIN role as it
+would for a person:
 
 - it approves a plan that is one of the scenario's accepted remediations for its root service (the ground truth): what
   an admin who knew the answer would say yes to;
@@ -128,7 +129,7 @@ class StandIn:
     def check(self) -> bool:
         """One look. True once the approved plan's incident has its verdict: the fault may go."""
         for incident in self._incidents.all():
-            if not self._started_by_the_fault(incident):
+            if not self._about_the_fault(incident):
                 continue
             iid = str(incident["incident_id"])
             if iid == self.record.incident_id:
@@ -172,9 +173,12 @@ class StandIn:
         self.record.seconds_to_verdict = self._since_the_fault()
         self._log(f"      the agent's verdict: {self.record.status}: {self.record.verdict}")
 
-    def _started_by_the_fault(self, incident: dict[str, Any]) -> bool:
-        """An alert that came after the fault went in. An earlier incident joined by it counts too (5-min dedup)."""
+    def _about_the_fault(self, incident: dict[str, Any]) -> bool:
+        """An alert that came after the fault went in (an earlier incident joined by it counts too: 5-min dedup), or a
+        look at a moment after it. In C08 on 2026-12-29 the only alarm came 78 s before the fault, the look 85 s after
+        it: the right plan waited 27 minutes for an answer, on a page where an admin would have seen it."""
         times = [_when(a.get("occurred_at")) for a in incident.get("alerts", [])]
+        times.append(_when(incident.get("look_at")))
         return any(t is not None and t >= self._injected_at for t in times)
 
     def _since_the_fault(self) -> float:

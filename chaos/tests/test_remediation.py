@@ -119,6 +119,30 @@ def test_an_incident_from_before_the_fault_is_left_alone() -> None:
     assert stand_in(agent).check() is False and agent.answers == []
 
 
+def test_an_early_incident_the_agent_looked_at_during_the_fault_is_answered() -> None:
+    """C08 on 2026-12-29: the alarm came before the fault, the look after it, and the right plan was never answered."""
+    alarm = [{"occurred_at": (INJECTED - timedelta(seconds=80)).isoformat()}]
+    agent = FakeIncidents(
+        incident("before", alerts=alarm, look_at=(INJECTED - timedelta(seconds=1)).isoformat()),
+        incident("during", alerts=alarm, look_at=(INJECTED + timedelta(seconds=85)).isoformat()),
+        incident("not-yet", alerts=alarm, look_at=None),
+    )
+    s = stand_in(agent)
+    s.check()
+    assert [(a[0], a[1]) for a in agent.answers] == [("during", "approve")] and s.record.incident_id == "during"
+
+
+def test_a_wrong_plan_of_such_an_incident_is_rejected_like_any_other() -> None:
+    alarm = [{"occurred_at": (INJECTED - timedelta(seconds=80)).isoformat()}]
+    wrong = {"action": "SCALE_DEPLOYMENT", "target": "order-service", "params": {}}
+    agent = FakeIncidents(
+        incident("during", alerts=alarm, look_at=(INJECTED + timedelta(seconds=85)).isoformat(), plan=wrong)
+    )
+    s = stand_in(agent)
+    s.check()
+    assert [(a[0], a[1]) for a in agent.answers] == [("during", "reject")] and s.record.incident_id is None
+
+
 def test_an_answer_the_agent_cant_take_yet_is_given_again_next_round() -> None:
     agent = FakeIncidents(incident("inc-1"))
     agent.refuse_next = 1
