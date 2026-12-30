@@ -12,7 +12,7 @@ recovered? What this file adds:
   a rollback puts back the revision before, and once the lab took its fault out, that is the revision WITH the fault.
 
 So don't run chaos/run.py with a public scenario while the live lab is installed: the lab would take that run's fault
-out. The others it leaves alone (the Codespace's break.sh, ADR 0046).
+out. The others it leaves alone (the Codespace's break.sh, ADR 0047).
 """
 
 from __future__ import annotations

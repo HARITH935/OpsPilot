@@ -1,6 +1,6 @@
-# Where the Kubernetes node gets the images of Docker Hub from (start.sh mounts this into it). Docker Hub lets an address
-# download 100 images an hour, and Codespaces share their addresses with strangers. Google keeps a public copy of the
-# popular ones, so it is asked first; what it lacks comes from Docker Hub as usual.
+# Where the Kubernetes node gets the images of Docker Hub from (start.sh mounts this into it). Docker Hub lets an
+# address download 100 images in six hours, and Codespaces share their addresses with strangers. Google keeps a public
+# copy of the popular ones, so it is asked first; what it lacks comes from Docker Hub as usual.
 server = "https://registry-1.docker.io"
 
 [host."https://mirror.gcr.io"]

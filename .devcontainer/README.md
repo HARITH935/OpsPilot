@@ -10,7 +10,7 @@ Codespace**, a machine you borrow from GitHub for an hour or two.
 - **A Gemini key**, with which OpsPilot looks for the cause. A free one is enough:
   [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 
-## Start: 5 minutes for you, about 35 in all
+## Start: 5 minutes for you, @@READY@@ in all
 1. Open **[codespaces.new/HARITH935/OpsPilot](https://codespaces.new/HARITH935/OpsPilot)**. Leave the machine at
    **4-core** and put your key into the field `GEMINI_API_KEY` further down. GitHub keeps it in your account's settings,
    never in the repository. Then press **Create codespace**.
@@ -23,7 +23,7 @@ Codespace**, a machine you borrow from GitHub for an hour or two.
 3. Leave the tab open. The script says what it is doing, and in the end **READY** with the address of the page.
 
 ## Break something
-1. Open the address, choose a card in the **Chaos Lab** and press **Break it yourself**.
+1. Open the address, choose a card in the **Chaos Lab** and press **Break it yourself**. C01 is a good first one.
 2. Wait for OpsPilot to notice. That takes a few minutes, then the page takes you to its incident.
 3. Read the cause it names and its plan. **You are the admin: nothing happens without your yes.** Approve the plan if it
    is the right one, and watch the shop recover. Reject it if not.
@@ -33,7 +33,16 @@ Codespace**, a machine you borrow from GitHub for an hour or two.
    [2](https://github.com/HARITH935/OpsPilot/actions/runs/52517022849)) the right plan came 3 to 20 minutes after the
    fault, and for C02, C07 and C10 it was not the first one.
 
-One fault at a time, and one start in 10 minutes. A fault nobody repairs goes out by itself after 30 minutes.
+One fault at a time, and one start in 10 minutes. A fault nobody repairs goes out by itself after 30 minutes. C04, C08
+and C12 always stay that long, because no right plan takes them out. If a plan still waits when its fault is out, reject
+it: a rollback would bring the fault back.
+
+**To take a fault out early**, restart the button's service in a second terminal (the **+** next to the first one). It
+takes its fault out when it stops, and forgets the 10 minutes:
+
+```bash
+kubectl rollout restart -n opspilot-agent deployment/chaos-api
+```
 
 | | Fault | How to put it in | The right plan |
 |---|---|---|---|
@@ -54,7 +63,9 @@ One fault at a time, and one start in 10 minutes. A fault nobody repairs goes ou
 again). Reject a plan that ends in `_FIX_PR`, even where the diagnosis is right: it wants to write a fix for the code,
 and this lab has nothing to test one with.
 
-`break.sh` runs in a second terminal (the **+** next to the first one). Ctrl+C there takes the fault out again.
+**`break.sh`** also runs in a second terminal, and ends by itself once your approved plan has repaired the fault. Ctrl+C
+there takes the fault out at once. C03 and C06 only show while people page through long order lists, so it first sends
+such shoppers in, and the fault follows 12 minutes later.
 
 OpsPilot is not always right, and sometimes it raises an alarm when nothing is wrong. How often is measured, and written
 down in the [main README](../README.md).
@@ -65,7 +76,11 @@ minutes, but goes on using your free storage. There is nothing in it to keep.
 
 ## If something goes wrong
 - **The script stops at a step:** run it again, it goes on from there. Every step's output is in `~/opspilot-lab`.
-- **The page answers 502:** the script isn't that far yet, or the Codespace was stopped. Run the script again.
+- **Google refuses the key:** correct it in [your settings](https://github.com/settings/codespaces), then stop the
+  Codespace and open it again. Only then can it see the new one.
+- **"start.sh runs already":** it does, in the terminal you started it in. Look there.
+- **The page answers 502:** the script isn't that far yet, or the Codespace was stopped. Run the script again. If the
+  cluster didn't survive the stop, it builds a new one.
 - **Nothing is noticed after 10 minutes:** then OpsPilot missed it. That happens too.
 - **"The day's token budget" in an incident:** the limit here is a million Gemini tokens a day, enough for about three
   faults. A free key had about four million a day in our runs. So if nothing else uses yours, raise it:
@@ -78,7 +93,9 @@ Leave the port **private**, as it is. Whoever can open it is the admin of this l
 |---|---|
 | `devcontainer.json`, `Dockerfile` | the machine: its size, Docker, the tools, the one open port |
 | `start.sh` | installs everything with the scripts CI uses ([deploy/k3s](../deploy/k3s/README.md)), lets shoppers in, says when to begin |
+| `shoppers.sh` | twenty shoppers, all the time |
 | `break.sh` | puts in one of the four faults without a button, with the lab's own runner ([chaos](../chaos/README.md)) |
 | `door/` | opens the page for you already logged in as the demo admin |
+| `docker-hub.toml` | where the cluster gets Docker Hub's images from: a public copy first |
 
-Why it is built this way: [ADR 0046](../docs/adr/0046-the-lab-in-a-codespace.md).
+Why it is built this way: [ADR 0047](../docs/adr/0047-the-lab-in-a-codespace.md).

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The whole lab in this Codespace with one command (step 12.9, ADR 0046): the shop, OpsPilot, and the button that breaks
+# The whole lab in this Codespace with one command (step 12.9, ADR 0047): the shop, OpsPilot, and the button that breaks
 # the shop for real.   .devcontainer/start.sh
 #   1. looks whether this machine can do it
-#   2. installs everything, with the scripts CI uses (deploy/k3s/): about 12 minutes
+#   2. installs everything, with the scripts CI uses (deploy/k3s/): about 15 minutes
 #   3. lets shoppers in and waits until the detector knows what normal looks like: 20 to 30 minutes
 #   4. says where to click, then writes a line a minute about what is going on
 # After a failure, or when the Codespace was stopped, run it again: it goes on with what is missing.
@@ -110,7 +110,7 @@ if [[ -e $LAB/done/cluster ]]; then
   fi
 fi
 
-# Room for it all: 22 GB while it installs, 16 GB in the end. A Codespace's own disk has 32, but GitHub's images take
+# Room for it all: 22 GB while it installs, 15 GB in the end. A Codespace's own disk has 32, but GitHub's images take
 # part of that. Its /tmp is a second disk, nearly empty: if only that one has the room, Docker moves there. The price:
 # GitHub empties /tmp when a Codespace stops
 room() { df --output=avail -BG "$1" | tail -n 1 | tr -dc 0-9; }   # GB
@@ -176,7 +176,7 @@ agent() {
     kubectl rollout status --namespace opspilot-agent deployment/agent --timeout 5m
 }
 
-echo "Installing (about 12 minutes; $LAB holds the details):"
+echo "Installing (about 15 minutes; $LAB holds the details):"
 step tools        "the shoppers and the tools" tools
 step cluster      "Kubernetes, with what runs the databases and the queue" deploy/k3s/kind-up.sh
 step monitoring   "monitoring: Prometheus, logs, traces" deploy/k3s/obs-up.sh
@@ -264,7 +264,7 @@ look() {
   local lab incident id
   lab=$(curl -sf -m 10 http://localhost/api/chaos | jq -r '.run | if . == null then "nothing broken yet" else
     "\(.scenario) \(.name): \({checking: "about to go in", broken: "in the shop", recovering: "out again, the shop recovers", done: "over", failed: "over"}[.state])" +
-    (if .repaired then ", repaired by the approved plan" else "" end) end') || lab="the button's service doesn't answer"
+    (if .repaired then ", repaired" elif .state | IN("done", "failed") then ", taken out by the lab" else "" end) end') || lab="the button's service doesn't answer"
   id=$(curl -sf -m 10 -H 'Content-Type: application/json' -d '{"query":"{ incidents(first: 1) { edges { node { id } } } }"}' \
     http://localhost/graphql | jq -r '.data.incidents.edges[0].node.id // empty') || id=""
   incident="no incident"

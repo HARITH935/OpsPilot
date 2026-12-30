@@ -106,7 +106,7 @@ def test_a_slow_network_stays_until_the_time_is_up() -> None:
 
 
 def test_a_scaled_down_redis_is_repaired_once_it_has_pods_again() -> None:
-    """C09, from the terminal (break.sh, ADR 0046): not a public scenario, but watched the same way."""
+    """C09, from the terminal (break.sh, ADR 0047): not a public scenario, but watched the same way."""
     cluster = FakeCluster()
     watch = Repaired(cluster, ALL["C09"])
     cluster.replica_counts[("StatefulSet", "redis")] = 0

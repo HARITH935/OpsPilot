@@ -1,4 +1,4 @@
-"""The way into the lab from a Codespace (step 12.9, ADR 0046): passes every request on to the shop's front door,
+"""The way into the lab from a Codespace (step 12.9, ADR 0047): passes every request on to the shop's front door,
 logged in as the demo admin.
 
 The Command Center knows one login, "Log in with GitHub", and that needs an OAuth app with this machine's own address.

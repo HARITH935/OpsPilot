@@ -1,4 +1,4 @@
-// A machine that can run the whole lab: a GitHub Codespace (step 12.9, ADR 0046). What to do in it: README.md here.
+// A machine that can run the whole lab: a GitHub Codespace (step 12.9, ADR 0047). What to do in it: README.md here.
 {
   "name": "OpsPilot live lab",
   "build": { "dockerfile": "Dockerfile", "context": ".." },

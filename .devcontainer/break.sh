@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The four faults the page has no button for (step 12.9, ADR 0046): only the scenarios marked public have one (ADR 0040).
+# The four faults the page has no button for (step 12.9, ADR 0047): only the scenarios marked public have one (ADR 0040).
 #   .devcontainer/break.sh C09
 # The fault stays in until the plan you approve on the page has repaired it, 30 minutes at most. Ctrl+C takes it out at
 # once. Needs .devcontainer/start.sh to be through, and no other fault in the shop.
@@ -44,5 +44,9 @@ if [[ ${load[0]} == --warmup-at-least ]]; then
 fi
 echo "Once the fault is in, watch the page: Incidents. Ctrl+C here takes it out again."
 trap : INT   # Ctrl+C is meant for the runner, which takes the fault out. This script goes on to its end
+code=0
 uv run --no-sync python run.py --scenario "$id" "${load[@]}" --until-repaired --cooldown 0 \
-  --prometheus "$prometheus" --shop http://localhost
+  --prometheus "$prometheus" --shop http://localhost || code=$?
+# A rollback goes back to the version before. Once the fault is out, that is the version with the fault
+echo "Does a plan about this fault still wait on the page? Reject it: undoing a release now would bring the fault back."
+exit "$code"

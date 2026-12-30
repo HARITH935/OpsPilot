@@ -14,7 +14,7 @@ environment (never on the command line, where any process list would show it).
 --shop, logged in as the demo admin (DEMO_USERS_PASSWORD), and each fault stays in until the agent's verdict, at most
 --watch-at-most seconds (opspilot_chaos/remediation.py). Whether the agent fixed it is reported, never a failure.
 In CI that is the chaos workflow.
---shop-has-shoppers and --until-repaired are for a shop a person is in, too (.devcontainer/break.sh, ADR 0046): no
+--shop-has-shoppers and --until-repaired are for a shop a person is in, too (.devcontainer/break.sh, ADR 0047): no
 shoppers of this run's own, and the fault stays in until somebody has repaired it, at most --watch-at-most seconds.
 Exit code 0 only if every scenario passed; 130 after Ctrl+C, with the fault out again.
 """

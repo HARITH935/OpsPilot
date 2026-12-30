@@ -1,4 +1,4 @@
-# The Codespace's Linux (ADR 0046): what the lab's scripts need, in the versions CI uses. Docker itself is a building
+# The Codespace's Linux (ADR 0047): what the lab's scripts need, in the versions CI uses. Docker itself is a building
 # block of its own, in devcontainer.json.
 FROM mcr.microsoft.com/devcontainers/base:3.0.14-ubuntu24.04
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
