@@ -1,10 +1,10 @@
 // The build-time settings (see .env.example). Read in one place so the rest of the code never touches import.meta.env.
 
-// Public GitHub Pages build: recorded incidents only, no gateway, no login (ADR 0016)
+// Recorded incidents only, no gateway, no login: the public page (ADR 0016)
 export const REPLAY_MODE = import.meta.env.VITE_REPLAY === 'true'
 
 // DeskBasket, the shop, stands beside this page (at ../shop/): then the replay that is connected to it comes first, in the
-// look both share (Phase 18). Off on the public page until the two are published together (Phase 20)
+// look both share (Phase 18). So it is on the public page (Phase 20), and not on the cluster, where the real shop runs
 export const WITH_SHOP = import.meta.env.VITE_WITH_SHOP === 'true'
 
 // Where the gateway lives. '' = the page's own origin (production, served behind the gateway).

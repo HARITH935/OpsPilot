@@ -125,3 +125,9 @@ chance), and if a card is required, fall back to CI for the heavy steps as Phase
 ## Note, 2026-12-26: no demo video
 The Phase 14 demo video was dropped. Two consequences above mention it and no longer apply. The recorded incidents on the
 public page and the CI logs are what show the platform working. The decision itself is unchanged.
+
+## Note, 2026-12-30: a shop beside the recordings
+The public address now opens a first page with two doors: the Command Center, which moved to `/opspilot/`, and DeskBasket, a
+pretend shop ([ADR 0042](0042-deskbasket.md), Phase 20). Point 4 holds for both. OpsPilot's side is still a recording and
+says so. The shop says on every page that it is a demo and that its orders stay in the visitor's browser. It is still
+plain files on GitHub Pages, and nothing there calls a server.

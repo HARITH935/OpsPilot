@@ -1,10 +1,11 @@
-# The public Command Center on GitHub Pages (Phase 5.4 + 5.5, ADR 0016): the dashboard built with VITE_REPLAY=true, so it
-# replays incidents recorded from real CI runs (each labelled as a recording, with the run it came from) and calls no
-# gateway. There is no cloud VM: this static page is the public artefact.
+# The public page on GitHub Pages (Phases 5.4, 5.5 and 20): two websites at one address, because they meet in the visitor's
+# browser (ADR 0042). / is the first page, /shop/ is DeskBasket with pretend orders, and /opspilot/ is the Command Center,
+# which replays incidents recorded from real CI runs, each labelled as a recording with the run it came from (ADR 0016).
+# All of it is plain files: there is no cloud VM, and the pages call no server.
 #
-# - Pull request: build the Pages variant, serve it under /OpsPilot/ on the runner and run the smoke check against it
-#   (a sub-path is what breaks absolute asset links). Nothing is deployed.
-# - Push to main (and "Run workflow"): the same, then upload + deploy, then the smoke check again against the live URL.
+# - Pull request: build the site, serve it under /OpsPilot/ on the runner (a sub-path is what breaks absolute links), run
+#   the smoke check and play the whole story in a browser. Nothing is deployed.
+# - Push to main (and "Run workflow"): the same, then upload + deploy, then both checks again on the live URL.
 #
 # One-time setup, a repository setting that is not code: Settings -> Pages -> Build and deployment -> Source: GitHub
 # Actions. Without it, "configure-pages" below fails and says so.
@@ -15,12 +16,14 @@ on:
     branches: [main]
     paths:
       - 'dashboard/**'
+      - 'deskbasket/**'
       - '.github/workflows/pages.yml'
       - '.github/scripts/pages_smoke.py'
   push:
     branches: [main]
     paths:
       - 'dashboard/**'
+      - 'deskbasket/**'
       - '.github/workflows/pages.yml'
       - '.github/scripts/pages_smoke.py'
   workflow_dispatch:
@@ -36,31 +39,45 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      pages: ${{ steps.site.outputs.pages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: dashboard/package-lock.json
-      - name: Build the Pages variant
-        working-directory: dashboard
+          cache-dependency-path: |
+            deskbasket/package-lock.json
+            dashboard/package-lock.json
+      - name: Build both websites into one folder
+        id: site
         run: |
-          npm ci
-          VITE_REPLAY=true npm run build
+          npm ci --prefix dashboard
+          npm run typecheck --prefix dashboard   # build:site only bundles it
+          npm ci --prefix deskbasket
+          npm run build:demo --prefix deskbasket
+          npm run build:site --prefix deskbasket
+          # A fingerprint of the three pages: the live check below waits until these are the ones a visitor gets
+          cd deskbasket/dist/site
+          echo "pages=$(cat index.html shop/index.html opspilot/index.html | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Serve it under /OpsPilot/ and smoke-check it
         run: |
           mkdir -p site
-          cp -R dashboard/dist site/OpsPilot
+          cp -R deskbasket/dist/site site/OpsPilot
           python3 -m http.server 8000 --bind 127.0.0.1 --directory site > /dev/null 2>&1 &
           curl --silent --fail --retry 20 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8000/OpsPilot/
           python3 .github/scripts/pages_smoke.py http://127.0.0.1:8000/OpsPilot/
+      - name: Play the whole story there, in a browser
+        run: npm run test:browser --prefix deskbasket
+        env:
+          SITE_URL: http://127.0.0.1:8000/OpsPilot/
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name != 'pull_request'
         with:
-          path: dashboard/dist
+          path: deskbasket/dist/site
 
   deploy:
     needs: build
@@ -79,16 +96,35 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # The page a visitor gets, not the build the runner made: it waits (retries) for the deploy to reach the CDN
+  # What a visitor gets, not what the runner built
   smoke-live:
-    needs: deploy
+    needs: [build, deploy]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      SITE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/scripts
       - name: Smoke-check the live page
         env:
-          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
-        run: python3 .github/scripts/pages_smoke.py "$PAGE_URL"
+          SMOKE_PAGES_SHA256: ${{ needs.build.outputs.pages }}   # old copies may answer for up to ten minutes: waited out
+        run: python3 .github/scripts/pages_smoke.py "$SITE_URL"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: deskbasket/package-lock.json
+      - name: Play the whole story on the live page
+        run: |
+          npm ci --prefix deskbasket
+          npm run test:browser --prefix deskbasket
+      - name: Keep what the browser saw
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-page-browser-tests
+          path: |
+            deskbasket/playwright-report
+            deskbasket/test-results
+          if-no-files-found: ignore
+          retention-days: 7

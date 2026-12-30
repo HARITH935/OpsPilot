@@ -44,6 +44,7 @@ export function Hero() {
   }, [running, held, lessMotion, shown])
 
   const press = 'grid size-[36px] cursor-pointer place-items-center rounded-full hover:bg-mist-tint'
+  // The first slide's 498px: on a phone the white desk starts right of the white buttons, never under them
   return (
     <section
       aria-roledescription="carousel"
@@ -78,7 +79,7 @@ export function Hero() {
         onScroll={({ currentTarget: { scrollLeft, clientWidth } }) => { setShown(Math.round(scrollLeft / clientWidth)) }}
         onPointerDown={() => { setRunning(false) }}
       >
-        <Slide number={1} className="bg-mist-blue" picture={<Desk className="absolute -right-[80px] -bottom-[32px] h-[200px] sm:-right-[180px] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />}>
+        <Slide number={1} className="bg-mist-blue" picture={<Desk className="absolute right-[min(-80px,calc(100%-498px))] -bottom-[32px] h-[200px] sm:-right-[180px] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />}>
           <Headline lines={['Desk gear,', 'fast']} />
           <p className="mt-3 hidden max-w-[30ch] text-balance sm:block">Ten good things for the place where you work.</p>
         </Slide>

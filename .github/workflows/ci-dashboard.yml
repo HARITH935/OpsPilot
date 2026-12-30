@@ -77,7 +77,8 @@ jobs:
           path: dashboard/live-results/
           if-no-files-found: ignore
           retention-days: 7
-      # The public Pages build (ADR 0016) must build too: same code, replay switch on
+      # The replay by itself must build too: the README starts it locally. The public page, with the shop beside it, is
+      # built in ci-deskbasket.yml and pages.yml
       - run: VITE_REPLAY=true npm run build
       # The page server (12.8, ADR 0041): Python, as in ci-python.yml
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2

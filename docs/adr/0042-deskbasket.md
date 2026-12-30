@@ -1,7 +1,8 @@
 # ADR 0042 — DeskBasket: the shop gets a website of its own
 
 - **Status:** Accepted (Harith, 2026-12-27 and 28: two connected apps on the real backend, "Vite, like OpsPilot", "Drawn
-  animation", "Light shop", and "Yes, go on" to Phases 15 to 19 with GSAP, shadcn/ui, Playwright and axe-core)
+  animation", "Light shop", and "Yes, go on" to Phases 15 to 19 with GSAP, shadcn/ui, Playwright and axe-core; on
+  2026-12-30 the yes to publishing both behind one first page, Phase 20)
 - **Date:** 2026-12-28
 - **Builds on:** [ADR 0016](0016-publish-without-a-cloud-vm.md) (the public page is static and only replays)
 - **Changes:** a second website in the repo, six new libraries that ship with it, two test tools
@@ -64,7 +65,8 @@ both.
     minutes, played in thirty seconds plus the time the visitor takes for the two decisions.
 17. **Beside the shop, OpsPilot wears the front page's dark teal.** `beside-the-shop.css` changes the values behind
     Tailwind's colour names, so no page had to change. A switch at build time (`VITE_WITH_SHOP`) turns on the look, the
-    replay page and the connection. A build without it contains none of the three, so the public page stays what it was.
+    replay page and the connection. A build without it contains none of the three: that is the page on the cluster, where
+    the real shop runs.
 18. **Movement answers the visitor or shows what changed, and nobody has to have it.** Everything goes through one helper
     (`src/lib/gsap.ts`). For somebody who asks their computer for less motion it never starts: they see the final state at
     once. When a page is left, its movement ends with it; a browser test counts the frames the page still asks for.
@@ -83,9 +85,17 @@ both.
     shop says "Waiting", and after two seconds that the news is saved until OpsPilot is open.
 24. **The pulse on the front page is drawn from what both apps wrote down**: the visitor's own orders of the last ten
     minutes, and the times at which the bad version came and went. Nothing in it is estimated.
+25. **One public address with three pages:** `/` tells the story in a few words and opens the other two, `/shop/` is the shop,
+    `/opspilot/` is the Command Center. Only at one address can the two meet (decision 13), and there is one link to share.
+    The price: OpsPilot is one click further away than before. Its old links still lead to the right page, because the first
+    page passes on everything that starts with `#/`.
+26. **What goes out is what was tested.** The `pages` workflow builds the site, plays the whole story in a browser on exactly
+    these files, uploads them, and plays it once more on the public address. GitHub may hand out old copies of a page for ten
+    minutes, and those would pass too. So the last check first waits until it gets the three pages this run has built.
 
 ## What to know
-- **Nothing here is published yet.** The public page is still OpsPilot's alone; that changes in a later phase.
+- **Public since 30 December 2026:** <https://harith935.github.io/OpsPilot/>. A change to `deskbasket/` or `dashboard/` that
+  reaches `main` goes out at once.
 - **The live mode is for the author's own machine**, beside Docker Compose. There is no public server ([ADR 0016](0016-publish-without-a-cloud-vm.md)).
 - **Two tabs that write at the same moment** need more than the browser's lock (Web Locks). It lets the next tab in before
   that tab has heard what was written: with four busy tabs, 2 of 100 changes were lost, and none when the lock was kept
@@ -109,4 +119,6 @@ both.
 ## Not chosen
 - **A 3D shop (Spline):** the free plan has no code export, and a 3D library is several times the size limit.
 - **Shop pages inside the dashboard:** one build and one look for two audiences.
+- **Another first page.** OpsPilot first, as before: most visitors would never find the shop. The shop first: it would look
+  like just another shop. Two websites, each on its own: nobody would see that they belong together.
 - **A router or state library:** eight addresses and one cart don't need one.

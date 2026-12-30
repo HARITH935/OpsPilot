@@ -3,9 +3,9 @@
 The shop's own website: what a customer sees while OpsPilot watches from the other side. A pretend shop for desk gear;
 nothing is sold. Why it is built this way: [ADR 0042](../docs/adr/0042-deskbasket.md).
 
-**Where it stands:** find products, fill a cart, place an order and follow it until it is confirmed or cancelled. In the
-demo, OpsPilot's replay of a bad release makes orders fail here, and what you order shows up there. A tour leads through
-the whole story. None of it is on the public page yet.
+**[Try it](https://harith935.github.io/OpsPilot/)**: find products, fill a cart, place an order and follow it until it is
+confirmed or cancelled. OpsPilot's replay of a bad release makes orders fail here, and what you order shows up there. A
+tour leads through the whole story.
 
 ## Run it
 ```bash
@@ -50,6 +50,9 @@ npm run test:browser                        # every page of both builds in your 
 ```
 CI runs the same on every pull request that touches this folder or `dashboard/`
 ([`ci-deskbasket`](../.github/workflows/ci-deskbasket.yml)).
+
+**A merge into `main` that changes either of them publishes both** ([`pages`](../.github/workflows/pages.yml)). The whole
+story is played on exactly the files that go out, and once more on the public page.
 
 ## The connection to OpsPilot
 Both apps have the same address, so they share the browser's storage, and there is no server between them.

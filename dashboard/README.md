@@ -25,8 +25,8 @@ npm ci && npm run dev      # http://localhost:5173, proxies /api /auth /graphql 
 npm test                   # Vitest: the logic (auth, roles, routing) as plain functions
 npm run lint               # ESLint, strict type-checked rules (no `any`)
 npm run build              # tsc --noEmit (strict) + the production bundle in dist/
-VITE_REPLAY=true npm run build   # the public GitHub Pages build (ADR 0016)
-VITE_REPLAY=true VITE_WITH_SHOP=true npm run build   # beside DeskBasket (npm run build:site in deskbasket/ does it for you)
+VITE_REPLAY=true npm run build   # recorded incidents only, no gateway (ADR 0016)
+VITE_REPLAY=true VITE_WITH_SHOP=true npm run build   # the public page (npm run build:site in deskbasket/ does it for you)
 ```
 
 ## Log in locally
@@ -99,10 +99,10 @@ python3 scripts/evals_from_results.py \
 ```
 
 ## Beside the shop
-[DeskBasket](../deskbasket/README.md) is the shop's own website. When the two stand at one address (`/shop/` and
-`/opspilot/`), this page is built with `VITE_WITH_SHOP=true`: it opens with the **Replay**, has the dark teal look of the
-page both share, and makes the pretend shop fail while the recorded bad version is out. Without the switch the build
-contains none of that.
+[DeskBasket](../deskbasket/README.md) is the shop's own website. Where the two stand at one address (`/shop/` and
+`/opspilot/`), as on the [public page](https://harith935.github.io/OpsPilot/), this one is built with `VITE_WITH_SHOP=true`: it
+opens with the **Replay**, has the dark teal look of the page both share, and makes the pretend shop fail while the recorded
+bad version is out. Without the switch the build contains none of that.
 
 | File | What it does |
 |---|---|

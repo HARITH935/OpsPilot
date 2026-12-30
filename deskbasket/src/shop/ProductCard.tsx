@@ -29,7 +29,7 @@ export function ProductCard({ product }: { product: Product }) {
           {name}
         </a>
       </h2>
-      <div className="mt-auto flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-auto flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <p className="text-price font-bold tabular-nums">{showPrice(price)}</p>
         <div className="relative z-10">
           <QuickAdd product={product} />

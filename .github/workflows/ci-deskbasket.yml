@@ -1,7 +1,7 @@
 # CI for the shop's website (deskbasket/): lint, unit tests, both builds with their size limit, and every page of both
 # builds in a real browser. Then the shop and OpsPilot together at one address, in two tabs of one browser: that is why a
 # change in dashboard/ runs it too. Same pattern as ci-dashboard.yml: a skipped check counts as passed, so a PR that touches
-# neither isn't blocked. Nothing is published from here: the public page is still OpsPilot's alone (pages.yml).
+# neither isn't blocked. Nothing is published from here: pages.yml does that.
 name: ci-deskbasket
 
 on:
@@ -69,7 +69,7 @@ jobs:
       - run: npm run size                           # at most 200 KB of JavaScript before the shop shows
       - run: npm ci
         working-directory: dashboard
-      - run: npm run build:site                     # the shop and OpsPilot at one address, as they will be published
+      - run: npm run build:site                     # the shop and OpsPilot at one address, as they are published
       - run: npm run test:browser                   # the Chrome that comes with GitHub's machine; nothing is downloaded
       - name: Keep what the browser saw
         if: ${{ failure() }}
