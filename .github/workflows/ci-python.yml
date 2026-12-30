@@ -1,5 +1,5 @@
-# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/, ml/anomaly-detector/, agent/ and evals/,
-# lint and format check for e2e/.
+# CI for the Python projects: lint, format check and unit tests for loadgen/, chaos/, ml/anomaly-detector/, agent/, evals/
+# and .devcontainer/door/, lint and format check for e2e/.
 # Runs on every pull request to main and every push to main. A PR can only be merged when this passes
 # (branch protection, required checks "python-loadgen", "python-e2e" and "python-chaos").
 name: ci-python
@@ -31,6 +31,7 @@ jobs:
       ml: ${{ steps.diff.outputs.ml }}
       agent: ${{ steps.diff.outputs.agent }}
       evals: ${{ steps.diff.outputs.evals }}
+      door: ${{ steps.diff.outputs.door }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,12 +47,14 @@ jobs:
             echo "ml=true" >> "$GITHUB_OUTPUT"
             echo "agent=true" >> "$GITHUB_OUTPUT"
             echo "evals=true" >> "$GITHUB_OUTPUT"
+            echo "door=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          for project in loadgen e2e chaos ml agent evals; do
+          for project in loadgen e2e chaos ml agent evals door; do
             own="$project/"
+            [ "$project" = door ] && own="\.devcontainer/"   # its job also looks at the scripts beside it
             # 9.9 (ADR 0035): the agent carries a copy of the detector's features.yaml, and a test keeps the two equal
             [ "$project" = agent ] && own="agent/|ml/anomaly-detector/features\.yaml$"
             # 12.7 (ADR 0040): a test keeps the Chaos API's Role equal to what the public scenarios change
@@ -149,6 +152,28 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python run_all.py plan --runs 5   # the plan prints and calls nothing
+
+  # The door of the lab in a Codespace (12.9, ADR 0047): the login it adds, and what it keeps outside
+  python-door:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.door != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .devcontainer/door
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: .devcontainer/door/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: for script in ../*.sh; do echo "$script"; bash -n "$script"; done   # the lab's own scripts parse
 
   # The anomaly detector (Phase 8, ADR 0021): features.yaml loads, the export against a stand-in Prometheus. That the
   # queries find real data on the cluster is the normal-traffic workflow's job (8.1b).

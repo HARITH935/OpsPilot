@@ -1,0 +1,25 @@
+[project]
+name = "opspilot-codespace-door"
+version = "0.1.0"
+description = "The way into the lab from a Codespace, logged in as the demo admin (step 12.9, ADR 0047)"
+requires-python = ">=3.11"
+dependencies = []   # Python's own library is enough
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "ruff>=0.17,<0.18",
+]
+
+[tool.uv]
+package = false   # one file and its test, not a library to install
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]   # as in chaos/: pycodestyle, pyflakes, import order, modern syntax, likely bugs
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

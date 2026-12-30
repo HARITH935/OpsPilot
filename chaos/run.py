@@ -13,7 +13,10 @@ environment (never on the command line, where any process list would show it).
 --remediate (Phase 10's acceptance, ADR 0032 addendum 2): a stand-in for the admin answers the agent's plan through
 --shop, logged in as the demo admin (DEMO_USERS_PASSWORD), and each fault stays in until the agent's verdict, at most
 --watch-at-most seconds (opspilot_chaos/remediation.py). Whether the agent fixed it is reported, never a failure.
-In CI that is the chaos workflow. Exit code 0 only if every scenario passed.
+In CI that is the chaos workflow.
+--shop-has-shoppers and --until-repaired are for a shop a person is in, too (.devcontainer/break.sh, ADR 0047): no
+shoppers of this run's own, and the fault stays in until somebody has repaired it, at most --watch-at-most seconds.
+Exit code 0 only if every scenario passed; 130 after Ctrl+C, with the fault out again.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import argparse
 import os
 import signal
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import FrameType
 
@@ -31,9 +35,14 @@ from opspilot_chaos.runner import Result, Runner
 HERE = Path(__file__).resolve().parent
 
 
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # Ctrl+C; a cancelled CI job or `kill`; the terminal was closed
+
+
 def _interrupt(signum: int, frame: FrameType | None) -> None:
-    """SIGTERM (a cancelled CI job, `kill`) would end Python without running any `finally`, so the fault would stay
-    in. Raised as Ctrl+C instead, the runner reverts first."""
+    """SIGTERM and SIGHUP would end Python without running any `finally`, so the fault would stay in. Raised as Ctrl+C
+    instead, the runner reverts first. Only the first one counts: a second Ctrl+C must not break into the revert."""
+    for stop in STOPS:
+        signal.signal(stop, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
@@ -73,9 +82,21 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=1800,
         metavar="SECONDS",
-        help="with --remediate: the longest a fault stays in waiting for the agent's verdict (default 1800)",
+        help="with --remediate or --until-repaired: the longest a fault stays in (default 1800)",
+    )
+    parser.add_argument(
+        "--until-repaired",
+        action="store_true",
+        help="keep each fault in until somebody has repaired it, e.g. with an approved plan (at most --watch-at-most)",
+    )
+    parser.add_argument(
+        "--shop-has-shoppers",
+        action="store_true",
+        help="somebody else's shoppers are in the shop: start none, whatever load the scenario asks for",
     )
     args = parser.parse_args(argv)
+    if args.remediate and args.until_repaired:
+        parser.error("--remediate or --until-repaired: either a stand-in answers the plan, or a person does")
 
     scenarios = scenario.load_all()
     if args.list:
@@ -102,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL  {s.id}: refused: {e}")
                 failed = True
                 continue
-            print(f"ok    {s.id} {s.name} (load: {s.load.describe()})")
+            load = "none of its own" if args.shop_has_shoppers else s.load.describe()
+            print(f"ok    {s.id} {s.name} (load: {load})")
             for number, action in enumerate(s.inject, start=1):
                 print(f"        {number}. {action.describe()}")
             warmup = max(float(s.load.warmup), args.warmup_at_least)  # as the runner does it
@@ -119,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"as the demo admin, reject any other plan; keep the fault until the agent's verdict "
                     f"(at most {args.watch_at_most:g} s)"
                 )
+            if args.until_repaired:
+                print(f"        with --until-repaired: in until somebody repairs it (at most {args.watch_at_most:g} s)")
         return 1 if failed else 0
 
     if not args.prometheus or not args.shop:
@@ -129,10 +153,13 @@ def main(argv: list[str] | None = None) -> int:
     demo_password = os.environ.get("DEMO_USERS_PASSWORD", "")
     if args.remediate and not demo_password:
         parser.error("--remediate needs DEMO_USERS_PASSWORD in the environment (the demo admin's login)")
-    signal.signal(signal.SIGTERM, _interrupt)
+    for stop in STOPS:
+        if signal.getsignal(stop) is not signal.SIG_IGN:  # what was switched off before (nohup) stays so
+            signal.signal(stop, _interrupt)
     # Imported only for a real run: --list and --dry-run work without a cluster
     from opspilot_chaos.cluster import KubeCluster
     from opspilot_chaos.grafana import GrafanaAnnotations
+    from opspilot_chaos.live import NoTraffic, Repaired
     from opspilot_chaos.prom import HttpPrometheus
     from opspilot_chaos.remediation import ShopIncidents, StandIn
     from opspilot_chaos.shop import order_once
@@ -141,14 +168,21 @@ def main(argv: list[str] | None = None) -> int:
     def log(line: str) -> None:
         print(line, flush=True)
 
-    stand_in = None
+    cluster = KubeCluster()
+    repairs: dict[str, Repaired] = {}  # --until-repaired: the watch of each scenario's run
+
+    def until_repaired(s: scenario.Scenario, _injected: datetime) -> Repaired:
+        repairs[s.id] = Repaired(cluster, s)
+        return repairs[s.id]
+
+    stand_in = until_repaired if args.until_repaired else None
     if args.remediate:
         incidents = ShopIncidents(args.shop, demo_password)  # one login, kept across the scenarios
         stand_in = lambda s, at: StandIn(incidents, s, at, log=log)  # noqa: E731 (a one-line factory)
     runner = Runner(
-        KubeCluster(),
+        cluster,
         HttpPrometheus(args.prometheus),
-        LocustTraffic(HERE.parent / "loadgen", args.shop),
+        NoTraffic() if args.shop_has_shoppers else LocustTraffic(HERE.parent / "loadgen", args.shop),
         lambda: order_once(args.shop),
         cooldown=args.cooldown,
         warmup_at_least=args.warmup_at_least,
@@ -160,7 +194,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     results: list[Result] = []
     for s in chosen:
-        result = runner.run(s)
+        result = Result.begin(s)
+        try:
+            runner.run(s, result)
+        except KeyboardInterrupt:
+            state = "the fault is out again" if result.reverted_at else "no fault was in yet"
+            print(f"\n{s.id} stopped: {'; '.join(result.errors) or state}", flush=True)
+            return 130
         results.append(result)
         if args.results:
             args.results.mkdir(parents=True, exist_ok=True)
@@ -173,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"FAIL  {s.id}: {'; '.join(result.errors)}", flush=True)
+        if s.id in repairs:
+            who = "repaired by somebody" if repairs[s.id].by_somebody else "repaired by nobody, so the lab took it out"
+            print(f"      {s.id}: {who} (in for {result.held_seconds:g} s after it showed)", flush=True)
         if result.remediation is not None:
             r = result.remediation
             outcome = {True: "recovered", False: "not recovered", None: "no verdict"}[r.recovered]
