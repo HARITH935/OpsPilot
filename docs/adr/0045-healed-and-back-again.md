@@ -68,5 +68,5 @@ doesn't make the first "healed by itself" true, and the alarms had come back all
 versions propose the same plans, so the table above holds for both. Addendum 1's bug cost the same run its second look; with it fixed, that look
 would have planned the rollback about 2 min after the fault.
 
-**C08 is still not solved.** The same evening its three looks were gone before the fault, as on 2026-12-28. In 7 of the 87 saved runs an incident had
+**C08 is still not solved** (since then: [ADR 0046](0046-a-new-incident-after-three-healed-looks.md)). The same evening its three looks were gone before the fault, as on 2026-12-28. In 7 of the 87 saved runs an incident had
 used its three looks, said "transient" last, and alarmed again during the fault.

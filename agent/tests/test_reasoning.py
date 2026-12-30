@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
 from conftest import T0, make_alert
 from langgraph.checkpoint.memory import InMemorySaver
+from test_consumer import SETTLE, FakePublisher, message
 from test_investigation import AT, HEALED, FakeTools
 
 from app.comparison import MEASURES
+from app.consumer import Handler
 from app.graph import build_graph, config, current, run_alert, serializer
 from app.investigation import Context
 from app.llm import Guarded, LlmRequest, LlmUnavailable, MemoryLedger
@@ -31,6 +34,7 @@ from app.reasoning import (
     look_steps,
 )
 from app.state import Evidence, Hypothesis, IncidentState
+from app.store import MemoryStore
 
 Step = dict[str, Any] | Callable[[LlmRequest], dict[str, Any]] | LlmUnavailable
 
@@ -458,6 +462,40 @@ def test_a_look_knows_whether_the_one_before_called_it_healed() -> None:
         alert = make_alert(f"e{n}", service=service, features=("error_share_5xx",), at=timedelta(seconds=120 * n))
         state = run_alert(graph, "inc-1", alert, FakeTools(signal=HEALED), llm)
     assert state.look_cause == "new_service" and state.came_back is True
+
+
+def test_a_fault_after_three_false_alarms_is_looked_at() -> None:
+    """C08 on 2026-12-29 (ADR 0046), with its order of events: false alarms use all three looks, each "transient"; then
+    the fault alarms. It gets an incident of its own, and that one's look finds it."""
+    model = Scripted(*look("transient"), *look("transient"), *look("transient"), *look("resource_saturation"))
+    graph = build_graph(InMemorySaver(serde=serializer()))
+    handler = Handler(
+        store=MemoryStore(),
+        graph=graph,
+        publisher=FakePublisher(),
+        tools=lambda: nullcontext(FakeTools(signal=HEALED)),
+        llm=Guarded(model, MemoryLedger()),
+        settle=SETTLE,
+    )
+
+    def alarm(event_id: str, seconds: int) -> str:
+        return handler.handle(message(event_id, "order-service", ("error_share_5xx",), seconds))
+
+    assert alarm("e1", 0) == "new_incident"
+    assert handler.look_if_due(T0 + SETTLE) == "det-e1"  # look 1
+    assert alarm("e2", 230) == "joined"  # look 2, at once: an alarm after "transient"
+    assert alarm("e3", 400) == "joined"
+    assert handler.look_if_due(T0 + timedelta(seconds=530)) == "det-e1"  # look 3, 5 minutes after look 2
+    assert current(graph, "det-e1").looks == 3 and len(model.asked) == 12
+
+    assert alarm("fault", 630) == "new_incident"
+    assert alarm("fault2", 700) == "joined"
+    assert handler.look_if_due(T0 + timedelta(seconds=630) + SETTLE) == "det-fault"
+    found = current(graph, "det-fault")
+    assert found.looks == 1 and found.root_cause is not None and found.root_cause.category == "resource_saturation"
+    assert found.plan is not None and found.plan.action == "SCALE_DEPLOYMENT" and found.approval == "pending"
+    old = current(graph, "det-e1")
+    assert len(old.alerts) == 3 and old.looks == 3 and handler._due == {}  # the old one is left as it ended
 
 
 def test_after_any_other_conclusion_the_same_alarm_waits_for_the_five_minutes() -> None:

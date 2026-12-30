@@ -148,6 +148,15 @@ def healed(state: IncidentState) -> bool:
     return state.status == "diagnosed" and state.root_cause is not None and state.root_cause.category == "transient"
 
 
+def used_up_at(state: IncidentState) -> datetime | None:
+    """The last look's moment, if the incident has finished all its looks and they ended in "healed by itself" with
+    nothing to do (ADR 0046); else None. An alarm about a later moment contradicts that, and here nobody would look at
+    it any more. A plan that waits, runs or has run keeps its alarms: they belong to that repair."""
+    finished = len(state.concluded) >= MAX_LOOKS
+    nothing_to_do = state.plan is None or state.plan.action == "NO_ACTION"
+    return state.look_at if finished and healed(state) and nothing_to_do else None
+
+
 def cause_line(state: IncidentState, cause: LookCause) -> str:
     """Why this look began, in words, for the timeline."""
     match cause:
