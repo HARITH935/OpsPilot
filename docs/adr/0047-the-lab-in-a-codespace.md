@@ -23,8 +23,8 @@ month: 30 hours on 4 cores and 16 GB, the size of the runner. Without a payment 
    goes on where a failed try stopped, waits until the detector knows what normal looks like, and says where to click.
 2. **One Kubernetes node, not three, and no leftovers.** Each node keeps its own copy of every image. Three took 42 GB
    of disk in all and one took 30. Half of what was left were copies nobody needs once an image is in the cluster, so
-   the script deletes them after every step: @@DISKMAX@@ GB at most, @@DISK1@@ at the end. What the pods reserve fits on
-   one node (2.8 of 4 CPUs).
+   the script deletes them after every step: 22 GB at most, 15 at the end. What the pods reserve fits on one node (2.8
+   of 4 CPUs).
 3. **Docker goes where the room is.** A Codespace's own disk has 32 GB, but GitHub's images take a part of it: people
    had [8](https://github.com/orgs/community/discussions/49782) to
    [18 GB](https://github.com/orgs/community/discussions/46496) free. Its `/tmp` is a second disk of 44 GB, nearly
@@ -48,7 +48,8 @@ month: 30 hours on 4 cores and 16 GB, the size of the runner. Without a payment 
    how to raise it.
 7. **Twenty shoppers, all the time.** In an empty shop nothing can look wrong. And C07 slows down the reader of a queue:
    with the orders of five shoppers it nearly keeps up, and the fault doesn't show
-   ([ADR 0044](0044-a-c07-that-always-shows.md)). @@CALM@@
+   ([ADR 0044](0044-a-c07-that-always-shows.md)). Twenty don't seem to make more work for the model: in 40
+   calm minutes the false alarms of five opened 3 incidents, those of twenty 2. One machine each, so a hint and no more.
 8. **All twelve faults.** The page has a button for the eight public ones. The other four go in from the terminal
    (`break.sh`), with the lab's own runner, which can now wait until somebody has repaired the fault. C03 and C06 only
    show while people page through long order lists, so `break.sh` sends such shoppers in 12 minutes before. The four are
@@ -61,7 +62,25 @@ month: 30 hours on 4 cores and 16 GB, the size of the runner. Without a payment 
     share theirs. All ten images the lab takes from there are on the copy.
 
 ## The proof
-@@PROOF@@
+Five try-outs on GitHub's runners, 29 and 30 December 2026, in the same container, built from this folder with GitHub's
+own tool (`devcontainer`). **The Gemini model was off**, so they say nothing about how often OpsPilot is right.
+
+| Tried | What happened |
+|---|---|
+| From nothing to READY, twelve times | 31 to 45 minutes, up to 10 GB of memory; 22 GB of disk since point 2's clean-up |
+| C01 by the button, in a real browser through the door | noticed 30 s after the fault; 16 s after the rollback the page said "over" |
+| All twelve faults | each went in, showed in its own signal and came out again: eight by the button, C03, C06, C09 and C10 with `break.sh` |
+| OpsPilot notices | an alarm within two minutes after every fault. A calm shop has one every 4 to 8 minutes too, so this proves little: the graded runs measure it |
+| Approving while C10 is in (a broken gateway key) | still possible: the old gateway keeps running, and the door gets through |
+| Three faults taken out early, by restarting the button's service | gone within 5 seconds |
+| Stopped and opened again | the same cluster comes back, READY after 19 minutes, shoppers in the shop |
+| 18 GB free, and 41 on `/tmp` | Docker moved there; after a stop that emptied `/tmp` it moved again and built a new cluster |
+| A wrong Gemini key | refused after 5 seconds |
+| Without Docker Hub | READY after 32 minutes, every image from the public copy |
+
+Where a rollback was due, a script did it by hand, in place of an approved plan. What the green ticks didn't show, only
+the output did: after a stop no shoppers came back, with five shoppers C07 couldn't show, and `break.sh` ended in an
+error text. All three were fixed and tried again.
 
 **Not tested: a real Codespace.** Only a person with an account can open one.
 
@@ -69,8 +88,10 @@ month: 30 hours on 4 cores and 16 GB, the size of the runner. Without a payment 
 - Anybody with a GitHub account and a free Gemini key can run the whole platform, on their own free hours.
 - **Whoever can open the port is the admin.** GitHub keeps it private unless somebody changes that by hand. What they
   could reach is a throwaway shop with random passwords, and the day's million tokens.
-- It takes @@READY@@ minutes until the first fault can go in: about 12 for the installation, the rest until the detector
-  has 10 minutes of complete data for every service, and then 6 without an alarm.
+- It takes 31 to 45 minutes until the first fault can go in: 14 for the installation, the rest until the detector has 10
+  minutes of complete data for every service, and then 6 without an alarm. After 20 noisy ones it starts anyway.
+- **A false alarm can cost as much as a fault.** So with the model on, a calm shop uses up tokens too. The lab is
+  something to start, use and delete, not to leave running.
 - A Codespace that was stopped starts its cluster again, or builds a new one if it is gone. Either way the detector has
   to see its 10 minutes of data again.
 

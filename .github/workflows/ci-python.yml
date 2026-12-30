@@ -54,7 +54,7 @@ jobs:
           echo "Changed files:"; echo "$changed"
           for project in loadgen e2e chaos ml agent evals door; do
             own="$project/"
-            [ "$project" = door ] && own="\.devcontainer/door/"
+            [ "$project" = door ] && own="\.devcontainer/"   # its job also looks at the scripts beside it
             # 9.9 (ADR 0035): the agent carries a copy of the detector's features.yaml, and a test keeps the two equal
             [ "$project" = agent ] && own="agent/|ml/anomaly-detector/features\.yaml$"
             # 12.7 (ADR 0040): a test keeps the Chaos API's Role equal to what the public scenarios change
@@ -173,7 +173,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
-      - run: bash -n ../start.sh && bash -n ../break.sh   # the two scripts parse
+      - run: for script in ../*.sh; do echo "$script"; bash -n "$script"; done   # the lab's own scripts parse
 
   # The anomaly detector (Phase 8, ADR 0021): features.yaml loads, the export against a stand-in Prometheus. That the
   # queries find real data on the cluster is the normal-traffic workflow's job (8.1b).

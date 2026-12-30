@@ -10,7 +10,7 @@ Codespace**, a machine you borrow from GitHub for an hour or two.
 - **A Gemini key**, with which OpsPilot looks for the cause. A free one is enough:
   [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 
-## Start: 5 minutes for you, @@READY@@ in all
+## Start: 5 minutes for you, 30 to 45 in all
 1. Open **[codespaces.new/HARITH935/OpsPilot](https://codespaces.new/HARITH935/OpsPilot)**. Leave the machine at
    **4-core** and put your key into the field `GEMINI_API_KEY` further down. GitHub keeps it in your account's settings,
    never in the repository. Then press **Create codespace**.
@@ -44,6 +44,9 @@ takes its fault out when it stops, and forgets the 10 minutes:
 kubectl rollout restart -n opspilot-agent deployment/chaos-api
 ```
 
+Then wait 5 minutes all the same. An alarm that comes sooner is added to the last incident, and OpsPilot looks into an
+incident three times at most.
+
 | | Fault | How to put it in | The right plan |
 |---|---|---|---|
 | C01 | Crash loop after a bad config | button | `ROLLBACK_DEPLOYMENT` on `payment-service` |
@@ -71,8 +74,9 @@ OpsPilot is not always right, and sometimes it raises an alarm when nothing is w
 down in the [main README](../README.md).
 
 ## When you have finished: delete it
-[github.com/codespaces](https://github.com/codespaces) → **⋯ → Delete**. A Codespace that is only closed stops after 30
-minutes, but goes on using your free storage. There is nothing in it to keep.
+[github.com/codespaces](https://github.com/codespaces) → **⋯ → Delete**. As long as it runs, OpsPilot also looks into
+false alarms, and that uses your Gemini tokens. A Codespace that is only closed stops after 30 minutes, but goes on
+using your free storage. There is nothing in it to keep.
 
 ## If something goes wrong
 - **The script stops at a step:** run it again, it goes on from there. Every step's output is in `~/opspilot-lab`.
