@@ -3,18 +3,21 @@
 > When a microservice breaks, OpsPilot notices it with deep learning, investigates it with AI agents, and proposes a
 > fix that runs only after a human approves it.
 
-**[Open the live page](https://harith935.github.io/OpsPilot/)** (recorded real incidents, no login) ·
-[Results](#results) · [Run it](#run-locally) · [Design decisions](docs/adr/README.md)
+**[Try it in your browser](https://harith935.github.io/OpsPilot/)** (no login) · [Results](#results) ·
+[Run it](#run-locally) · [Design decisions](docs/adr/README.md)
 
 [![ci-java](https://github.com/HARITH935/OpsPilot/actions/workflows/ci-java.yml/badge.svg?branch=main)](https://github.com/HARITH935/OpsPilot/actions/workflows/ci-java.yml)
 [![ci-python](https://github.com/HARITH935/OpsPilot/actions/workflows/ci-python.yml/badge.svg?branch=main)](https://github.com/HARITH935/OpsPilot/actions/workflows/ci-python.yml)
 [![k8s](https://github.com/HARITH935/OpsPilot/actions/workflows/k8s.yml/badge.svg?branch=main)](https://github.com/HARITH935/OpsPilot/actions/workflows/k8s.yml)
 
-[![A recorded incident: the alarm, the cause with its evidence, the approved rollback](docs/images/incident-c01.png)](https://harith935.github.io/OpsPilot/#/incidents/7bd38694-849b-423e-a21e-a389a3aaa1d9)
+[![Two browser tabs: in the shop an order has failed; OpsPilot names a bad release as the cause and asks before it goes back to the old version](docs/images/shop-and-opspilot.png)](https://harith935.github.io/OpsPilot/)
 
-*A recorded incident from a CI run. payment-service was released with a typo in its database address. The alarm came 68 s
-later, the agent named the cause 11 s after that, and once the rollback was approved the shop was judged healthy again
-290 s after the fault. In this test a script played the admin.*
+*The demo, in two browser tabs. Left, the shop: an order fails after a bad release. Right, OpsPilot has found the cause and
+waits for a person's yes. The shop is a pretend one. OpsPilot's side replays a real test run, in which its first answer was
+wrong and its second one right.*
+
+**How to try it:** press **Take the tour** on the first page. Or on your own: order something in the shop, start the replay
+in OpsPilot, order again and watch it fail, then answer OpsPilot's two questions. After that, ordering works again.
 
 ## The problem
 When something breaks in a system of many services, the alarm rarely says what is wrong. An engineer compares metrics,
@@ -53,6 +56,12 @@ flowchart LR
    then stay healthy for 3 minutes. Code fixes are tested in a sandbox without network access and become a pull request
    that only a human can merge.
 
+[![A recorded incident: the cause, the evidence it cites and the grader's verdict](docs/images/incident-c01.png)](https://harith935.github.io/OpsPilot/opspilot/#/incidents/7bd38694-849b-423e-a21e-a389a3aaa1d9)
+
+*A recorded incident from a CI run. payment-service was released with a typo in its database address. The alarm came 68 s
+later, the agent named the cause 11 s after that, and once the rollback was approved the shop was judged healthy again
+290 s after the fault. In this test a script played the admin.*
+
 ## Results
 Measured on 12 faults with known causes, injected into a three-node Kubernetes cluster that CI builds from nothing. The
 targets were set before the runs. Two were met; the three about diagnosing and fixing were missed.
@@ -84,7 +93,8 @@ of repeated runs is planned, and its [report](evals/RESULTS.md) so far holds onl
 
 ## What it is not
 There is no permanent server. The whole platform runs on Kubernetes inside CI, and the public page replays what was
-recorded there ([why](docs/adr/0016-publish-without-a-cloud-vm.md)). It has never handled real customers.
+recorded there ([why](docs/adr/0016-publish-without-a-cloud-vm.md)). The shop beside it is a pretend one: its orders stay in
+your browser. The project has never handled real customers.
 
 ## Tech stack
 | Part | Built with |
@@ -94,7 +104,7 @@ recorded there ([why](docs/adr/0016-publish-without-a-cloud-vm.md)). It has neve
 | Observability | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
 | Detection | PyTorch, MLflow, FastAPI |
 | Agents | Python, LangGraph, MCP tool servers, Gemini (free tier), pgvector, Langfuse |
-| Command Center | React 19, TypeScript, GraphQL, Tailwind |
+| Both websites | React 19, TypeScript, Tailwind, GraphQL |
 
 ## Run locally
 **The recorded incidents (only Node.js 22.12 or newer, about a minute):**
@@ -102,6 +112,7 @@ recorded there ([why](docs/adr/0016-publish-without-a-cloud-vm.md)). It has neve
 git clone https://github.com/HARITH935/OpsPilot.git && cd OpsPilot/dashboard
 npm ci && VITE_REPLAY=true npm run dev      # then open http://localhost:5173
 ```
+Both websites side by side, as on the public page: [deskbasket/README.md](deskbasket/README.md#with-opspilot-beside-it).
 
 **The shop (Docker, about 1.6 GB of memory).** Run from the repo root:
 ```bash
@@ -134,7 +145,7 @@ Detection, the agents and the chaos lab need the Kubernetes cluster, which is to
 | [`ml/anomaly-detector/`](ml/anomaly-detector/README.md) | The detector: data, training, serving, grading |
 | [`agent/`](agent/README.md) | The agents, their tool servers, the executor, graded results |
 | [`dashboard/`](dashboard/README.md) | The Command Center |
-| [`deskbasket/`](deskbasket/README.md) | The shop's own website, with a tour through both apps. Not on the public page yet |
+| [`deskbasket/`](deskbasket/README.md) | DeskBasket, the shop's own website, and the demo's first page with the tour |
 | [`chaos/`](chaos/README.md) | The 12 faults and the runner that injects and reverts them |
 | [`evals/`](evals/README.md) | The benchmark harness and its results |
 | [`loadgen/`](loadgen/README.md), [`e2e/`](e2e/README.md) | Locust traffic; end-to-end tests of the whole shop |

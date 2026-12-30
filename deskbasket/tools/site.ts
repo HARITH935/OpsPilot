@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Both sites at one address, the way they will be published: the front page and the shop from dist/demo, and OpsPilot
+// Both sites at one address, the way they are published (pages.yml): the front page and the shop from dist/demo, and OpsPilot
 // (dashboard/) under opspilot/, with the replay that is connected to the shop. Usage: node tools/site.ts → dist/site
 const demo = join(import.meta.dirname, '../dist/demo')
 const site = join(import.meta.dirname, '../dist/site')

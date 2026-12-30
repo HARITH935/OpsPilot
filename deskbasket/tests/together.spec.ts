@@ -4,7 +4,7 @@ import type { BrowserContext, Locator } from '@playwright/test'
 import { ORDERING_TROUBLE } from '../src/shop/texts'
 import { accessibilityProblems, card, expect, sayYes, steps, test, type Page } from './shop'
 
-// The two apps as they will be published, at one address and each in a tab of its own: the whole story, from the first
+// The two apps as they are published, at one address and each in a tab of its own: the whole story, from the first
 // order to the last one, with the real OpsPilot. Its replay takes half a minute; the tests turn the clock.
 const REPLAY_LINE = "OpsPilot's investigation is a replay of a recording from a real test run, shown faster than it happened. It is not live analysis."
 const FIRST_LOOK = '7a841ce4-554c-4005-997d-79836a383788'
