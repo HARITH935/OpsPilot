@@ -347,6 +347,9 @@ test('an order with the keyboard alone', async ({ page }) => {
 // Both are white: where they touch, the buttons lose their edge. With the pause button, which only less motion hides
 test('on a phone the buttons of the slides stand clear of the desk in the picture', async ({ page }) => {
   await page.goto('shop/')
+  // The desk comes in a little larger than it is, and brushes the buttons on the way: wait until each piece lies in its place
+  const places = () => page.locator('[data-reach]').evaluateAll((pieces) => pieces.map((piece) => getComputedStyle(piece).transform))
+  await expect.poll(places).toEqual(Array<string>(6).fill('matrix(1, 0, 0, 1, 0, 0)'))
   const buttons = page.getByRole('region', { name: 'In the shop now' }).getByRole('button', { name: 'Previous slide' }).locator('..')
   for (const width of [320, 360, 390, 430, 600]) {
     await page.setViewportSize({ width, height: 740 })
