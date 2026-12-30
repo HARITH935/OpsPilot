@@ -10,7 +10,7 @@
 ## Context
 An alert joins an incident whose alerts are at most 5 minutes away. False alarms in a row therefore keep one incident open, and it
 gets three looks at most. In C08 on 2026-12-28 and 2026-12-29 all three were gone before the fault, each with "transient". The fault's own alarms
-joined that incident and nobody looked at them: no diagnosis, no plan, 30 minutes of a slow shop. In C10 on 2026-12-29 the same thing
+joined that incident and nobody looked at them: no diagnosis, no plan (addendum 1 corrects what this said about the shop). In C10 on 2026-12-29 the same thing
 cost 9 minutes, until a quiet pause opened a new incident by chance.
 
 ADR 0030 considered closing an incident at every "transient" and opening a new one for the next alarm. Harith declined that: more
@@ -42,3 +42,11 @@ three looks used 232 000 tokens in the median and 458 000 at most, all of the fr
   trouble") is told to each later look of the same incident; a new one starts without it.
 - **Keeping the last look for later.** ADR 0039 already holds it back for 5 minutes. In C08 a false alarm came 30 s before the fault and took it.
 - **Fewer false alarms from the detector.** The better cure, and a much larger piece of work (Phase 8).
+
+## Addendum 1 (2026-12-30): two more C08 runs, and a correction
+- **Correction:** the context above said the shop was slow for 30 minutes in C08. I hadn't measured that, and it was wrong. In the two later runs the
+  shop met its targets at every moment the agent looked during the fault (0 % failed requests, p95 latency at most 0.022 s against 0.3 s): Kubernetes'
+  autoscaler goes from 1 to 3 pods within about 3 minutes ([results](../../agent/results/remediate-2026-12-30-c08/README.md)).
+- **The rule of this ADR hasn't been needed on a cluster yet:** in both runs no incident used up its three looks. A test replays the order of events of
+  the run that did.
+- It stays: C10 lost 9 minutes the same way on 2026-12-29.

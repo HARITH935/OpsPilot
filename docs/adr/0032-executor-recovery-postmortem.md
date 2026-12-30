@@ -130,3 +130,14 @@ left to the diagnosis work (the graded runs show the same kind of miss), not pat
    ready a moment before its Service routed to it; the first three checks got "Connection refused" and the later
    ones passed. `agent-up.sh` stopped there, so C07's first attempt ran without an agent. The check itself is
    unchanged.
+
+## Addendum 4 (2026-12-30): which plans the stand-in answers
+The stand-in of addendum 2 answered an incident only if one of its alarms came after the fault went in. In C08 on 2026-12-29 (`chaos` 52558794181,
+[results](../../agent/results/remediate-2026-12-29-c08-again/README.md)) the alarm came 78 s before the fault and the agent looked 85 s
+after it. The plan was the accepted one and waited 27 minutes.
+
+**Now** a look at a moment after the fault counts too. What it approves is unchanged: only an accepted remediation on the right service, once a
+fault; everything else is rejected.
+
+**This makes a pass possible that wasn't before,** so it was checked against all 19 repair runs so far: C08's is the only one with a plan it would
+have answered differently. Whoever reads a later C08 result should know that this rule changed after a miss.

@@ -189,7 +189,8 @@ opspilot.incidents ──► consumer ──► store: which incident? ──►
 8. **The raised floor stays.** A scale raises the HPA's `minReplicas` and nothing lowers it again: the postmortem says
    to, and the next Helm upgrade resets it (ADR 0032).
 9. **Eight of the nine faults that need a repair were repaired on a cluster at least once** (C01, C02, C03, C05, C06, C07, C09,
-   C10; not C08; C04, C11 and C12 need none). C03 only in one of five tries. At first 2 of 3 (10.6). The chaos workflow's "remediate" run, a script logged in as
+   C10; C04, C11 and C12 need none). C03 only in one of five tries. The ninth, C08, never: Kubernetes' autoscaler adds the pods before
+   the agent's plan does, and the executor then refuses ([results](results/remediate-2026-12-30-c08/README.md)). At first 2 of 3 (10.6). The chaos workflow's "remediate" run, a script logged in as
    the demo admin standing in for the person who approves: C01 and C05 healthy again after a rollback; C07 never got
    the scale planned. Since then six more on 2026-12-29,
    C07 with a stronger fault (ADR 0044). An autoscaled service's scale is proven only
