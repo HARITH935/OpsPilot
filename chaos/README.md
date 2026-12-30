@@ -57,10 +57,18 @@ the executor opened goes into `remediation.pull_request` and the run's summary, 
 run in the workflow's `remediate` job, whose token may push a branch and open a pull request; every other run's
 token only reads.
 
+**With a person in the shop** (step 12.9, [ADR 0047](../docs/adr/0047-the-lab-in-a-codespace.md)): `--until-repaired`
+keeps each fault in until somebody has repaired it, for example by approving the agent's plan on the page, at most
+`--watch-at-most` seconds. `--shop-has-shoppers` starts no shoppers, because the shop has some already.
+
+**Ctrl+C takes the fault out**, says so, and ends with exit code 130. A `kill` and a closed terminal do the same. A
+second Ctrl+C is ignored: it must not break into the undoing.
+
 ## The live lab: "Break it yourself" (step 12.7)
 
 The same runner behind a small web service, the **Chaos API** ([ADR 0040](../docs/adr/0040-the-live-lab.md)), so that a
-logged-in visitor of the dashboard can start a public scenario. CI cluster only.
+logged-in visitor of the dashboard can start a public scenario. On the CI cluster, or on one of your own in a
+[Codespace](../.devcontainer/README.md).
 
 ```
 GET  /api/chaos        what may be started, and the run that is going (or the last one): open to anyone
@@ -71,7 +79,8 @@ POST /api/chaos/runs   {"scenario": "C05"} → 202 and the run · 401 no login �
 A run is `checking` (is the shop calm?) → `broken` → `recovering` → `done` (or `failed`). The fault stays in until somebody
 repairs it (an approved rollback) or its time is up (`FAULT_AT_MOST`, 20 min), and it always goes out: also when the pod
 is stopped. While no run is going, the service looks every 30 s for anything a scenario could have left in the shop and
-takes it out. **So never run `run.py` while it is installed:** it would take that run's fault out.
+takes it out. **So never run `run.py` with a public scenario while it is installed:** it would take that run's fault
+out. The four others it leaves alone.
 
 In the cluster: `deploy/k3s/chaos-api-up.sh` (install, and its permissions checked), `chaos-api-check.sh` (a fault through
 it, no browser or model; in every ordinary chaos run) and `live-check.sh` (the whole story in a real browser with the
@@ -98,7 +107,7 @@ uv run python run.py --scenario C01 --remediate --warmup-at-least 720 --promethe
 
 | File | What it does |
 |---|---|
-| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`, `--warmup-at-least`, `--hold-at-least`, `--remediate`, `--watch-at-most`. Exit code 0 only if every scenario passed |
+| `run.py` | The command line: `--list`, `--dry-run`, `--scenario`, `--all`, `--grafana`, `--warmup-at-least`, `--hold-at-least`, `--remediate`, `--until-repaired`, `--watch-at-most`, `--shop-has-shoppers`. Exit code 0 only if every scenario passed, 130 after Ctrl+C |
 | `opspilot_chaos/live.py` | The live lab: one fault at a time, who may start one, "has somebody repaired it?", and the look for leftovers |
 | `opspilot_chaos/api.py` | The live lab over HTTP (`uv run python -m opspilot_chaos.api`; needs `PROMETHEUS_URL` and a cluster) |
 | `Dockerfile` | The Chaos API's image: only what the service needs, user 10001, no shell tools added |
@@ -134,7 +143,7 @@ The runner also never overwrites an env var whose value comes from a Secret (a p
 
 ## Known gaps
 
-- **Stock.** The shop has ~3,450 items in stock, so traffic runs only during a scenario, not all the time. A long
-  steady load (Phase 5's in-cluster traffic, Phase 8's 24 h of data) will need restocking.
+- **Stock.** The ~3,450 items of the shop's own data sell out within minutes of steady traffic. In the lab every product
+  but SKU-10 has a million (`LAB_STOCK` in `values-chaos.yaml`, ADR 0021); a shop without that setting would need restocking.
 - **Argo CD (Phase 5).** Self-heal would undo a `set_env` injection. Handle it then: ignore container env in the
   diff, or pause sync during a run.

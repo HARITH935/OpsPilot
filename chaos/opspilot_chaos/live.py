@@ -11,7 +11,8 @@ recovered? What this file adds:
   the shop, and takes it out. That covers this pod crashing in the middle of a run, and a rollback approved too late:
   a rollback puts back the revision before, and once the lab took its fault out, that is the revision WITH the fault.
 
-So don't run chaos/run.py while the live lab is installed: the lab would take that run's fault out.
+So don't run chaos/run.py with a public scenario while the live lab is installed: the lab would take that run's fault
+out. The others it leaves alone (the Codespace's break.sh, ADR 0047).
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from pydantic import BaseModel
 from opspilot_chaos.cluster import Cluster
 from opspilot_chaos.prom import Prometheus
 from opspilot_chaos.runner import Result, Runner
-from opspilot_chaos.scenario import Load, Scenario, SetEnv
+from opspilot_chaos.scenario import Action, Load, Scenario, SetEnv
 
 log = logging.getLogger("chaos-api")
 
@@ -91,13 +92,19 @@ class Repaired:
         self.by_somebody = False
 
     def check(self) -> bool:
-        faults = [action.set_env for action in self._scenario.inject if action.set_env is not None]
-        if faults:
-            # A rollback puts the pod template from before the fault back, and the fault's variables are gone with it
-            self.by_somebody = not any(still_set(self._cluster, fault) for fault in faults)
+        left = [self._still_in(action) for action in self._scenario.inject if action.chaos_mesh is None]
+        if left:
+            self.by_somebody = not any(left)
             return self.by_somebody
         # Kubernetes replaces a killed pod by itself: nothing to wait for. A slow network or a busy CPU stays.
         return all(a.chaos_mesh is not None and a.chaos_mesh.kind == "PodChaos" for a in self._scenario.inject)
+
+    def _still_in(self, action: Action) -> bool:
+        if action.scale is not None:  # C09: Redis was scaled to 0. Any other number is somebody's repair
+            return self._cluster.replicas(action.scale.kind, action.scale.name) == action.scale.replicas
+        assert action.set_env is not None
+        # A rollback puts the pod template from before the fault back, and the fault's variables are gone with it
+        return bool(still_set(self._cluster, action.set_env))
 
 
 @dataclass
