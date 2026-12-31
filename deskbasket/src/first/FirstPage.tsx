@@ -20,6 +20,8 @@ import { OpsPilotScreen } from './OpsPilotScreen'
 import { PulseStrip } from './PulseStrip'
 import { ShopScreen } from './ShopScreen'
 
+const CODE = 'https://github.com/HARITH935/OpsPilot' // both apps, and everything behind them
+
 // The two apps side by side: the customers' half is light, the engineers' dark. Each half is a door to its app, and says
 // what is going on behind it right now. It stays open while the visitor goes back and forth between the two.
 export function FirstPage() {
@@ -33,16 +35,18 @@ export function FirstPage() {
       <main className="flex flex-1 flex-col">
         <div className="relative overflow-hidden bg-mist-blue">
           {/* 941px: in a window of middle size the desk starts right of the words, never under them */}
-          <Desk className="absolute -right-[112px] -bottom-[104px] h-[230px] sm:right-[min(-180px,calc(100%-941px))] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />
+          <Desk className="absolute -right-[112px] -bottom-[104px] h-[230px] max-[350px]:-right-[176px] sm:right-[min(-180px,calc(100%-941px))] sm:-bottom-[64px] sm:h-[400px] lg:right-[calc(50%-640px)] lg:-bottom-[88px] lg:h-[480px]" />
           <div className="relative mx-auto flex min-h-[392px] w-full max-w-[1168px] flex-col items-start px-4 py-8 sm:min-h-[360px] sm:justify-center sm:px-6 lg:min-h-[376px]">
             <Headline lines={['DeskBasket', '+ OpsPilot']} />
             <p className="mt-3 max-w-[30ch] text-heading leading-[1.4] text-balance">Customers order here. Something breaks. OpsPilot finds the cause. Ordering works again.</p>
-            {!touring && !blocked && (
-              <Button className="mt-6" onClick={startTour}>
-                Take the tour
-              </Button>
-            )}
             {blocked && <Trouble title="Storage is blocked." body="Your browser blocks storage, so the demo can't run here." className="mt-6" />}
+            {/* On a phone the link goes below the button: beside it is the desk */}
+            <div className="mt-6 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-6">
+              {!touring && !blocked && <Button onClick={startTour}>Take the tour</Button>}
+              <a href={CODE} target="_blank" rel="noopener" className="rounded-control py-2 font-bold text-deep-teal underline underline-offset-4">
+                See the code
+              </a>
+            </div>
           </div>
         </div>
         <div className="grid lg:grid-cols-2">

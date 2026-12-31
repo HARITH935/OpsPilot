@@ -88,7 +88,8 @@ both.
 25. **One public address with three pages:** `/` tells the story in a few words and opens the other two, `/shop/` is the shop,
     `/opspilot/` is the Command Center. Only at one address can the two meet (decision 13), and there is one link to share.
     The price: OpsPilot is one click further away than before. Its old links still lead to the right page, because the first
-    page passes on everything that starts with `#/`.
+    page passes on everything that starts with `#/`. It also links to the code: whoever was sent only this address would
+    find no way to it.
 26. **What goes out is what was tested.** The `pages` workflow builds the site, plays the whole story in a browser on exactly
     these files, uploads them, and plays it once more on the public address. GitHub may hand out old copies of a page for ten
     minutes, and those would pass too. So the last check first waits until it gets the three pages this run has built.
