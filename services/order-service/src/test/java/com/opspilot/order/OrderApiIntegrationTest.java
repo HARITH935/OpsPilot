@@ -67,7 +67,7 @@ class OrderApiIntegrationTest {
 
         mockMvc.perform(get(location))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.customerId").value("c-42"))
+                .andExpect(jsonPath("$.customerId").doesNotExist())   // stored, never given back
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.totalAmount").value(nullValue()))
                 .andExpect(jsonPath("$.items.length()").value(2));
@@ -81,14 +81,15 @@ class OrderApiIntegrationTest {
         String body = """
                 {"customerId": "c-1", "items": [{"sku": "SKU-1", "qty": 2}]}
                 """;
+        String key = "retry-1." + "x".repeat(120);   // 128 characters, the longest the contract allows
 
-        String firstLocation = mockMvc.perform(post("/api/orders").header("Idempotency-Key", "retry-1")
+        String firstLocation = mockMvc.perform(post("/api/orders").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isAccepted())
                 .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andReturn().getResponse().getHeader("Location");
 
-        mockMvc.perform(post("/api/orders").header("Idempotency-Key", "retry-1")
+        mockMvc.perform(post("/api/orders").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isAccepted())
                 .andExpect(header().string("Location", firstLocation))

@@ -1,11 +1,11 @@
 package com.opspilot.order.config;
 
-import com.opspilot.order.exception.InjectedFaultException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.SplittableRandom;
+import java.util.function.DoubleSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,30 +15,33 @@ class FailSomeRequestsTest {
     private final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/orders");
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
-    @Test
-    void aNumberBelowTheRateFailsTheRequest() {
-        FailSomeRequests interceptor = new FailSomeRequests(0.3, () -> 0.29);
+    private static FailSomeRequests failing30Percent(DoubleSupplier random) {
+        return new FailSomeRequests(0.3, random,
+                (request, handler) -> new IllegalStateException(request.getRequestURI() + " in " + handler));
+    }
 
-        assertThatThrownBy(() -> interceptor.preHandle(request, response, new Object()))
-                .isInstanceOf(InjectedFaultException.class)
-                .hasMessageContaining("CHAOS_ORDER_ERROR_RATE=0.3");
+    @Test
+    void aNumberBelowTheRateFailsTheRequestWithTheGivenFailure() {
+        assertThatThrownBy(() -> failing30Percent(() -> 0.29).preHandle(request, response, "the controller method"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("/api/orders in the controller method");
     }
 
     @Test
     void aNumberAtTheRateOrAboveLetsTheRequestThrough() {
-        assertThat(new FailSomeRequests(0.3, () -> 0.3).preHandle(request, response, new Object())).isTrue();
-        assertThat(new FailSomeRequests(0.3, () -> 0.99).preHandle(request, response, new Object())).isTrue();
+        assertThat(failing30Percent(() -> 0.3).preHandle(request, response, new Object())).isTrue();
+        assertThat(failing30Percent(() -> 0.99).preHandle(request, response, new Object())).isTrue();
     }
 
     @Test
     void aboutThatShareOfManyRequestsFails() {
         SplittableRandom random = new SplittableRandom(42);   // a fixed seed: the same numbers every run
-        FailSomeRequests interceptor = new FailSomeRequests(0.3, random::nextDouble);
+        FailSomeRequests interceptor = failing30Percent(random::nextDouble);
         int failed = 0;
         for (int i = 0; i < 10_000; i++) {
             try {
                 interceptor.preHandle(request, response, new Object());
-            } catch (InjectedFaultException e) {
+            } catch (IllegalStateException e) {
                 failed++;
             }
         }

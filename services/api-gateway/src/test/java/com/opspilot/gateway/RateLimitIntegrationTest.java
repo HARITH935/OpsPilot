@@ -100,6 +100,8 @@ class RateLimitIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("X-RateLimit-Remaining", "0"))
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, org.hamcrest.Matchers.matchesPattern("([1-9]|10)")))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Too many requests"))
                 .andExpect(jsonPath("$.detail", containsString("At most 3 requests per 10 s here without logging in")));

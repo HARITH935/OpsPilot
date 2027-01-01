@@ -36,7 +36,8 @@ class OrderControllerChaosTest {
                         .content("{\"customerId\": \"c-1\", \"items\": [{\"sku\": \"SKU-1\", \"qty\": 2}]}"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.detail").value("Unexpected error"));   // no hint of the flag for clients
+                .andExpect(jsonPath("$.detail").value("Unexpected error"))   // no hint of the flag for clients
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));      // and not v2-bad's ORDER_SERVICE_ERROR
         mockMvc.perform(get("/api/orders/{id}", UUID.randomUUID())).andExpect(status().isInternalServerError());
         mockMvc.perform(get("/api/orders")).andExpect(status().isInternalServerError());
 

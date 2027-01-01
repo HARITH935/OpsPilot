@@ -59,6 +59,7 @@
     <modules>
         <module>common-events</module>      <!-- first: everything else depends on it -->
         <module>common-messaging</module>   <!-- the outbox; uses common-events, used by the services -->
+        <module>common-web</module>         <!-- what every HTTP answer has in common; used by the services and the gateway -->
         <module>order-service</module>
         <module>inventory-service</module>
         <module>payment-service</module>

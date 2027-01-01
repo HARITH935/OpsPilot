@@ -1,6 +1,7 @@
 package com.opspilot.messaging;
 
 import com.opspilot.messaging.consumer.ProcessedEvents;
+import com.opspilot.messaging.consumer.StepDelay;
 import com.opspilot.messaging.outbox.OutboxBacklog;
 import com.opspilot.messaging.outbox.OutboxPublisher;
 import com.opspilot.messaging.outbox.OutboxRepository;
@@ -10,6 +11,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.kafka.autoconfigure.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.boot.kafka.autoconfigure.DefaultKafkaProducerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -35,6 +37,7 @@ import java.util.Map;
 @Configuration(proxyBeanMethods = false)
 @Import({OutboxRepository.class, OutboxWriter.class, OutboxPublisher.class, OutboxBacklog.class,
         ProcessedEvents.class})   // as beans
+@EnableConfigurationProperties(StepDelay.class)   // saga.step-delay, 0 if the service doesn't set it
 public class MessagingConfiguration {
 
     static final String DEAD_LETTER_SUFFIX = ".dlq";

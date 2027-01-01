@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -79,6 +80,7 @@ class ProductControllerTest {
 
         mockMvc.perform(get("/api/products/{sku}", "SKU-1"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-Service-Version", "stock-1.0.0"))
                 .andExpect(jsonPath("$.sku").value("SKU-1"))
                 .andExpect(jsonPath("$.price").value(89.99))
                 .andExpect(jsonPath("$.reserved").value(20))
@@ -93,6 +95,7 @@ class ProductControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Product not found"))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.detail").value("Product SKU-404 does not exist"));
     }
 

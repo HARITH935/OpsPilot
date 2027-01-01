@@ -1,6 +1,7 @@
 # Local development stack. Run from the repo root:
 #   docker compose -f deploy/docker/docker-compose.yml up -d                           PostgreSQL, Kafka, Redis
 #   docker compose -f deploy/docker/docker-compose.yml --profile apps up -d --build    ... + the four services = the shop
+# Shorter, and with the bad release and a fresh start: `make` in the repo root lists its commands.
 # Secrets come from deploy/docker/.env (copy .env.example; never commit .env).
 name: opspilot
 
@@ -22,6 +23,21 @@ x-java-service: &java-service
     resources:
       limits:
         memory: 512M   # the JVM takes up to half as heap (MaxRAMPercentage=50 in the Dockerfile); measured use 240–330 MB
+
+# Settings for all four. Spring Boot reads an environment variable such as SPRING_LIFECYCLE_TIMEOUTPERSHUTDOWNPHASE as
+# its setting spring.lifecycle.timeout-per-shutdown-phase
+x-java-environment: &java-environment
+  # `docker stop` waits 10 s, then kills. Before that: no new requests at once, and up to 8 s to finish the running ones
+  SPRING_LIFECYCLE_TIMEOUTPERSHUTDOWNPHASE: 8s
+  # Log lines carry the number of the request they belong to, the X-Request-Id of its answer
+  LOGGING_PATTERN_CORRELATION: "[%X{request_id:-}] "
+
+# The same and two more for the three with a database: how long a request waits for a connection when the database is
+# gone. 1.5 s, then 503 "try again" (common-web). Spring's 30 s would be too long: the gateway gives up after 2 s (504)
+x-database-environment: &database-environment
+  <<: *java-environment
+  SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "1500"
+  SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT: "1000"   # "does this connection still work?": must be the shorter one
 
 # Ready = the service's readiness endpoint answers UP (curl is in the image)
 x-java-healthcheck: &java-healthcheck
@@ -163,9 +179,14 @@ services:
         SERVICE: order-service
     container_name: opspilot-order-service
     environment:
+      <<: *database-environment
       DB_URL: jdbc:postgresql://postgres:5432/orders
       DB_PASSWORD: ${ORDERS_DB_PASSWORD:?set ORDERS_DB_PASSWORD in deploy/docker/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092   # Kafka's listener for other containers
+      # v1, or v2-bad: the bad release, which fails this share of the order requests (ADR 0048). Switched with
+      # `make bad-release` and `make rollback`, which start this service again with the other one
+      RELEASE: ${RELEASE:-v1}
+      FAULT_FAIL_RATE: ${FAULT_FAIL_RATE:-0.3}
     ports:
       - "127.0.0.1:18081:8081"   # 18081 on this machine: 8081 is often taken by other dev tools (e.g. Expo)
     depends_on:
@@ -186,11 +207,15 @@ services:
         SERVICE: inventory-service
     container_name: opspilot-inventory-service
     environment:
+      <<: *database-environment
       DB_URL: jdbc:postgresql://postgres:5432/inventory
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?set INVENTORY_DB_PASSWORD in deploy/docker/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       REDIS_HOST: redis   # its product cache
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/docker/.env}
+      # Reserving takes at least this long after the order was placed: a customer can watch the steps. Set only here,
+      # not in Kubernetes: the chaos lab's measurements need the services' real speed
+      RESERVE_DELAY_MS: ${RESERVE_DELAY_MS:-1000}
     ports:
       - "127.0.0.1:8083:8083"
     depends_on:
@@ -213,12 +238,14 @@ services:
         SERVICE: payment-service
     container_name: opspilot-payment-service
     environment:
+      <<: *database-environment
       DB_URL: jdbc:postgresql://postgres:5432/payments
       DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?set PAYMENTS_DB_PASSWORD in deploy/docker/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       # The simulated payment provider: healthy unless set otherwise for one start (chaos scenario C12 uses 0.5)
       PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.0}
       PAYMENT_LATENCY_MS: ${PAYMENT_LATENCY_MS:-100}
+      PAYMENT_DELAY_MS: ${PAYMENT_DELAY_MS:-1500}   # like RESERVE_DELAY_MS: an order takes about 3 s in all
     ports:
       - "127.0.0.1:8082:8082"
     depends_on:
@@ -239,6 +266,7 @@ services:
         SERVICE: api-gateway
     container_name: opspilot-api-gateway
     environment:
+      <<: *java-environment
       ORDER_SERVICE_URL: http://order-service:8081
       INVENTORY_SERVICE_URL: http://inventory-service:8083
       PAYMENT_SERVICE_URL: http://payment-service:8082

@@ -22,8 +22,8 @@ class WarmUpTest {
     private static final String ID_2 = "22222222-2222-2222-2222-222222222222";
     private static final String PAGE_WITH_ORDERS = """
             {"content":[
-              {"id":"%s","customerId":"c1","status":"CONFIRMED","totalAmount":89.99,"createdAt":"2026-12-08T10:00:00Z"},
-              {"id":"%s","customerId":"c2","status":"PENDING","totalAmount":null,"createdAt":"2026-12-08T10:00:01Z"}],
+              {"id":"%s","status":"CONFIRMED","totalAmount":89.99,"createdAt":"2026-12-08T10:00:00Z"},
+              {"id":"%s","status":"PENDING","totalAmount":null,"createdAt":"2026-12-08T10:00:01Z"}],
              "page":0,"size":20,"totalElements":2,"totalPages":1}""".formatted(ID_1, ID_2);
     private static final String EMPTY_PAGE = """
             {"content":[],"page":0,"size":20,"totalElements":0,"totalPages":0}""";

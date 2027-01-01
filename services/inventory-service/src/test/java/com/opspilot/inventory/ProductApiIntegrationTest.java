@@ -59,13 +59,15 @@ class ProductApiIntegrationTest {
     }
 
     @Test
-    void seededCatalogueIsListedSortedBySku() throws Exception {
+    void seededCatalogueIsListedInTheOrderOfItsNumbers() throws Exception {
         mockMvc.perform(get("/api/products").param("size", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(10))
                 .andExpect(jsonPath("$.totalPages").value(4))
-                // sorted as text, character by character: "SKU-10" comes before "SKU-2"
-                .andExpect(jsonPath("$.content[*].sku", contains("SKU-1", "SKU-10", "SKU-2")));
+                .andExpect(jsonPath("$.content[*].sku", contains("SKU-1", "SKU-2", "SKU-3")));
+        mockMvc.perform(get("/api/products").param("size", "3").param("page", "3"))   // the last page
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].sku", contains("SKU-10")));   // as text it would come second
     }
 
     @Test

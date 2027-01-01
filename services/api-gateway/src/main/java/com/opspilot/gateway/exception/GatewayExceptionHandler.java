@@ -1,6 +1,7 @@
 package com.opspilot.gateway.exception;
 
 import com.opspilot.gateway.config.ResilienceProperties;
+import com.opspilot.web.AnswerHeaders;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -38,7 +39,7 @@ public class GatewayExceptionHandler {
 
     // Thrown by the gateway's HTTP client when there is no answer at all: refused, timed out, connection dropped
     @ExceptionHandler(ResourceAccessException.class)
-    ProblemDetail handleServiceUnreachable(ResourceAccessException ex, HttpServletRequest request) {
+    ResponseEntity<ProblemDetail> handleServiceUnreachable(ResourceAccessException ex, HttpServletRequest request) {
         // The full message names the service's internal address: useful in our log, not for the public. The cause
         // says what actually happened (ConnectException = refused, HttpTimeoutException = too slow, ...).
         log.warn("{} {} failed ({}): {}", request.getMethod(), request.getRequestURI(),
@@ -48,12 +49,14 @@ public class GatewayExceptionHandler {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.GATEWAY_TIMEOUT,
                     "The service behind " + request.getRequestURI() + " did not answer in time");
             problem.setTitle("Service too slow");
-            return problem;
+            return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(problem);
         }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "The service behind " + request.getRequestURI() + " can't be reached right now");
         problem.setTitle("Service unavailable");
-        return problem;
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, AnswerHeaders.TRY_AGAIN_SOON)
+                .body(problem);
     }
 
     // The route's own timeout (gateway.resilience.timeouts) ran out before the service answered

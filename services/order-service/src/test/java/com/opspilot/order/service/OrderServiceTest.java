@@ -26,6 +26,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -340,6 +342,16 @@ class OrderServiceTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void theLogShowsOnlyTheBeginningOfACustomerId(CapturedOutput output) {
+        CreateOrderRequest request = new CreateOrderRequest("guest-abc123def456", List.of(new OrderItemRequest("SKU-1", 1)));
+
+        orderService.createOrder(request, null);
+
+        assertThat(output).contains("created for customer guest-ab... with 1 item(s)").doesNotContain("guest-abc");
+    }
+
+    @Test
     void getOrderReturnsTheOrderAsAResponse() {
         Order order = new Order("c-1");
         order.addItem("SKU-1", 2);
@@ -348,7 +360,7 @@ class OrderServiceTest {
         OrderResponse response = orderService.getOrder(order.getId());
 
         assertThat(response.id()).isEqualTo(order.getId());
-        assertThat(response.customerId()).isEqualTo("c-1");
+        assertThat(response.status()).isEqualTo(OrderStatus.PENDING);
         assertThat(response.totalAmount()).isNull();   // not priced yet — inventory prices it in the saga (ADR 0004)
         assertThat(response.items()).extracting("sku", "qty").containsExactly(tuple("SKU-1", 2));
     }
