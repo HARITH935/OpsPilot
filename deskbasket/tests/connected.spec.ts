@@ -56,6 +56,14 @@ test.describe('the front page', () => {
     }
   })
 
+  test('leads to the code', async ({ page, context }) => {
+    await context.route('https://github.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'The code' })) // no test asks GitHub
+    await page.goto('')
+    const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'See the code' }).click()])
+    await expect(tab).toHaveURL('https://github.com/HARITH935/OpsPilot')
+    expect(await tab.evaluate(() => window.opener === null)).toBe(true)
+  })
+
   test("says what is a replay, and how often OpsPilot is right, with the numbers of OpsPilot's own results page", async ({ page }) => {
     const { agent } = JSON.parse(readFileSync(join(import.meta.dirname, '../../dashboard/public/recorded/evals.json'), 'utf8')) as { agent: { graded: number; correct: number }[] }
     const last = agent.at(-1)
@@ -91,6 +99,7 @@ test.describe('the front page', () => {
     })
     await page.goto('')
     await expect(page.getByRole('alert')).toContainText("Your browser blocks storage, so the demo can't run here.")
+    await expect(page.getByRole('link', { name: 'See the code' })).toBeVisible() // there is still something to see
   })
 })
 

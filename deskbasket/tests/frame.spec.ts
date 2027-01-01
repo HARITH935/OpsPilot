@@ -158,6 +158,31 @@ test('typing in the search box leads to the results and keeps the cursor', async
   await expect(box).toHaveValue('')
 })
 
+// How many lines of the first page's words (title, sentence, button and link) have a piece of the desk behind them
+const linesOnTheDesk = (page: Page) =>
+  page.locator('h1, h1 + p, h1 ~ div :is(a, button)').evaluateAll((words) => {
+    const lines = words.flatMap((each) => {
+      const range = document.createRange()
+      range.selectNodeContents(each)
+      return [...range.getClientRects()]
+    })
+    const isDrawn = (each: Element) => each instanceof SVGElement && !(each instanceof SVGSVGElement) // the whole picture is an empty box
+    return lines.filter(({ left, right, top, bottom }) => {
+      for (let x = left; x <= right; x += 8) if (document.elementsFromPoint(x, (top + bottom) / 2).some(isDrawn)) return true
+      return false
+    }).length
+  })
+
+test('on a phone no words of the first page lie on the desk', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const width of [320, 345, 350, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 740 })
+    await page.goto('')
+    await expect(page.getByRole('link', { name: 'See the code' })).toBeInViewport({ ratio: 1 })
+    expect(await linesOnTheDesk(page), `lines with the desk behind them, at ${String(width)} px`).toBe(0)
+  }
+})
+
 // Half a laptop's screen, with OpsPilot in the other half, or a tablet: more than a phone has, less than a laptop
 test('in a window of middle size no words are covered and nothing sticks out', async ({ page, shop }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -166,19 +191,7 @@ test('in a window of middle size no words are covered and nothing sticks out', a
     await page.setViewportSize({ width, height: 800 })
     await page.goto('')
     await expect(page.getByRole('button', { name: 'Take the tour' })).toBeVisible()
-    const covered = await page.locator('h1, h1 + p').evaluateAll((words) => {
-      const lines = words.flatMap((each) => {
-        const range = document.createRange()
-        range.selectNodeContents(each)
-        return [...range.getClientRects()]
-      })
-      const isDrawn = (each: Element) => each instanceof SVGElement && !(each instanceof SVGSVGElement) // the whole picture is an empty box
-      return lines.filter(({ left, right, top, bottom }) => {
-        for (let x = left; x <= right; x += 8) if (document.elementsFromPoint(x, (top + bottom) / 2).some(isDrawn)) return true
-        return false
-      }).length
-    })
-    expect(covered, `lines on the first page with the desk behind them, at ${String(width)} px`).toBe(0)
+    expect(await linesOnTheDesk(page), `lines on the first page with the desk behind them, at ${String(width)} px`).toBe(0)
 
     await page.goto('shop/')
     await expect(cards(page)).toHaveCount(10)
