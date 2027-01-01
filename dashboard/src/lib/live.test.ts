@@ -83,27 +83,25 @@ describe('breakItState: on only when a press would work, and always with a reaso
   const noAnswer: Loadable<Lab> = { status: 'error', message: '/api/chaos answered 503' }
 
   it('any logged-in person may break a scenario the lab offers: no admin needed', () => {
-    const state = breakItState(user, false, ready(), 'C05')
+    const state = breakItState(user, ready(), 'C05')
     expect(state.enabled).toBe(true)
     expect(state.reason).toContain('really breaks')
   })
   it('a run that is over does not stand in the way', () => {
-    expect(breakItState(user, false, ready({ run: run({ state: 'done' }) }), 'C05').enabled).toBe(true)
-    expect(breakItState(user, false, ready({ run: run({ state: 'failed' }) }), 'C05').enabled).toBe(true)
+    expect(breakItState(user, ready({ run: run({ state: 'done' }) }), 'C05').enabled).toBe(true)
+    expect(breakItState(user, ready({ run: run({ state: 'failed' }) }), 'C05').enabled).toBe(true)
   })
-  it.each<[string, Viewer, boolean, Loadable<Lab>, string]>([
-    ['the Pages build', anonymous, true, noAnswer, 'no cluster'],
-    ['the Pages build, even with a login', user, true, ready(), 'no cluster'],
-    ['a visitor who is not logged in', anonymous, false, ready(), 'Log in with GitHub'],
-    ['while it is still asking who you are', { status: 'loading' }, false, ready(), 'Checking'],
-    ['while it is still asking the lab', user, false, { status: 'loading' }, 'Checking'],
-    ['when the gateway does not answer', { status: 'error', message: 'x' }, false, ready(), 'did not answer'],
-    ['when there is no lab: logging in would not help', anonymous, false, noAnswer, 'no live lab'],
-    ['a scenario the lab does not offer', user, false, ready({ scenarios: [] }), 'does not offer'],
-    ['while another fault is in', user, false, ready({ run: run({ name: 'Crash loop' }) }), '“Crash loop” is running now'],
-    ['while the shop recovers', user, false, ready({ run: run({ state: 'recovering' }) }), 'One fault at a time'],
-  ])('off: %s', (_name, viewer, replayMode, lab, words) => {
-    const state = breakItState(viewer, replayMode, lab, 'C05')
+  it.each<[string, Viewer, Loadable<Lab>, string]>([
+    ['a visitor who is not logged in', anonymous, ready(), 'Log in with GitHub'],
+    ['while it is still asking who you are', { status: 'loading' }, ready(), 'Checking'],
+    ['while it is still asking the lab', user, { status: 'loading' }, 'Checking'],
+    ['when the gateway does not answer', { status: 'error', message: 'x' }, ready(), 'did not answer'],
+    ['when there is no lab: logging in would not help', anonymous, noAnswer, 'no live lab'],
+    ['a scenario the lab does not offer', user, ready({ scenarios: [] }), 'does not offer'],
+    ['while another fault is in', user, ready({ run: run({ name: 'Crash loop' }) }), '“Crash loop” is running now'],
+    ['while the shop recovers', user, ready({ run: run({ state: 'recovering' }) }), 'One fault at a time'],
+  ])('off: %s', (_name, viewer, lab, words) => {
+    const state = breakItState(viewer, lab, 'C05')
     expect(state.enabled).toBe(false)
     expect(state.reason).toContain(words)
   })

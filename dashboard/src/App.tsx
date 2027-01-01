@@ -80,7 +80,8 @@ export function App() {
         ) : (
           <Architecture />
         )}
-        {page === 'overview' && <AccessPanel viewer={viewer} />}
+        {/* Not on the public page: nobody can log in there, so it has no access to explain */}
+        {page === 'overview' && !REPLAY_MODE && <AccessPanel viewer={viewer} />}
       </main>
     </div>
   )
