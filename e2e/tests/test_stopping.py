@@ -33,11 +33,10 @@ class HalfAnOrder:
         return answer.decode()
 
 
-def check_it_ended(order_id: str) -> None:
-    """Confirmed. Or, if this machine took longer than the saga's 30 s to start the service again, cancelled for
-    exactly that reason. Never stuck."""
+def check_it_was_finished(order_id: str) -> None:
+    """Confirmed: back again, the service went on with its work. Cancelled after 30 s is for one that stays away."""
     order = shop.wait_for_outcome(order_id)
-    assert order["status"] == "CONFIRMED" or order["cancelReason"] == "TIMEOUT"
+    assert (order["status"], order["cancelReason"]) == ("CONFIRMED", None)
 
 
 def test_told_to_stop_it_finishes_the_running_request_first(stack: Stack) -> None:
@@ -51,22 +50,30 @@ def test_told_to_stop_it_finishes_the_running_request_first(stack: Stack) -> Non
         service.wait_for_log("Commencing graceful shutdown")
         answer = half_an_order.finish()
         assert stopping.wait(timeout=15) == 0
+        seconds = time.monotonic() - told
+        shop.measured.append(f"Told to stop, order-service finished its request and was gone after {seconds:.1f} s")
         assert answer.startswith("HTTP/1.1 202")
-        assert time.monotonic() - told < 10
+        assert seconds < 10
         assert service.exit_code() == 143  # it ended by itself; 137 would mean Docker had to kill it
     finally:
         stack.start("order")
 
-    check_it_ended(on_its_way)
-    check_it_ended(re.search(r'"orderId":"([^"]+)"', answer).group(1))
+    check_it_was_finished(on_its_way)
+    check_it_was_finished(re.search(r'"orderId":"([^"]+)"', answer).group(1))
 
 
-def test_killed_it_loses_no_order(stack: Stack) -> None:
+def test_killed_in_the_middle_of_an_order_it_still_finishes_it(stack: Stack) -> None:
     order_id = shop.place_order(("SKU-5", 1))
+    killed = time.monotonic()
     subprocess.run(["docker", "kill", stack["order"].container], check=True, stdout=subprocess.DEVNULL)
     try:
         assert stack["order"].exit_code() == 137
     finally:
         stack.start("order")
+    back = time.monotonic() - killed  # it runs, and Kafka has given it the dead one's partitions
 
-    check_it_ended(order_id)
+    check_it_was_finished(order_id)
+    shop.measured.append(
+        f"Killed, order-service was back at work after {back:.0f} s and finished its order "
+        f"{time.monotonic() - killed:.0f} s after the kill"
+    )

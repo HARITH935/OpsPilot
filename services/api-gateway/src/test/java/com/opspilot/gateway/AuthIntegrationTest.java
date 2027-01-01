@@ -17,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -112,13 +113,18 @@ class AuthIntegrationTest {
 
     @Test
     void aWrongPasswordAndAnUnknownUserGetTheSameAnswer() throws Exception {
-        String wrongPassword = login("admin", "not-the-password").andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.title").value("Login failed"))
-                .andReturn().getResponse().getContentAsString();
-        String unknownUser = login("root", PASSWORD).andExpect(status().isUnauthorized())
-                .andReturn().getResponse().getContentAsString();
+        String wrongPassword = refused(login("admin", "not-the-password"));
+        String unknownUser = refused(login("root", PASSWORD));
 
         assertThat(unknownUser).isEqualTo(wrongPassword);   // nothing tells which names exist
+    }
+
+    // The whole body but for the request's own number: that is a new one each time and says nothing about the user
+    private static String refused(ResultActions login) throws Exception {
+        MockHttpServletResponse answer = login.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Login failed"))
+                .andReturn().getResponse();
+        return answer.getContentAsString().replace(answer.getHeader("X-Request-Id"), "(its number)");
     }
 
     @Test

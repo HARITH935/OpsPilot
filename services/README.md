@@ -1,8 +1,8 @@
 # Services
 
 The Java 21 / Spring Boot 4.1 microservices (the "data plane"), built in Phases 1–2: one Maven parent (`pom.xml`)
-with the modules `common-events`, `common-messaging`, `order-service`, `inventory-service`, `payment-service` and
-`api-gateway`. How to run them: the [root README](../README.md#run-locally); each service has its own README.
+with the modules `common-events`, `common-messaging`, `common-web`, `order-service`, `inventory-service`,
+`payment-service` and `api-gateway`. How to run them: the [root README](../README.md#run-locally); each service has its own README.
 
 ## Container images
 One [`Dockerfile`](Dockerfile) for all four services; `SERVICE` says which one. Build from this folder:

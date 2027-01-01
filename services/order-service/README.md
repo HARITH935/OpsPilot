@@ -26,7 +26,7 @@ Needs Docker running: the tests start their own throwaway Postgres, and the full
 | Method + path | Success | Errors |
 |---|---|---|
 | `POST /api/orders` | **202** `{orderId, status}` + `Location: /api/orders/{id}` | 400 invalid body or key · 422 key reused with a different body |
-| `GET /api/orders/{id}` | **200** order with its items | 400 not a UUID · 404 unknown order |
+| `GET /api/orders/{id}` | **200** order with its items | 404 unknown order, also for a number that is mistyped |
 | `GET /api/orders?status=&page=&size=` | **200** `{content, page, size, totalElements, totalPages}`, newest first | 400 unknown status · page < 0 · size not 1–100 |
 
 ```bash
@@ -37,7 +37,17 @@ curl localhost:8081/api/orders/<orderId>
 curl 'localhost:8081/api/orders?status=PENDING&page=0&size=20'
 ```
 
-### Idempotency-Key (optional header, 1–100 characters)
+**What an order must look like**, else 400 and nothing is stored:
+- `items`: 1 to 50, each product once. `qty`: a whole number from 1 to 1000.
+- `customerId`: 1 to 64 letters, digits, `-` or `_`. A made-up guest id: a name or an e-mail address doesn't fit. It is
+  stored and never returned (there is no login, so whoever has an order's number can read that order), and the log shows
+  only its first 8 characters.
+- The whole body: at most 64 KB.
+
+A product that doesn't exist is no mistake at this point: only inventory knows the products, so the order is taken and then
+cancelled (`UNKNOWN_PRODUCT`).
+
+### Idempotency-Key (optional header, 1–128 letters, digits, `-` `_` `.` `:`)
 Send a unique key (e.g. a UUID) with each new order and **reuse it when retrying** the same request:
 
 | Situation | Result |
@@ -51,8 +61,9 @@ The body is compared through a SHA-256 fingerprint stored with the key (`request
 The list endpoint returns summaries without items, so it never runs one extra query per order (N+1).
 - **202 Accepted**, not 201: the order is stored, but stock and payment are processed afterwards (saga, Phase 2).
 - `totalAmount` / `unitPrice` are `null` until inventory prices the order during the saga ([ADR 0004](../../docs/adr/0004-orders-priced-by-inventory.md)).
-- Errors use **RFC 9457 Problem Details** (`application/problem+json`). Validation errors list each bad field:
-  `{"title":"Bad Request","status":400,"errors":{"items[0].qty":"must be greater than 0"}}`
+- Errors use **RFC 9457 Problem Details** (`application/problem+json`), with a `code` for programs and the request's
+  number ([`common-web`](../common-web/README.md)). Validation errors list each bad field:
+  `{"title":"Bad Request","status":400,"code":"VALIDATION_ERROR","errors":{"items[0].qty":"must be greater than 0"}}`
 
 ## Events
 | Direction | Topic | Event | When / what order-service does |
@@ -106,6 +117,21 @@ created to decided, with a bucket at 30 s, the SLO line. Counted after the trans
 duplicates and late results are not counted. Plus `outbox_backlog_events` / `outbox_oldest_age_seconds` from
 common-messaging (also in inventory and payment).
 
+## The bad release
+`RELEASE=v2-bad` starts this service as a bad release ([ADR 0048](../../docs/adr/0048-what-the-shop-may-count-on.md)): **3 in 10
+requests to `/api/orders` fail** with 500 and the code `ORDER_SERVICE_ERROR`, reading an order included. It is the same image as
+`v1`; only this setting differs (a **feature flag**: a behaviour that is switched by a setting, without a new build).
+- A failed request stops before the controller. Nothing was read or saved, so no order was made and its
+  Idempotency-Key is still free: trying again is safe.
+- Products, health checks, metrics and orders that were already taken are not affected.
+- **No address switches it.** In Docker Compose: `make bad-release`, `make rollback`, `make fault-status` (from the repo root).
+- Where it shows: `X-Service-Version: v2-bad` on every answer; the label `release` on every metric; and one log line per
+  failure, without a stack trace:
+```
+ERROR … OrderController.getOrder failed to handle the request (GET /api/orders/{id}): release=v2-bad error_code=ORDER_SERVICE_ERROR
+```
+A misspelt release stops the start: it must be `v1` or `v2-bad`.
+
 ## Operational endpoints
 | Path | Purpose |
 |---|---|
@@ -124,6 +150,8 @@ common-messaging (also in inventory and payment).
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka address (`kafka:19092` from inside Docker) |
 | `SAGA_TIMEOUT` | `30s` | A `PENDING` order older than this is cancelled (`TIMEOUT`); at least `1s` |
 | `SAGA_TIMEOUT_CHECK_INTERVAL` | `5s` | How often the timeout job looks; an order can wait up to this much longer |
+| `RELEASE` | `v1` | Which release this is: `v1`, or `v2-bad`, [the bad one](#the-bad-release). Anything else stops the start |
+| `FAULT_FAIL_RATE` | `0.3` | With `v2-bad` only: the share of `/api/orders` requests that fail (0 … 1) |
 | `CHAOS_ORDER_ERROR_RATE` | `0.0` | **Chaos flag** (scenario C05, ADR 0018): that share of `/api/orders` requests fails with 500, like a bad release (0 … 1; a WARN at start when on). Never `/actuator`, so the probes stay green. Set only by `chaos/run.py` |
 | `CHAOS_MISSING_INDEX` | `false` | **Chaos flag** (scenario C03, ADR 0020): at startup the repeatable migration `R__chaos_missing_index.sql` drops `idx_orders_status_created_at`; back to `false` (a rollback) it creates it again (a WARN at start when on). Set only by `chaos/run.py` |
 | `ORDER_HISTORY_SEED` | `0` | Old, finished orders added at startup by `R__order_history_seed.sql` (0 … 1000000; customer `history-seed`, no items), so the chaos lab's table is as big as a real shop's (ADR 0020). A new number replaces the old seed; 0 removes it. Only the chaos cluster sets it |
@@ -132,6 +160,8 @@ common-messaging (also in inventory and payment).
 Migrations in `src/main/resources/db/migration/`:
 - `V1__init.sql`: `orders`, `order_items`, `outbox`, `processed_events` + indexes
 - `V2__add_request_fingerprint.sql`: `orders.request_fingerprint` + CHECK (key and fingerprint always together)
+- `V3__outbox_traceparent.sql`: the trace an event belongs to (step 6.3)
+- `V4__longer_idempotency_keys.sql`: keys of up to 128 characters
 
 Never edit a merged migration — add the next `V<n>__...sql`.
 
@@ -145,4 +175,5 @@ Editing one of these files makes Flyway run it once more on every database, so k
 ## Packages
 `controller` → `service` → `repository` → database. `dto` = API shapes, `model` = JPA entities,
 `service` also holds `SagaTimeoutJob`. `event` = the Kafka listeners (`InventoryEventsListener`, `PaymentEventsListener`; the outbox itself lives in `common-messaging`), `config` = Spring config
-(`MessagingConfig` turns on scheduling: the outbox publisher and the timeout job; `SagaProperties` = the timeout settings), `exception` = error handling.
+(`MessagingConfig` turns on scheduling: the outbox publisher and the timeout job; `SagaProperties` = the timeout settings;
+`BadRelease` and `ChaosFaults` = the two switches that make requests fail, both through `FailSomeRequests`), `exception` = error handling.

@@ -1,7 +1,7 @@
 # api-gateway (:8080)
 
 The single front door. Clients call only port 8080, and the gateway passes each request on to the service that owns
-the path (a **reverse proxy**), then returns that service's answer unchanged. Built on Spring Cloud Gateway (the
+the path (a **reverse proxy**), then returns that service's answer, with the request's number added. Built on Spring Cloud Gateway (the
 Spring MVC version, [ADR 0005](../../docs/adr/0005-phase2-foundations.md)), with routes written in `application.yml`.
 It has no database and no Kafka. It also checks **who is calling**: it issues and verifies JWT login tokens and
 enforces the roles (step 2.8), and it limits **how often**: a sliding-window rate limiter in Redis (step 2.9).
@@ -47,7 +47,15 @@ Linux runners (step 3.4). `GatewayRoutingTest` checks that a GET reaches the ser
 
 `**` also matches nothing, so `/api/orders` goes to order-service too. The method, path, query string, headers and
 body are passed on unchanged, and so is the answer (status, headers such as `Location`, body), errors included: a
-404 or 422 from a service reaches the client as that service wrote it.
+404 or 422 from a service reaches the client as that service wrote it. Two headers are the gateway's business:
+
+| Header | |
+|---|---|
+| `X-Request-Id` | **The request's number**, a new UUID for every request. It goes to the service, into the log lines of both, and back with the answer; an error has it in its body too. A number the client sends is replaced: two requests could carry the same one, or any text for our logs |
+| `X-Service-Version` | Who answered: the service's own version, or `gateway-1.0.0` if no service was asked |
+
+`RequestNumberFilter` does this before everything else, so a refused request (401, 429) has a number as well
+([ADR 0048](../../docs/adr/0048-what-the-shop-may-count-on.md)).
 ```bash
 curl 'localhost:8080/api/products?size=3'
 curl -i -X POST localhost:8080/api/orders -H 'Content-Type: application/json' \
@@ -213,12 +221,13 @@ In the real run 191 of 1128 requests got a correct 429 (all anonymous, all on pr
 `gateway_ratelimit_rejected_total` rose by exactly 191.
 
 ## When a service doesn't answer
-The gateway's own errors use **RFC 9457 Problem Details** (`application/problem+json`), the same format as the services.
+The gateway's own errors use **RFC 9457 Problem Details** (`application/problem+json`), the same format as the services,
+with the same `code` and `requestId` ([`common-web`](../common-web/README.md)).
 
 | Situation | Status | Body |
 |---|---|---|
 | No route for the path (e.g. `/api/shipments`) | **404** | `{"title":"Not Found","status":404,...}` |
-| The service is down: connection refused, or not accepted within `GATEWAY_CONNECT_TIMEOUT` (after the retries, for GET / HEAD) | **503** | `{"title":"Service unavailable","detail":"The service behind /api/products/SKU-2 can't be reached right now",...}` |
+| The service is down: connection refused, or not accepted within `GATEWAY_CONNECT_TIMEOUT` (after the retries, for GET / HEAD) | **503** + `Retry-After: 2` | `{"title":"Service unavailable","detail":"The service behind /api/products/SKU-2 can't be reached right now",...}` |
 | The route's circuit breaker is open | **503** + `Retry-After` | `{"title":"Service unavailable","detail":"The service behind /api/products/SKU-2 failed too often just now, so it gets a short break. Try again later.",...}` |
 | The service didn't answer within the route's timeout (`GATEWAY_<ROUTE>_TIMEOUT`) | **504** | `{"title":"Service too slow","detail":"The service behind /api/orders did not answer in time",...}` |
 
@@ -259,7 +268,8 @@ only a backstop: keep it longer than every route timeout.
 **Retries**, for **GET and HEAD only** (repeating a POST could create a second order):
 - only when the service **couldn't be reached** (refused, connect timeout) or answered **502 / 503** ("can't take
   it right now"). Not after a 500 ("tried and failed"), not after a timeout (the request may still be running
-  there), not while the breaker is open.
+  there), not while the breaker is open. And not if the answer has a `Retry-After`: the service says itself when to
+  come back, e.g. without its database, and the client hears it at once.
 - up to 3 retries, about 100 → 200 → 400 ms apart, each **± 50% at random** (jitter): clients that failed together
   don't all come back at the same moment. Every attempt is logged (`INFO … Route products: retry 2 in 195 ms …`).
 - every attempt passes the circuit breaker, so a stopped service fills the breaker's window 4 times as fast, and the
@@ -332,8 +342,9 @@ HTTP/2 on each request (`Upgrade: h2c`), which the services don't support. Reque
   decoder), `RedisConfig` (fail fast while Redis is down, the Lua script), `ResilienceConfig` (the circuit breakers,
   time limiters and retries, their metrics and log lines), `GithubLoginConfig` (GitHub as a login provider, only when
   switched on), `JwtProperties` / `DemoUsersProperties` / `GithubLoginProperties` / `RateLimitProperties` /
-  `ResilienceProperties` (the settings, checked at startup)
-- `filter`: `RateLimitFilter` (runs after Spring Security, before the routes: counts, adds the headers, answers 429),
+  `ResilienceProperties` (the settings, checked at startup), `WebConfig` (`code` and `requestId` in every error)
+- `filter`: `RequestNumberFilter` (the very first: the two headers above), `RateLimitFilter` (runs after Spring Security,
+  before the routes: counts, adds the headers, answers 429),
   `RouteResilience` (timeout + circuit breaker + retries around each route's call), `ResilienceFilterFunctions`
   (makes it the `Resilience` filter in `application.yml`)
 - `controller`: `AuthController` (`POST /auth/token`), `SessionController` (`/auth/me`, `/auth/logout`),

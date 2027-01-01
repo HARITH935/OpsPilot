@@ -22,6 +22,7 @@ KAFKA_BIN = "/opt/kafka/bin"
 POLL = 0.3  # seconds between two looks
 DECIDED = ("CONFIRMED", "CANCELLED")
 outcomes: dict[str, dict] = {}  # every order whose end a test of this run has seen, as it was then
+measured: list[str] = []  # the numbers behind this run's "passed"; printed at the end (conftest.py)
 
 
 @dataclass

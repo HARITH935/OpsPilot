@@ -53,7 +53,9 @@ def test_a_number_that_does_not_exist_is_not_found(stack: Stack) -> None:
 def test_an_order_is_taken_quickly_and_an_unknown_product_cancels_it(stack: Stack) -> None:
     answers = [shop.call("POST", "/api/orders", shop.order_for(("SKU-404", 1))) for _ in range(5)]
     assert [a.status for a in answers] == [202] * 5  # only the stock service knows the products, and it is asked later
-    assert sorted(a.seconds for a in answers)[2] < 0.5  # the middle one: one slow answer may be the machine's fault
+    taken_in = sorted(a.seconds for a in answers)[2]  # the middle one: one slow answer may be the machine's fault
+    shop.measured.append(f"An order is taken in {taken_in:.2f} s")
+    assert taken_in < 0.5
 
     for answer in answers:
         order = shop.wait_for_outcome(answer.body["orderId"])

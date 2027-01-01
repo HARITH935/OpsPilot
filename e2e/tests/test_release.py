@@ -131,8 +131,9 @@ def test_release_v1_fails_nothing(stack: Stack) -> None:
 
 
 def test_about_3_in_10_reads_and_3_in_10_orders_fail(seen: Seen) -> None:
-    for answers, good in ((seen.reads, 200), (seen.orders, 202)):
+    for what, answers, good in (("reads", seen.reads, 200), ("new orders", seen.orders, 202)):
         failed = [a for a in answers if a.status != good]
+        shop.measured.append(f"The bad release failed {len(failed)} of {len(answers)} {what}")
         assert {(a.status, a.code, a.detail) for a in failed} == {
             (500, "ORDER_SERVICE_ERROR", "Order service failed to handle the request")
         }

@@ -39,7 +39,9 @@ def test_an_order_goes_from_step_to_step_and_takes_about_3_seconds(stack: Stack)
     assert shop.order(order_id)["status"] == "PENDING"
 
     order = shop.wait_for_outcome(order_id)
-    assert 2 < time.monotonic() - placed < 5
+    seconds = time.monotonic() - placed
+    shop.measured.append(f"An order is confirmed after {seconds:.1f} s")
+    assert 2 < seconds < 5
     assert order["status"] == "CONFIRMED"
     assert Decimal(order["totalAmount"]) == total
     shop.wait_until(lambda: shop.on_the_shelf("SKU-5") == (stock - 2, reserved), 5, "2 units gone, none held")

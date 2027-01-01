@@ -2,6 +2,7 @@ from collections.abc import Iterator
 
 import pytest
 
+import shop
 from stack import LOGS, Stack, StackError
 
 
@@ -21,5 +22,9 @@ def stack() -> Iterator[Stack]:
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    if shop.measured:
+        terminalreporter.section("measured in this run")
+        for line in shop.measured:
+            terminalreporter.write_line(line)
     if terminalreporter.stats.get("failed") or terminalreporter.stats.get("error"):
         terminalreporter.write_line(f"The services' logs of this run: {LOGS}/")

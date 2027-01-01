@@ -31,6 +31,7 @@ def test_with_inventory_down_the_circuit_opens_and_it_closes_again_once_inventor
 
         quick = shop.call("GET", "/api/products/SKU-1")
         assert quick.status == 503
+        shop.measured.append(f"With the circuit open the gateway says 503 in {quick.seconds * 1000:.0f} ms")
         assert quick.seconds < 0.1  # refused at once: inventory isn't even tried
     finally:
         stack.start("inventory")
@@ -71,6 +72,7 @@ def test_without_its_database_the_shop_says_try_again_and_recovers_by_itself(sta
     shop.wait_for_outcome(order_id)
     stack.stop_database()
     time.sleep(1)  # a connection used in the last half second is not tested first: that request would get a 500
+    slowest = 0.0
     try:
         for method, path, body in (
             ("GET", f"/api/orders/{order_id}", None),
@@ -83,6 +85,8 @@ def test_without_its_database_the_shop_says_try_again_and_recovers_by_itself(sta
             assert answer.headers["Retry-After"] == "2"
             assert answer.headers["X-Service-Version"] in ("v1", "stock-1.0.0")  # the service says so itself...
             assert answer.seconds < 2  # ...before the gateway gives up on it (504)
+            slowest = max(slowest, answer.seconds)
+        shop.measured.append(f"Without its database the shop says 503 after {slowest:.1f} s at most")
     finally:
         stack.start_database()
 

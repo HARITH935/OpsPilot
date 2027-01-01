@@ -70,7 +70,11 @@ public class MessagingConfiguration {
                 // The consumer group: Kafka remembers per group how far it has read each partition (the offset)
                 ConsumerConfig.GROUP_ID_CONFIG, group,
                 // A group's very first start reads the topic from the beginning, so no event sent before is missed
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"));
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                // A service that was killed can't say goodbye. After 10 s without a heartbeat (one every 3 s) its
+                // partitions go to whoever is there. Kafka's default is 45 s, and by then the order it was working on
+                // would be cancelled: an order has 30 s (order-service's saga timeout)
+                ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, 10_000));
     }
 
     /**
