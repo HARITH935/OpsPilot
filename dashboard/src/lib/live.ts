@@ -111,9 +111,8 @@ export async function startRun(scenario: string, cookieHeader: string, fetchFn: 
 export const isGoing = (run: LiveRun): boolean => run.state !== 'done' && run.state !== 'failed'
 
 // Is the button on, and what stands beside it? Always a reason, never just a greyed button.
-export function breakItState(viewer: Viewer, replayMode: boolean, lab: Loadable<Lab>, scenarioId: string): { enabled: boolean; reason: string } {
+export function breakItState(viewer: Viewer, lab: Loadable<Lab>, scenarioId: string): { enabled: boolean; reason: string } {
   const off = (reason: string) => ({ enabled: false, reason })
-  if (replayMode) return off('This public page has no cluster behind it (ADR 0016): replay a recorded run instead.')
   if (viewer.status === 'loading' || lab.status === 'loading') return off('Checking who you are and whether the live lab is there…')
   if (viewer.status === 'error') return off('The gateway did not answer, so login can not be checked.')
   if (lab.status === 'error') return off('There is no live lab behind this gateway right now: replay a recorded run instead.')

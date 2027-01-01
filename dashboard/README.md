@@ -12,8 +12,9 @@ agent's root cause; a recording shows the injected scenario and the grader's ver
 rows open the **incident detail page** (12.6c: summary, the hypotheses with confidence bars and their cited evidence one click away, blast radius, the remediation box with Approve / Reject off until Phase 10, all evidence by source with the exact query, the timeline; it reloads every 5 s while open, [ADR 0029](../docs/adr/0029-the-incident-page-polls-graphql.md)). **Step 12.7 (replay half):** the **Chaos Lab**: a card for each of the 8 scenarios marked `public: true`, with what is
 injected and what really breaks; **Replay it** steps through the recorded incident's timeline (one step every 0.6 s, each with
 its time after the first alarm), then puts the agent's answer beside the truth. **Break it yourself** (step 12.7, [ADR 0040](../docs/adr/0040-the-live-lab.md)) really breaks the running shop, for anyone
-who is logged in, when the live lab is behind the gateway (only on the CI cluster); everywhere else the button is off and
-says why. **Step 12.8b:** the **Evals** page: the
+who is logged in, when the live lab is behind the gateway (on the CI cluster, or in [a Codespace](../.devcontainer/README.md)).
+Behind any other gateway the button is off and says why. The public page has none: one line leads to what happened when it
+was pressed. **Step 12.8b:** the **Evals** page: the
 anomaly detector's 7 graded runs and the agent's 6, side by side, with the targets said in words ("target ≥ 8: missed") and
 every run linked to the CI run that made it. A table lists every scenario: what really broke, whether the detector alarmed
 in its newest run, and how each agent run's answer was graded (wrong answers shown, an escalation's best guess too). Each scenario

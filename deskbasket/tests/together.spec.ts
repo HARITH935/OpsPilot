@@ -263,6 +263,18 @@ for (const { device, width, height } of [
   })
 }
 
+// A switched-off button or "needs a login" looks like a broken page here: there is no cluster and no login behind it
+test('OpsPilot offers nothing that can only work on the cluster', async ({ page }) => {
+  await page.goto('opspilot/#/chaos-lab')
+  await expect(page.getByRole('button', { name: 'Replay it' })).toHaveCount(8)
+  await expect(page.getByRole('link', { name: 'See it working' })).toHaveAttribute('href', /\/0040-the-live-lab\.md#the-proof$/)
+  await expect(page.getByText('Break it yourself')).toHaveCount(0)
+  await page.goto('opspilot/#/overview')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
+  await expect(page.getByText(/^Loading/)).toHaveCount(0)
+  await expect(page.getByText(/needs an? .*login/)).toHaveCount(0)
+})
+
 test('every fact of the replay is in the recording', async ({ page, context }) => {
   const recording = readFileSync(join(import.meta.dirname, '../../dashboard/public/recorded/incidents.json'), 'utf8')
   const { incidents } = JSON.parse(recording) as { incidents: { evidence: { summary: string }[]; timeline: { summary: string }[] }[] }

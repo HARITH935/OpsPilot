@@ -16,8 +16,10 @@ decision is about what the service must **not** be able to do.
 ## Decision
 1. **A small service, the Chaos API** (`chaos/opspilot_chaos/live.py` and `api.py`), around the runner the lab has used
    since Phase 7. The fault, its signal and its undo are the same code and the same scenario files.
-2. **It runs only on the CI cluster.** The public page has no cluster behind it and says so on every card. (Since
-   2026-12-29 also on a cluster of your own, in a Codespace: [ADR 0047](0047-the-lab-in-a-codespace.md).)
+2. **It runs only on the CI cluster.** (Since 2026-12-29 also on a cluster of your own, in a Codespace:
+   [ADR 0047](0047-the-lab-in-a-codespace.md).) The public page has no cluster behind it, so since 2027-01-01 it has no
+   such button either: one line at the top leads to the proof below. Before, every card had the button switched off with
+   the reason beside it, and eight grey buttons looked like a broken page.
 3. **Four rules**, checked by the server, never only by the page:
 
    | Rule | Who checks it | The answer |
