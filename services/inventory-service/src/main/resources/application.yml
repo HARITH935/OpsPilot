@@ -1,6 +1,7 @@
 spring:
   application:
     name: inventory-service
+    version: stock-1.0.0       # sent as X-Service-Version with every answer (common-web); service.version in JSON logs
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/inventory}
     username: ${DB_USERNAME:inventory_user}
@@ -37,6 +38,10 @@ inventory:
     enabled: ${WARM_UP_ENABLED:true}
     requests: ${WARM_UP_REQUESTS:50}         # 1 … 500
     max-duration: ${WARM_UP_MAX_DURATION:15s}   # the most it can delay "ready" (1 s … 2 min)
+
+saga:
+  step-delay: ${RESERVE_DELAY_MS:0}ms   # reserving an order takes at least this long after it was placed; 0 … 10000.
+                                        # Only Docker Compose sets it, so that a customer can watch the steps (StepDelay)
 
 # Fault flags for the chaos lab (ADR 0018), off by default. Only chaos/run.py sets them, as env vars on the Deployment.
 chaos:

@@ -1,5 +1,6 @@
 package com.opspilot.order.exception;
 
+import com.opspilot.web.ErrorFields;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
@@ -25,11 +26,13 @@ import java.util.TreeMap;
 /**
  * Turns every error into an RFC 9457 ProblemDetail (application/problem+json).
  * The parent class already handles Spring's own errors: bad JSON, wrong types, unknown URLs, wrong content type.
+ * common-web adds "code" and "requestId" to each; a handler sets "code" itself where the status alone says too little.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String ORDER_SERVICE_ERROR = "ORDER_SERVICE_ERROR";
 
     @ExceptionHandler(OrderNotFoundException.class)
     ProblemDetail handleOrderNotFound(OrderNotFoundException ex) {
@@ -42,6 +45,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         problem.setTitle("Idempotency-Key reused");
+        problem.setProperty(ErrorFields.CODE, "IDEMPOTENCY_KEY_REUSED");
+        return problem;
+    }
+
+    // The release v2-bad. One line and no stack trace: it would only show where the failure is made. The values are in
+    // the text and, in JSON logs, also fields of their own, so a search for error_code finds these lines and no others
+    @ExceptionHandler(BadReleaseException.class)
+    ProblemDetail handleBadRelease(BadReleaseException ex) {
+        log.atError()
+                .addKeyValue("release", ex.release())
+                .addKeyValue("error_code", ORDER_SERVICE_ERROR)
+                .addKeyValue("route", ex.route())
+                .log("{} ({}): release={} error_code={}", ex.getMessage(), ex.route(), ex.release(), ORDER_SERVICE_ERROR);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR, "Order service failed to handle the request");
+        problem.setProperty(ErrorFields.CODE, ORDER_SERVICE_ERROR);
         return problem;
     }
 

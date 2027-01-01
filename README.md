@@ -123,7 +123,7 @@ test -e deploy/docker/.env || awk '/=change-me$/{c="openssl rand -hex 16"; c|get
 # 2. build and start everything, and wait until it is healthy
 docker compose -f deploy/docker/docker-compose.yml --profile apps up -d --build --wait
 
-# 3. place an order, then use the orderId it returns: it is CONFIRMED after 1-2 s
+# 3. place an order, then use the orderId it returns: it is CONFIRMED after about 3 s
 curl -X POST localhost:8080/api/orders -H 'Content-Type: application/json' \
   -d '{"customerId":"c-1","items":[{"sku":"SKU-1","qty":2}]}'
 curl localhost:8080/api/orders/PASTE-THE-ORDER-ID
@@ -134,6 +134,9 @@ docker compose -f deploy/docker/docker-compose.yml --profile apps down
 
 From `git clone` to the first confirmed order, both parts take GitHub's machine 2 min 18 s: [`quick-start`](.github/workflows/quick-start.yml)
 runs exactly these lines. At home, add the first download: 1.1 GB, about 3 minutes at 50 Mbit/s.
+
+Shorter: `make up` does steps 1 and 2, `make down` step 4. And `make bad-release` puts a bad version of the order service in
+its place, so that 3 in 10 order requests fail, until `make rollback` ([all commands](deploy/docker/README.md#the-short-way-make)).
 
 Detection, the agents and the chaos lab need the Kubernetes cluster, which is too big for most laptops: they run in CI
 ([`chaos`](.github/workflows/chaos.yml)). Single services, a local cluster, and Grafana on your machine: [docs/RUNNING.md](docs/RUNNING.md).

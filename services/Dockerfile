@@ -15,6 +15,7 @@ COPY mvnw pom.xml ./
 COPY .mvn .mvn
 COPY common-events/pom.xml common-events/
 COPY common-messaging/pom.xml common-messaging/
+COPY common-web/pom.xml common-web/
 COPY order-service/pom.xml order-service/
 COPY inventory-service/pom.xml inventory-service/
 COPY payment-service/pom.xml payment-service/
@@ -22,6 +23,7 @@ COPY api-gateway/pom.xml api-gateway/
 # Then only the code this image is made of: a change in another service leaves this build's cache valid
 COPY common-events/src common-events/src
 COPY common-messaging/src common-messaging/src
+COPY common-web/src common-web/src
 # ${SERVICE:?…}: stop with this message if no SERVICE was given (BuildKit checks COPY sources before any RUN)
 COPY ["${SERVICE:?is required, e.g. --build-arg SERVICE=order-service}/src", "${SERVICE}/src"]
 # -pl: this service, -am: plus the modules it uses. Tests already ran (./mvnw verify, CI); not again here.

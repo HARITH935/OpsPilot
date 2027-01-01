@@ -24,6 +24,10 @@ LOGS = Path(__file__).resolve().parent / "logs"
 SETTINGS = {
     "PAYMENT_FAILURE_RATE": "0.0",  # a healthy payment provider
     "PAYMENT_LATENCY_MS": "100",
+    "RELEASE": "v1",  # the good release of order-service; `make bad-release` changes it for a while
+    "FAULT_FAIL_RATE": "0.3",  # the share of order requests the bad one fails
+    "RESERVE_DELAY_MS": "1000",  # the steps of an order take their time, as for anyone who starts the shop
+    "PAYMENT_DELAY_MS": "1500",
     "GATEWAY_CIRCUIT_OPEN_FOR": "5s",  # an open circuit tests again after 5 s, not 30: shorter tests
 }
 
@@ -70,6 +74,10 @@ class Service:
             if time.monotonic() > deadline:
                 raise StackError(f"{self.name}: Kafka listeners got no partitions within {timeout} s")
             time.sleep(0.2)
+
+    def exit_code(self) -> int:
+        """How the stopped container ended: 143 = on the stop signal, 137 = killed."""
+        return int(run(["docker", "inspect", "--format", "{{.State.ExitCode}}", self.container]))
 
     def save_log(self) -> None:
         LOGS.mkdir(exist_ok=True)
@@ -133,6 +141,19 @@ class Stack:
         )
         service.wait_for_kafka()
 
+    def make(self, target: str) -> str:
+        """A command of the repo's Makefile, run as a person would, and what it printed."""
+        printed = run(["make", "-C", str(REPO), target])
+        for service in self.services.values():
+            service.wait_for_kafka()  # at once for those the command didn't start anew
+        return printed
+
+    def stop_database(self) -> None:
+        compose("stop", "postgres")
+
+    def start_database(self) -> None:
+        compose("up", "--detach", "--no-deps", "--wait", "postgres")
+
     def stop_all(self) -> None:
         for service in self.services.values():
             service.save_log()
@@ -141,12 +162,17 @@ class Stack:
 
 def compose(*args: str, settings: dict[str, str] | None = None) -> None:
     """Runs `docker compose` on the shop's file, profile apps, with the run's settings (+ `settings`)."""
-    command = ["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "apps", *args]
+    run(["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "apps", *args], settings)
+
+
+def run(command: list[str], settings: dict[str, str] | None = None) -> str:
+    """Runs a command with the run's settings (+ `settings`) and returns what it printed."""
     env = os.environ | SETTINGS | (settings or {})
     result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
         last_lines = "\n".join((result.stdout + result.stderr).strip().splitlines()[-15:])
-        raise StackError(f"docker compose {' '.join(args)} failed:\n{last_lines}")
+        raise StackError(f"{' '.join(command)} failed:\n{last_lines}")
+    return result.stdout
 
 
 def port_in_use(port: int) -> bool:

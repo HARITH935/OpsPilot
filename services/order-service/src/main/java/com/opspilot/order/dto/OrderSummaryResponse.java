@@ -8,9 +8,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 // One row of GET /api/orders. No items on purpose: loading each order's items would cost one extra query per order (N+1).
+// And no customer id: anyone can ask for this list.
 public record OrderSummaryResponse(
         UUID id,
-        String customerId,
         OrderStatus status,
         BigDecimal totalAmount,
         Instant createdAt
@@ -18,6 +18,6 @@ public record OrderSummaryResponse(
 
     public static OrderSummaryResponse from(Order order) {
         return new OrderSummaryResponse(
-                order.getId(), order.getCustomerId(), order.getStatus(), order.getTotalAmount(), order.getCreatedAt());
+                order.getId(), order.getStatus(), order.getTotalAmount(), order.getCreatedAt());
     }
 }

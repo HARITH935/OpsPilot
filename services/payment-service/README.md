@@ -149,6 +149,7 @@ CircuitBreaker ( Retry ( Timeout ( Bulkhead ( provider ) ) ) )
 | `DB_PASSWORD` | — (required) | Database password |
 | `PAYMENT_FAILURE_RATE` | `0.0` | Share of charges and refunds that fail, `0.0` – `1.0` (chaos scenario C12 uses `0.5`) |
 | `PAYMENT_LATENCY_MS` | `100` | How long every charge and refund takes, in milliseconds (0 or more) |
+| `PAYMENT_DELAY_MS` | `0` | A payment starts at least this long after the stock was reserved (0 … 10000), so that a customer can watch the steps ([`StepDelay`](../common-messaging/README.md#steps-one-can-watch)). Docker Compose sets 1500; Kubernetes nothing |
 | `PAYMENT_PROVIDER_TIMEOUT` | `2s` | Longest wait for the provider's answer (then `PROVIDER_TIMEOUT`); 10 ms – 1 min |
 | `PAYMENT_PROVIDER_OPEN_FOR` | `30s` | How long an open circuit breaker skips the provider before testing it again |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka address (`kafka:19092` from inside Docker) |

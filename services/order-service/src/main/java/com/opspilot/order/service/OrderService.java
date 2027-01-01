@@ -240,8 +240,13 @@ public class OrderService {
                 .toList()));
 
         log.info("Order {} created for customer {} with {} item(s)",
-                order.getId(), order.getCustomerId(), order.getItems().size());
+                order.getId(), shortened(order.getCustomerId()), order.getItems().size());
         return new CreateOrderResult(order.getId(), order.getStatus(), false);
+    }
+
+    // Logs are kept and read by others: the first 8 characters are enough to tell two customers apart
+    private static String shortened(String customerId) {
+        return customerId.length() <= 8 ? customerId : customerId.substring(0, 8) + "...";
     }
 
     private Optional<CreateOrderResult> findReplay(String idempotencyKey, String fingerprint) {

@@ -54,6 +54,12 @@
             <artifactId>common-messaging</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The version header, error codes, 503 when the database is gone -->
+        <dependency>
+            <groupId>com.opspilot</groupId>
+            <artifactId>common-web</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- Redis (Lettuce client): the product cache for GET /api/products/{sku} -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

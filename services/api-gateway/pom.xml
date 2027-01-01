@@ -47,6 +47,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-oauth2-client</artifactId>
         </dependency>
+        <!-- The names of the two answer headers, and the error codes: the same in the gateway's own errors -->
+        <dependency>
+            <groupId>com.opspilot</groupId>
+            <artifactId>common-web</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- Bean Validation: @NotBlank on the login request, and the settings checked at startup -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

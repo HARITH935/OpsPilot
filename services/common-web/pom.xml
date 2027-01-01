@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.opspilot</groupId>
+        <artifactId>opspilot-services</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <!-- A Spring library (a normal .jar, no app of its own): each service imports WebConfiguration from it.
+         So, like common-messaging, it has no spring-boot-maven-plugin. -->
+    <artifactId>common-web</artifactId>
+    <name>common-web</name>
+    <description>What every HTTP answer of the shop has in common: version, request number, error codes</description>
+
+    <dependencies>
+        <!-- Spring MVC: the filter and the error handling this module plugs into -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <!-- Only the exceptions that say "no database connection" (DatabaseDownHandler) -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

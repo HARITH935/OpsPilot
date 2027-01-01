@@ -10,13 +10,13 @@ payment, then confirmed (stock committed), or cancelled (out of stock, or paymen
 ## The quick way: everything in Docker
 **You need:** Docker Desktop (running). No JDK.
 ```bash
-cp -n deploy/docker/.env.example deploy/docker/.env   # then replace every change-me with your own passwords
-docker compose -f deploy/docker/docker-compose.yml --profile apps up -d --build --wait   # ~1 min the first time
-curl 'localhost:8080/api/products?size=3'             # the shop's front door
-docker compose -f deploy/docker/docker-compose.yml --profile apps down                   # stop (keeps the data)
+make up                                     # makes deploy/docker/.env with random passwords, builds, starts, waits
+curl 'localhost:8080/api/products?size=3'   # the shop's front door
+make down                                   # stop (keeps the data)
 ```
 This builds the four service images and starts them with Postgres, Kafka and Redis, each one only after what it
-needs is healthy (about 1.6 GB of memory). Details, ports and settings: [deploy/docker](../deploy/docker/README.md#the-shop-profile-apps).
+needs is healthy (about 1.6 GB of memory). Details, ports and settings: [deploy/docker](../deploy/docker/README.md#the-shop-profile-apps);
+the other commands, among them one that puts a bad release in place: [`make`](../deploy/docker/README.md#the-short-way-make).
 
 ## The developer way: services on your machine
 **You need:** JDK 21 and Docker Desktop (running). Docker runs only Postgres, Kafka and Redis (no profile); stop the
@@ -71,15 +71,16 @@ payment-service protects its calls to the payment provider the same way, plus a 
 | payment-service | 8082 | `curl localhost:8082/api/payments` | [README](../services/payment-service/README.md) |
 
 Every service also has `/actuator/health` (plus `/liveness` and `/readiness`) and `/actuator/prometheus`.
-With all three running, a new order is `CONFIRMED` about 1–2 s after the `POST` (check `GET /api/orders/{id}`).
+With all three running, a new order is `CONFIRMED` about 1–2 s after the `POST` (check `GET /api/orders/{id}`); in Docker
+Compose it takes about 3 s, so that one can watch its steps.
 Start payment-service with `PAYMENT_FAILURE_RATE=1.0` in front to see the other ending: `CANCELLED` with reason
 `PAYMENT_FAILED`, and the stock back on sale. Leave payment-service off and the order is `CANCELLED` with reason
 `TIMEOUT` about 30 s later (the saga timeout), its stock released too. Start payment-service after that: it charges
 the order late, and the money is refunded within about a second (`GET /api/payments?status=REFUNDED`).
 
 **Check it all at once:** the [end-to-end tests](../e2e/README.md) start the shop in Docker (the same images as the quick
-way, built from the current code) and run the saga (confirmed, out of stock, payment failed), a duplicate Kafka event,
-the circuit breaker and the rate limiter through the gateway, in about 1.5–2 minutes. Needs only Docker and
+way, built from the current code) and play through what can happen to an order: confirmed, out of stock, payment failed, a
+bad release, a service that is killed, a shop without its database. About 6 minutes on GitHub's machine. Needs only Docker and
 [uv](https://docs.astral.sh/uv/); stop your own running services or the shop first:
 ```bash
 cd e2e && uv sync && uv run pytest

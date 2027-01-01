@@ -1,6 +1,7 @@
 spring:
   application:
     name: api-gateway
+    version: gateway-1.0.0   # X-Service-Version of the answers the gateway gives itself; service.version in JSON logs
   threads:
     virtual:
       enabled: true   # each request runs on a Java 21 virtual thread: waiting for a slow service costs almost nothing

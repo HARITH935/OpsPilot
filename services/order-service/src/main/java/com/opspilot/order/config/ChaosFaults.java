@@ -1,5 +1,6 @@
 package com.opspilot.order.config;
 
+import com.opspilot.order.exception.InjectedFaultException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -44,7 +45,8 @@ class ChaosFaults implements WebMvcConfigurer {
             log.warn("CHAOS: {}% of /api/orders requests fail with 500 (CHAOS_ORDER_ERROR_RATE={})",
                     Math.round(rate * 100), rate);
             // ThreadLocalRandom: one generator per request thread, no locking between them
-            registry.addInterceptor(new FailSomeRequests(rate, () -> ThreadLocalRandom.current().nextDouble()))
+            registry.addInterceptor(new FailSomeRequests(rate, () -> ThreadLocalRandom.current().nextDouble(),
+                            (request, handler) -> new InjectedFaultException("CHAOS_ORDER_ERROR_RATE=" + rate)))
                     .addPathPatterns("/api/orders", "/api/orders/**");
         }
     }

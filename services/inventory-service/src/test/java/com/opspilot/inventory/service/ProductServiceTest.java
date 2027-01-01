@@ -17,8 +17,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
@@ -58,16 +56,13 @@ class ProductServiceTest {
     }
 
     @Test
-    void listProductsReturnsOnePageSortedBySku() {
+    void listProductsReturnsTheAskedPage() {   // in which order: ProductApiIntegrationTest, the database sorts
         Product keyboard = new Product("SKU-1", "Mechanical Keyboard", new BigDecimal("89.99"), 500);
-        when(productRepository.findAll(any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(keyboard), PageRequest.of(0, 20), 1));
+        PageRequest firstPage = PageRequest.of(0, 20);
+        when(productRepository.findAllInSkuOrder(firstPage)).thenReturn(new PageImpl<>(List.of(keyboard), firstPage, 1));
 
         PageResponse<ProductResponse> page = productService.listProducts(0, 20);
 
-        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);   // catches the Pageable we sent
-        verify(productRepository).findAll(pageable.capture());
-        assertThat(pageable.getValue().getSort().getOrderFor("sku").getDirection()).isEqualTo(Sort.Direction.ASC);
         assertThat(page.content()).extracting(ProductResponse::sku).containsExactly("SKU-1");
         assertThat(page.totalElements()).isEqualTo(1);
     }

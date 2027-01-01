@@ -11,6 +11,22 @@ cp .env.example .env          # then replace every change-me, e.g. with: openssl
 `.env` holds real passwords and is gitignored — never commit it. If you made your `.env` before a new variable was
 added to `.env.example` (e.g. `REDIS_PASSWORD`), add it by hand: `docker compose up` names any that are missing.
 
+## The short way: `make`
+In the repo root, `make` lists these commands. Each only runs what this page describes, and prints it:
+
+| Command | What it does |
+|---|---|
+| `make up` | builds and starts the shop and waits until it is healthy; makes a missing `.env` with random passwords first |
+| `make down` | stops it; the orders and the stock are kept |
+| `make reset` | starts over: **deletes every order, payment and event**; the stock is back to the first day's |
+| `make bad-release` | order-service as [the release `v2-bad`](../../services/order-service/README.md#the-bad-release): 3 in 10 order requests fail |
+| `make rollback` | back to the good release, `v1` |
+| `make fault-status` | which of the two runs, and how many order requests have failed since it was started |
+| `make seed` | the tables and the ten products; each service does it by itself when it starts |
+| `make test` | every test of the shop (needs Java 21, uv and Docker; the shop must be down) |
+
+`make up` also ends a bad release: the release is a setting of one start, and nothing remembers it.
+
 ## Start / stop (from the repo root)
 Two ways to use it:
 - **Infrastructure only** (no profile): Postgres, Kafka, Redis. You run the services yourself (`java -jar …`, your IDE,
@@ -66,19 +82,28 @@ capabilities, no privilege escalation, user 10001. Docker restarts a service tha
 PAYMENT_FAILURE_RATE=1.0 docker compose -f deploy/docker/docker-compose.yml --profile apps up -d payment-service   # a provider that refuses everything
 docker compose -f deploy/docker/docker-compose.yml --profile apps up -d payment-service                           # back to normal
 ```
-Can be set this way: `PAYMENT_FAILURE_RATE` (0.0), `PAYMENT_LATENCY_MS` (100), `GATEWAY_CIRCUIT_OPEN_FOR` (30s).
+Can be set this way: `PAYMENT_FAILURE_RATE` (0.0), `PAYMENT_LATENCY_MS` (100), `GATEWAY_CIRCUIT_OPEN_FOR` (30s),
+`RELEASE` (v1), `FAULT_FAIL_RATE` (0.3), and the two below.
+
+**An order takes about 3 s here, on purpose.** `RESERVE_DELAY_MS` (1000) and `PAYMENT_DELAY_MS` (1500) give each step its
+time, so that a customer can watch the order go from step to step. Only this file sets them: on Kubernetes an order is
+through in 1–2 s, as before. Both 0 gives the same speed here.
+
+**Without Postgres** the services answer 503 with `Retry-After: 2` after 1.5 s, and work again by themselves once it is back.
 
 **Good to know**
 - `up` / `start` for one service also runs `kafka-init` again (about 10 s), because the service depends on it. To
   restart a single service quickly: `docker compose … --profile apps up -d --no-deps <service>`.
-- `docker compose stop` ends Java with SIGTERM: it shuts down cleanly in under a second (exit code 143), and the Kafka
-  consumers leave their group, so a restart gets its partitions at once.
+- `docker compose stop` ends Java with SIGTERM: it takes no new requests, finishes the running ones (at most 8 s; Docker
+  kills after 10) and ends with exit code 143. Without any it takes under a second. The Kafka consumers leave their
+  group, so a restart gets its partitions at once.
 - If your Mac sleeps in the middle of `up --wait`, it can report "unhealthy" and give up: the health checks' grace
   period runs out while everything is paused. Run it again. If everything feels slow after a long sleep, restart
   Docker Desktop.
 
 **Measured** (2026-11-05, MacBook Air M2, Docker with 3.8 GB): from nothing (images deleted) to everything healthy
-in 47 s, 29 s when the images exist; the first order through `:8080` `CONFIRMED` 3.2 s after the `POST`; about 1.6 GB
+in 47 s, 29 s when the images exist; the first order through `:8080` `CONFIRMED` 3.2 s after the `POST`
+(before the steps got their own time, see above); about 1.6 GB
 of memory for the whole shop (services 235–330 MB each); a service whose Java process ended on its own was started
 again by Docker and healthy again within seconds.
 

@@ -30,7 +30,7 @@ too (Testcontainers), so they never touch the containers in `deploy/docker`.
 ## API
 | Method + path | Success | Errors |
 |---|---|---|
-| `GET /api/products?page=&size=` | **200** `{content, page, size, totalElements, totalPages}`, sorted by SKU | 400 page < 0 · size not 1–100 |
+| `GET /api/products?page=&size=` | **200** `{content, page, size, totalElements, totalPages}`, in the order of the SKU numbers | 400 page < 0 · size not 1–100 |
 | `GET /api/products/{sku}` | **200** the product | 400 malformed SKU · 404 unknown SKU |
 | `POST /api/products` | **201** the product + `Location: /api/products/{sku}` | 400 invalid body · 409 SKU already exists |
 
@@ -43,7 +43,7 @@ curl -i -X POST localhost:8083/api/products -H 'Content-Type: application/json' 
 
 A product: `{"sku":"SKU-1","name":"Mechanical Keyboard","price":89.99,"stock":500,"reserved":0,"available":500}`
 - `stock` = units on hand · `reserved` = units held for orders not paid yet (step 1.6) · `available` = `stock - reserved`.
-- **SKU:** 1–64 characters of `A-Z`, `0-9` and `-`, because it is part of the URL. The list is sorted as text, so `SKU-10` comes before `SKU-2`.
+- **SKU:** 1–64 characters of `A-Z`, `0-9` and `-`, because it is part of the URL. In the list short SKUs come first, equally long ones by text: `SKU-2` before `SKU-10`.
 - **price** greater than 0 with at most 2 decimals · **stock** 0 – 1,000,000.
 - **201 Created**, not 202 like orders: the product is complete once stored, nothing else runs afterwards.
 - **409** also when two requests create the same SKU at the same moment: the primary key lets exactly one win.
@@ -170,6 +170,7 @@ curl -s localhost:8083/actuator/prometheus | grep ^cache_
 | `REDIS_PASSWORD` | empty | Redis password (`REDIS_PASSWORD` in `deploy/docker/.env`). Wrong or missing → no caching, Postgres answers |
 | `PRODUCT_CACHE_ENABLED` | `true` | `false`: never use Redis, read every product from Postgres |
 | `PRODUCT_CACHE_TTL` | `60s` | How long a copy is kept (1 s … 1 h); also the longest a copy can be out of date. A wrong value stops the start |
+| `RESERVE_DELAY_MS` | `0` | Reserving an order takes at least this long after it was placed (0 … 10000), so that a customer can watch the steps ([`StepDelay`](../common-messaging/README.md#steps-one-can-watch)). Docker Compose sets 1000; Kubernetes nothing |
 | `CHAOS_CONSUMER_DELAY_MS` | `0` | **Chaos flag** (scenario C07, ADR 0018): each `orders.events` message waits this long before it is handled, so the consumer lag grows (0 … 10000; a WARN at start when on). Set only by `chaos/run.py` |
 | `CHAOS_LEAKY_CACHE` | `false` | **Chaos flag** (scenario C02, ADR 0018): turns on `LocalProductCache`, an in-memory product cache with two deliberate bugs (the key holds the request time, so it never hits and never evicts; each entry keeps a 128 KB buffer): about 128 KB of heap lost per `GET /api/products/{sku}`. A real leak for the detector to notice and Phase 10 to fix. Set only by `chaos/run.py` |
 | `LAB_STOCK` | `0` | Units on hand for every product but `SKU-10`, set at startup by `R__lab_stock.sql` (0 … 10000000), so the chaos lab's long runs never sell out ([ADR 0021](../../docs/adr/0021-phase8-foundations.md), addendum). Only ever raises stock; 0 changes nothing. Only the chaos cluster sets it |

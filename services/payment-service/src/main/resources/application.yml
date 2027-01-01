@@ -1,6 +1,7 @@
 spring:
   application:
     name: payment-service
+    version: payment-1.0.0     # sent as X-Service-Version with every answer (common-web); service.version in JSON logs
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/payments}
     username: ${DB_USERNAME:payments_user}
@@ -24,6 +25,10 @@ management:
     health:
       probes:
         enabled: true   # adds /actuator/health/liveness and /readiness (used by Kubernetes probes)
+
+saga:
+  step-delay: ${PAYMENT_DELAY_MS:0}ms   # a payment starts at least this long after the stock was reserved; 0 … 10000.
+                                        # Only Docker Compose sets it, so that a customer can watch the steps (StepDelay)
 
 payment:
   warm-up:                                   # requests to itself before reporting ready, so a new pod isn't slow (WarmUp)

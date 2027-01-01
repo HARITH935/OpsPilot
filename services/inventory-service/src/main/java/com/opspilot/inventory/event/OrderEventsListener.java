@@ -7,6 +7,7 @@ import com.opspilot.events.OrderCreated;
 import com.opspilot.events.Topics;
 import com.opspilot.inventory.config.ChaosProperties;
 import com.opspilot.inventory.service.ReservationService;
+import com.opspilot.messaging.consumer.StepDelay;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -21,10 +22,12 @@ class OrderEventsListener {
     private static final Logger log = LoggerFactory.getLogger(OrderEventsListener.class);
 
     private final ReservationService reservations;
+    private final StepDelay stepDelay;   // RESERVE_DELAY_MS: lets a customer watch the order; zero outside Compose
     private final Duration chaosDelay;   // chaos flag CHAOS_CONSUMER_DELAY_MS (scenario C07); zero = off
 
-    OrderEventsListener(ReservationService reservations, ChaosProperties chaos) {
+    OrderEventsListener(ReservationService reservations, StepDelay stepDelay, ChaosProperties chaos) {
         this.reservations = reservations;
+        this.stepDelay = stepDelay;
         this.chaosDelay = chaos.consumerDelay();
         if (!chaosDelay.isZero()) {
             log.warn("CHAOS: every orders.events message waits {} ms before it is handled (CHAOS_CONSUMER_DELAY_MS)",
@@ -39,7 +42,10 @@ class OrderEventsListener {
         slowDownIfChaos();
         EventEnvelope event = EventJson.read(message);   // not a valid event: goes to the dead-letter topic at once
         switch (event.payload()) {
-            case OrderCreated created -> reservations.reserveForOrder(event.eventId(), created);
+            case OrderCreated created -> {
+                stepDelay.waitSince(event);
+                reservations.reserveForOrder(event.eventId(), created);
+            }
             // Same key, so same partition: it arrives after the order's OrderCreated, which order-service sent first
             case OrderCancelled cancelled -> reservations.onOrderCancelled(event.eventId(), cancelled.orderId());
             // OrderConfirmed: the stock was already committed on PaymentCompleted; RefundRequested: for payment

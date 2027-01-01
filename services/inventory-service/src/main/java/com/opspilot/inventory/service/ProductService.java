@@ -11,7 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
@@ -38,9 +37,8 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> listProducts(int page, int size) {
-        // The SKU is unique, so sorting by it alone keeps pages stable
-        PageRequest pageable = PageRequest.of(page, size, Sort.by("sku"));
-        return PageResponse.from(productRepository.findAll(pageable).map(ProductResponse::from));
+        return PageResponse.from(
+                productRepository.findAllInSkuOrder(PageRequest.of(page, size)).map(ProductResponse::from));
     }
 
     /**

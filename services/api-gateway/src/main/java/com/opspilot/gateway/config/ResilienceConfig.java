@@ -21,6 +21,7 @@ import org.springframework.cloud.gateway.server.mvc.filter.FilterSupplier;
 import org.springframework.cloud.gateway.server.mvc.filter.SimpleFilterSupplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.servlet.function.ServerResponse;
 
@@ -85,8 +86,11 @@ class ResilienceConfig {
                 // second one would only add load. Not an open circuit (CallNotPermittedException): that means "stop".
                 .retryOnException(e -> e instanceof ResourceAccessException
                         && !GatewayExceptionHandler.answeredTooSlowly(e))
+                // Not an answer with a Retry-After header either: the service says itself how long to wait, longer than
+                // these retries do. The client gets to hear it at once (e.g. database gone: common-web)
                 .retryOnResult(result -> result instanceof ServerResponse response
-                        && TRY_AGAIN.contains(response.statusCode().value()))
+                        && TRY_AGAIN.contains(response.statusCode().value())
+                        && !response.headers().containsHeader(HttpHeaders.RETRY_AFTER))
                 .build();   // after the last attempt, its answer (or error) is passed on as it is
         RetryRegistry registry = RetryRegistry.of(config);
         registry.getEventPublisher().onEntryAdded(added -> added.getAddedEntry().getEventPublisher().onRetry(retry ->

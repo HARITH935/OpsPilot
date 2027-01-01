@@ -68,6 +68,7 @@ void on(String message) {
 |---|---|
 | `ProcessedEvents.markProcessed(eventId)` | `INSERT INTO processed_events … ON CONFLICT DO NOTHING`: **true the first time, false for a duplicate**. Must share the transaction of the handling (`MANDATORY`): if the handling fails, the mark is rolled back too and the redelivery runs again. |
 | Consumer group | `spring.application.name`, e.g. `inventory-service`. Kafka stores per group how far it has read (the offset), so a restart continues where it stopped. |
+| A service that was killed | It can't say goodbye, so Kafka keeps its place until no heartbeat has come for `session.timeout.ms`. **10 s here; Kafka's default is 45 s**, and an order has only 30 (the saga timeout). One that is told to stop leaves its group at once. |
 | First start of a group | `auto.offset.reset=earliest`: reads the topic from the beginning, so events sent before the service existed are not missed. |
 | A listener throws | Retried 3 times, after 0.5 s, 1 s, 2 s. Still failing → moved to **`<topic>.dlq`** (same partition, error details in `kafka_dlt-*` headers), logged as one WARN `Moving message … to ….dlq: <reason>`, and the next message is processed. |
 | Unreadable message | Bad JSON or an unknown event type (`JacksonException`, `IllegalArgumentException`) can't get better: moved to the DLQ **at once**, without retries. |
@@ -77,6 +78,17 @@ Read a dead-letter topic with its error headers:
 docker exec opspilot-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic orders.events.dlq --from-beginning --formatter-property print.key=true --formatter-property print.headers=true
 ```
+
+## Steps one can watch
+An order is through in 1–2 s: too fast for somebody who wants to see it go from step to step. `saga.step-delay` in a
+service's `application.yml` is the least time its step takes; 0 unless set, at most 10 s. Only Docker Compose sets it (1 s
+for reserving, 1.5 s for paying). Kubernetes doesn't: the chaos lab and the trained detector need the services' real speed.
+```java
+stepDelay.waitSince(event);   // before the business change
+```
+**`StepDelay` counts from the moment the event was made, not from when its turn comes.** A listener handles one message after
+the other. With a plain `sleep` of 1 s the thirtieth order would wait 30 s and be cancelled by the saga's timeout. Counted
+like this, all of them wait at the same time, and an event that has already waited long enough is handled at once.
 
 ## Build and test
 ```bash
@@ -88,6 +100,7 @@ throwaway Kafka (`apache/kafka:4.2.2`, topics with 3 partitions, auto-create off
 
 | Test | Proves |
 |---|---|
+| `StepDelayTest` (no Docker) | waits only what is left since the event; ten orders wait side by side, not one after the other; never longer than the delay, even if the sender's clock is ahead; 0 waits not at all; an impossible value stops the start |
 | `OutboxWriterIntegrationTest` | the row holds the whole envelope; no transaction → refused; rollback → no event |
 | `OutboxPublisherTest` (Mockito) | topic + key; stops at the first failed send and marks only what Kafka stored; Kafka unreachable → nothing marked; a full batch is followed by the next |
 | `OutboxPublisherIntegrationTest` | each event sent once, in the contract format, one order's events in one partition and in order; events go to their type's topic; **4 publishers at once on 300 events → each sent exactly once** (without the lock: 1200 sends); producer settings applied |

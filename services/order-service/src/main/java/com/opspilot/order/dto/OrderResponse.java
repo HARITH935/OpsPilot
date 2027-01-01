@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.UUID;
 
 // Body of GET /api/orders/{id}. totalAmount and unitPrice stay null until inventory prices the order.
+// Without the customer id: there is no login, so whoever has an order's number can read this.
 public record OrderResponse(
         UUID id,
-        String customerId,
         OrderStatus status,
         BigDecimal totalAmount,
         String cancelReason,
@@ -32,7 +32,6 @@ public record OrderResponse(
     public static OrderResponse from(Order order) {
         return new OrderResponse(
                 order.getId(),
-                order.getCustomerId(),
                 order.getStatus(),
                 order.getTotalAmount(),
                 order.getCancelReason(),
