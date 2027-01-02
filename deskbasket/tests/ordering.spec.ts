@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Locator } from '@playwright/test'
 import { WHY_CANCELLED } from '../src/shop/texts'
 import { cartCount, cartLines, expect, parcel, sayYes, steps, test, type Page } from './shop'
@@ -373,6 +374,35 @@ test.describe('the live shop', () => {
     await expect(steps(page).nth(1)).toContainText('In progress')
     shop.answerOrdersWith(null)
     await expect(note).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Order confirmed.' })).toBeVisible()
+  })
+
+  test('says so when an order takes longer than a minute, and "Check again" asks for another minute', async ({ page, shop }) => {
+    const order = { id: randomUUID(), status: 'PENDING', totalAmount: null, cancelReason: null, items: [{ sku: 'SKU-2', qty: 2, unitPrice: null }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+    shop.answerOrdersWith((route) => route.fulfill(route.request().method() === 'POST' ? { status: 202, json: { orderId: order.id, status: 'PENDING' } } : { json: order }))
+    const questions = () => shop.requests.filter(({ path }) => path === `/api/orders/${order.id}`).length
+    const slow = page.getByRole('heading', { name: 'Still working on your order.' })
+    await page.clock.install()
+    await page.goto('shop/#/checkout')
+    await place(page)
+    await placed(page)
+    await page.clock.runFor(50_000)
+    await expect(page.getByRole('heading', { name: "We're working on your order." })).toBeVisible()
+    await page.clock.runFor(12_000)
+    await expect(slow).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0) // slow is not failed
+    const before = questions()
+    await page.clock.runFor(60_000)
+    expect(questions()).toBe(before)
+
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await expect(slow).toBeHidden()
+    await page.clock.runFor(50_000)
+    await expect(slow).toBeHidden()
+    await page.clock.runFor(12_000)
+    await expect(slow).toBeVisible()
+    order.status = 'CONFIRMED'
+    await page.getByRole('button', { name: 'Check again' }).click()
     await expect(page.getByRole('heading', { name: 'Order confirmed.' })).toBeVisible()
   })
 

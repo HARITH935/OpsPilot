@@ -1,9 +1,12 @@
-# The end-to-end tests (e2e/) in CI: the whole shop in Docker Compose on the runner, from images built from this
-# commit, started with `make up` and then tested through the gateway; then the same shop with the observability
-# profile (step 6.6).
-# Runs on every pull request to main and every push to main that can change the result (services/, e2e/,
-# deploy/docker/, deploy/helm/monitoring/ — Compose reads its dashboards and SLO rules —, the Makefile, this file).
-# A PR can only be merged when this passes (required check "e2e").
+# The end-to-end tests in CI: the whole shop in Docker Compose on the runner, from images built from this commit. Two jobs,
+# each on a machine of its own:
+# - e2e: started with `make up` and tested through the gateway (e2e/); then the same shop with the observability profile
+#   (step 6.6). A PR can only be merged when this passes (required check "e2e").
+# - browser: `make up` and `make web`, then a customer's whole story in a real browser, with a bad release that is really
+#   switched on and taken back (Phase 22, deskbasket/tests/real.spec.ts).
+# Each runs on every pull request to main and every push to main that can change its result. For both: services/,
+# deploy/docker/, the Makefile, this file. For e2e also e2e/ and deploy/helm/monitoring/ (Compose reads its dashboards and
+# SLO rules); for browser also the two websites, deskbasket/ and dashboard/.
 name: e2e
 
 on:
@@ -25,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       e2e: ${{ steps.diff.outputs.e2e }}
+      browser: ${{ steps.diff.outputs.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,11 +37,10 @@ jobs:
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "Changed files:"; echo "$changed"
-          if echo "$changed" | grep -qE '^(services/|e2e/|deploy/docker/|deploy/helm/monitoring/|Makefile$|\.github/workflows/e2e\.yml$)'; then
-            echo "e2e=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "e2e=false" >> "$GITHUB_OUTPUT"
-          fi
+          touches() { if echo "$changed" | grep -qE "^($1)"; then echo true; else echo false; fi; }
+          shop='services/|deploy/docker/|Makefile$|\.github/workflows/e2e\.yml$'
+          echo "e2e=$(touches "$shop|e2e/|deploy/helm/monitoring/")" | tee -a "$GITHUB_OUTPUT"
+          echo "browser=$(touches "$shop|deskbasket/|dashboard/")" | tee -a "$GITHUB_OUTPUT"
 
   e2e:
     needs: changes
@@ -54,7 +57,8 @@ jobs:
           cache-dependency-glob: e2e/uv.lock
       # Compose reads the passwords from deploy/docker/.env. This one exists only on this runner, for this run: make
       # turns every change-me of the template into a random value. Each is masked, so it never appears in the log.
-      - name: A .env for this run only
+      - &env-for-this-run
+        name: A .env for this run only
         run: |
           make deploy/docker/.env
           for key in $(grep -E '^[A-Z_]+=change-me$' deploy/docker/.env.example | cut -d= -f1); do
@@ -97,3 +101,39 @@ jobs:
           name: e2e-logs
           path: e2e/logs/
           retention-days: 7
+
+  browser:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.browser != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            deskbasket/package-lock.json
+            dashboard/package-lock.json
+      - *env-for-this-run
+      # Neither needs the other, so they run side by side. -O: each prints its lines in one piece
+      - name: make up and make web
+        run: make -j3 -O up web
+      - name: A customer's whole story, in a browser
+        working-directory: deskbasket
+        env:
+          SHOP_URL: http://localhost:8080/
+        run: npm run test:browser
+      # What the customer saw at each step; after a failure also Playwright's own record of it
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-shop-pictures
+          path: |
+            deskbasket/test-results
+            deskbasket/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: failure()
+        run: docker compose -f deploy/docker/docker-compose.yml --profile apps logs --no-color --tail 300

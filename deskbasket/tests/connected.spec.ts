@@ -10,6 +10,9 @@ const place = (page: Page) => page.getByRole('button', { name: /^Place (pretend 
 const placed = (page: Page) => expect(page).toHaveURL(/#\/orders\/[0-9a-f-]{32,36}$/)
 const banner = (page: Page) => page.getByRole('status').filter({ hasText: ORDERING_TROUBLE })
 const half = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+// What the chip says about the bad release. In the live shop it is only the replay's, and can't speak for the real one
+const out = () => (isDemo() ? /Fault: active since \d+:\d\d:\d\d [AP]M/ : 'OpsPilot replay: fault phase')
+const over = () => (isDemo() ? 'Fault: none' : 'OpsPilot replay: no fault')
 
 const say = (page: Page, message: object) =>
   page.evaluate((said) => {
@@ -79,7 +82,7 @@ test.describe('the front page', () => {
     await shop.fillCart({ 'SKU-2': 1 })
     await page.goto('')
     await expect(half(page, 'DeskBasket')).toContainText('No orders yet')
-    await expect(half(page, 'OpsPilot')).toContainText('Fault: none')
+    await expect(half(page, 'OpsPilot')).toContainText(over())
 
     const customer = await context.newPage()
     await customer.goto('shop/#/checkout')
@@ -88,9 +91,9 @@ test.describe('the front page', () => {
     await expect(half(page, 'DeskBasket')).toContainText('Orders: 1 placed on this device', { timeout: 1000 })
 
     await badRelease(customer, 'out')
-    await expect(half(page, 'OpsPilot')).toContainText(/Fault: active since \d+:\d\d:\d\d [AP]M/, { timeout: 1000 })
+    await expect(half(page, 'OpsPilot')).toContainText(out(), { timeout: 1000 })
     await badRelease(customer, 'over')
-    await expect(half(page, 'OpsPilot')).toContainText('Fault: none', { timeout: 1000 })
+    await expect(half(page, 'OpsPilot')).toContainText(over(), { timeout: 1000 })
   })
 
   test('says when the browser keeps nothing', async ({ page, context }) => {
@@ -137,8 +140,8 @@ test.describe('a bad release', () => {
     await front.goto('')
     await page.goto('shop/#/checkout')
     await badRelease(front, 'out', { lasts: 1500 })
-    await expect(half(front, 'OpsPilot')).toContainText('Fault: active')
-    await expect(half(front, 'OpsPilot')).toContainText('Fault: none')
+    await expect(half(front, 'OpsPilot')).toContainText(out())
+    await expect(half(front, 'OpsPilot')).toContainText(over())
     await place(page)
     await placed(page)
   })
@@ -150,7 +153,7 @@ test.describe('a bad release', () => {
     await front.goto('')
     await page.goto('shop/#/checkout')
     await badRelease(front, 'out')
-    await expect(half(front, 'OpsPilot')).toContainText('Fault: active')
+    await expect(half(front, 'OpsPilot')).toContainText(out())
     await place(page)
     await placed(page)
     await expect(banner(page)).toHaveCount(0)
@@ -167,7 +170,7 @@ test.describe('a bad release', () => {
     await place(page)
     await expect(banner(page)).toBeVisible()
     await badRelease(front, 'over')
-    await expect(half(front, 'OpsPilot')).toContainText('Fault: none')
+    await expect(half(front, 'OpsPilot')).toContainText(over())
     await expect(banner(page)).toBeVisible()
   })
 })
@@ -226,7 +229,7 @@ test('"Reset demo data" on the front page empties the shop in the other tab too'
   await page.getByRole('button', { name: 'Reset demo data' }).click()
   await sayYes(page, 'Reset demo data')
   await expect(cartCount(customer)).toHaveAccessibleName('Cart empty')
-  await expect(half(page, 'OpsPilot')).toContainText('Fault: none')
+  await expect(half(page, 'OpsPilot')).toContainText(over())
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('dbk.')))).toEqual(['dbk.version'])
 })
 
@@ -248,7 +251,7 @@ test.describe('recruiter mode', () => {
     await expect(band(page)).toHaveCount(0)
     await press(page)
     await expect(band(page)).toContainText('Replay of a recording')
-    await expect(band(page)).toContainText(isDemo() ? 'Fault: none' : 'OpsPilot replay: no fault')
+    await expect(band(page)).toContainText(over())
     await expect(band(page)).toContainText('No orders yet.')
 
     await place(page)
@@ -267,7 +270,7 @@ test.describe('recruiter mode', () => {
     await expect(see).toContainText('Replay of a recording')
 
     await badRelease(page, 'out')
-    await expect(band(page)).toContainText(isDemo() ? /Fault: active since \d+:\d\d:\d\d [AP]M/ : 'OpsPilot replay: fault phase')
+    await expect(band(page)).toContainText(out())
     await press(page)
     await expect(page.getByText(/OpsPilot|fault/i)).toHaveCount(0)
   })
@@ -400,7 +403,7 @@ test('the tour goes on when each thing has happened, and a reload takes nothing 
   await isAt(1, 'Place an order', 'Put anything in the cart and check out.')
   await order()
   await goesThrough()
-  const start: [string, string] = isDemo() ? ['Start the replay in OpsPilot', 'A bad release goes out.'] : ['Start the OpsPilot replay (a recording)', 'Switch the bad release on in the real shop as well.']
+  const start: [string, string] = isDemo() ? ['Start the replay in OpsPilot', 'A bad release goes out.'] : ['Start the OpsPilot replay (a recording)', 'And type “make bad-release” in the project’s folder: only that breaks the real shop.']
   await isAt(2, ...start)
   await badRelease(customer, 'out')
   const fails: [string, string] = isDemo() ? ['Place another order', 'The bad release is out, so this one fails.'] : ['Keep placing orders until one fails', 'About 3 in 10 fail while the bad release is on.']
@@ -411,13 +414,14 @@ test('the tour goes on when each thing has happened, and a reload takes nothing 
   await isAt(4, 'Press “Try again”', 'The shop kept your cart, and the same order goes through.')
   await customer.getByRole('button', { name: 'Try again' }).click()
   await placed(customer)
-  await isAt(5, 'In OpsPilot, reject the first answer and approve the second', isDemo() ? 'The first one is wrong. The second one repairs the shop.' : 'The replay can’t repair the real shop. Take the bad release back there as well.')
+  await isAt(5, 'In OpsPilot, reject the first answer and approve the second', isDemo() ? 'The first one is wrong. The second one repairs the shop.' : 'The first one is wrong. The second one repairs the shop in the recording, not the real one.')
   await goesThrough()
   await badRelease(customer, 'over')
-  await isAt(6, 'Place one more order', 'The old version is back: ordering works again.')
+  const last: [string, string] = isDemo() ? ['Place one more order', 'The old version is back: ordering works again.'] : ['Type “make rollback”, then place one more order', 'Only the command brings the old version back in the real shop.']
+  await isAt(6, ...last)
   await order()
   await goesThrough()
-  for (const tab of [customer, front]) await expect(tour(tab)).toContainText(/All 6 steps doneThat was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./)
+  for (const tab of [customer, front]) await expect(tour(tab)).toContainText(isDemo() ? /All 6 steps doneThat was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./ : 'All 6 steps doneThat was the whole story.3 orders, 1 failed.')
 
   await tour(front).getByRole('button', { name: 'Restart tour' }).click()
   await isAt(1, 'Place an order', 'Put anything in the cart and check out.')

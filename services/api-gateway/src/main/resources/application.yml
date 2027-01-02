@@ -10,7 +10,7 @@ spring:
       enabled: true   # Spring's own errors (e.g. 404 for an unknown path) as RFC 9457 Problem Details, like the services
   web:
     resources:
-      add-mappings: false   # the gateway serves no static files: an unknown path is a plain 404, whatever the method
+      add-mappings: false   # Spring hands out no files of its own: an unknown path is a plain 404, whatever the method
   http:
     clients:
       # The HTTP client the gateway uses to call the services, the same for every route
@@ -77,6 +77,8 @@ spring:
 server:
   port: ${SERVER_PORT:8080}   # env var SERVER_PORT, default 8080
 
+# One more setting that is only in deploy/docker/docker-compose.yml: GATEWAY_WEBSITE_FOLDER, the folder with the shop's
+# website (WebsiteConfig). Not here, because an empty value would count as set.
 gateway:
   jwt:
     issuer: ${JWT_ISSUER:opspilot-gateway}   # the "iss" claim; tokens from anyone else are refused

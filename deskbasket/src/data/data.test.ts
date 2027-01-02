@@ -87,10 +87,10 @@ describe('the live shop\'s products', () => {
   const down = () => Promise.reject(new TypeError('Failed to fetch'))
   const page = (...skus: string[]) => json({ content: skus.map(row), page: 0, size: 100, totalElements: skus.length, totalPages: 1 })
 
-  it('come from /api in the order a person counts', async () => {
-    const fetch = answers(page('SKU-1', 'SKU-10', 'SKU-2'))
+  it('come from /api, in the order it gives them', async () => {
+    const fetch = answers(page('SKU-2', 'SKU-10', 'SKU-1'))
     const { items, page: number, total } = await liveSource.listProducts()
-    expect(items.map(({ sku }) => sku)).toEqual(['SKU-1', 'SKU-2', 'SKU-10'])
+    expect(items.map(({ sku }) => sku)).toEqual(['SKU-2', 'SKU-10', 'SKU-1'])
     expect([number, total]).toEqual([1, 3])
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/products?page=0&size=100', expect.anything())
   })

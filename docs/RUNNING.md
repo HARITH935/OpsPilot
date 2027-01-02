@@ -12,6 +12,7 @@ payment, then confirmed (stock committed), or cancelled (out of stock, or paymen
 ```bash
 make up                                     # makes deploy/docker/.env with random passwords, builds, starts, waits
 curl 'localhost:8080/api/products?size=3'   # the shop's front door
+make web                                    # its website: http://localhost:8080/ (needs Node.js 22.18 or newer)
 make down                                   # stop (keeps the data)
 ```
 This builds the four service images and starts them with Postgres, Kafka and Redis, each one only after what it

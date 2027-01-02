@@ -17,6 +17,7 @@ In the repo root, `make` lists these commands. Each only runs what this page des
 | Command | What it does |
 |---|---|
 | `make up` | builds and starts the shop and waits until it is healthy; makes a missing `.env` with random passwords first |
+| `make web` | the shop's website, for <http://localhost:8080/>: builds it into [`web/site/`](web/README.md). Before or after `make up`, and again after a change (needs Node.js 22.18 or newer) |
 | `make down` | stops it; the orders and the stock are kept |
 | `make reset` | starts over: **deletes every order, payment and event**; the stock is back to the first day's |
 | `make bad-release` | order-service as [the release `v2-bad`](../../services/order-service/README.md#the-bad-release): 3 in 10 order requests fail |
@@ -59,7 +60,7 @@ where anyone could publish an image under that name. When nothing changed, the b
 
 | Service | On your machine | Inside the network | Memory limit |
 |---|---|---|---|
-| api-gateway | `localhost:8080` (the front door) | `api-gateway:8080` | 384 MB |
+| api-gateway | `localhost:8080` (the front door, and the website after `make web`) | `api-gateway:8080` | 384 MB |
 | order-service | `localhost:18081` (8081 is often taken by other dev tools) | `order-service:8081` | 512 MB |
 | payment-service | `localhost:8082` | `payment-service:8082` | 512 MB |
 | inventory-service | `localhost:8083` | `inventory-service:8083` | 512 MB |

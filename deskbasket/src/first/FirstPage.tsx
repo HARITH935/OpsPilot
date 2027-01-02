@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Desk } from '../components/Desk'
+import { FaultChip } from '../components/FaultChip'
 import { Headline } from '../components/Headline'
 import { ModeLine } from '../components/ModeLine'
 import { TourCard } from '../components/TourCard'
@@ -12,7 +13,6 @@ import { useStorageBlocked } from '../data/storage'
 import { startTour, useTour } from '../data/tour'
 import { useTrouble } from '../data/trouble'
 import { cn } from '../lib/cn'
-import { showClock } from '../lib/time'
 import { MODE, TEXT } from '../mode'
 import { Trouble } from '../shop/Trouble'
 import { HowItWorks } from './HowItWorks'
@@ -59,14 +59,16 @@ export function FirstPage() {
             className="bg-mist-tint lg:pr-8 lg:[&>div]:ml-auto"
           >
             {MODE === 'live' && (
-              <p className="max-w-[60ch] text-muted">Live mode: this shop talks to a real test backend. The bad release is switched on and off outside this page.</p>
+              <p className="max-w-[60ch] text-muted">
+                Live mode: this shop talks to a real test backend. The bad release is switched on and off outside this page, with “make bad-release” and “make rollback”.
+              </p>
             )}
             <AskFirst button={TEXT.forget} question={TEXT.forgetAsk} yes={TEXT.forget} onYes={forgetMyOrders} />
           </Side>
           <Side
             name="OpsPilot"
             purpose="Engineers read the evidence and approve the fix."
-            chip={fault === null ? <Badge variant="open">Fault: none</Badge> : <Badge variant="attention">{`Fault: active since ${showClock(fault.startedAt)}`}</Badge>}
+            chip={<FaultChip />}
             door={{ to: 'opspilot/', text: 'Open OpsPilot' }}
             screen={<OpsPilotScreen broken={fault !== null} />}
             className="on-abyss bg-abyss text-white lg:pl-8"

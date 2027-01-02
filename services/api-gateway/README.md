@@ -66,6 +66,17 @@ curl 'localhost:8080/api/payments?status=COMPLETED'
 The services keep their own ports, so they can still be called directly while developing. From Phase 4 only the
 gateway is reachable from outside the cluster.
 
+## The shop's website
+With `GATEWAY_WEBSITE_FOLDER` the gateway also hands out the files in that folder (`WebsiteConfig`): `/` is the first page,
+`/shop/` the shop, `/opspilot/` OpsPilot. Only Docker Compose sets it, to the folder that `make web` fills. Everywhere else
+there is no website here, and `/` is a 404 as before.
+
+- **Why here:** pages and `/api` have the same address, so the browser lets them talk to each other and no other site may
+  join in. With two addresses the gateway would need a list of sites it trusts (CORS).
+- **Only the folder's own files, and only to read.** `WebsiteTest` tries seven ways to get at a file beside it.
+- **`Cache-Control: no-cache`:** the browser keeps each file but asks every time whether it has changed. So the next
+  `make web` shows at once, and an unchanged file costs a short 304.
+
 ## Login and roles (JWT)
 A **JWT** (JSON Web Token) is a signed note: who you are (`sub`), your roles, and when the note expires. The gateway
 signs it with its **private key** (RS256); anyone can check it with the **public key**, but nobody can change it or
