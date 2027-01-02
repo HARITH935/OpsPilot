@@ -94,7 +94,7 @@ of repeated runs is planned, and its [report](evals/RESULTS.md) so far holds onl
 ## What it is not
 There is no permanent server. The whole platform runs on Kubernetes inside CI, and the public page replays what was
 recorded there ([why](docs/adr/0016-publish-without-a-cloud-vm.md)). The shop beside it is a pretend one: its orders stay in
-your browser. The project has never handled real customers.
+your browser (the real one [runs on your computer](#run-locally)). The project has never handled real customers.
 
 ## Tech stack
 | Part | Built with |
@@ -135,8 +135,15 @@ docker compose -f deploy/docker/docker-compose.yml --profile apps down
 From `git clone` to the first confirmed order, both parts take GitHub's machine 2 min 18 s: [`quick-start`](.github/workflows/quick-start.yml)
 runs exactly these lines. At home, add the first download: 1.1 GB, about 3 minutes at 50 Mbit/s.
 
-Shorter: `make up` does steps 1 and 2, `make down` step 4. And `make bad-release` puts a bad version of the order service in
-its place, so that 3 in 10 order requests fail, until `make rollback` ([all commands](deploy/docker/README.md#the-short-way-make)).
+Shorter: `make up` does steps 1 and 2, `make down` step 4 ([all commands](deploy/docker/README.md#the-short-way-make)).
+
+**The same shop with its website (also Node.js 22.18 or newer):**
+```bash
+make up && make web       # then open http://localhost:8080/ and take the tour
+```
+It looks like the public page, but the orders are real ones in the real services. `make bad-release` puts a bad version of
+the order service in its place, and 3 in 10 orders really fail, until `make rollback`. OpsPilot's side stays a replay here.
+GitHub's machine plays [the whole story](deskbasket/tests/real.spec.ts) in a browser on every change.
 
 Detection, the agents and the chaos lab need the Kubernetes cluster, which is too big for most laptops: they run in CI
 ([`chaos`](.github/workflows/chaos.yml)). Single services, a local cluster, and Grafana on your machine: [docs/RUNNING.md](docs/RUNNING.md).

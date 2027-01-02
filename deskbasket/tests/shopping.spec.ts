@@ -1,9 +1,11 @@
 import { PRODUCTS } from '../src/data/pretend/products'
 import { showPrice } from '../src/lib/money'
-import { card, cards, cartCount, cartLines, expect, rows, test, type Page } from './shop'
+import { NOT_REACHED } from '../src/shop/texts'
+import { card, cards, cartCount, cartLines, expect, rows, test, wordsOf, type Page, type Route } from './shop'
 
 // Finding products and filling a cart, as a customer does it
 const names = (page: Page) => cards(page).getByRole('heading')
+const away = (page: Page) => page.getByRole('status').filter({ hasText: NOT_REACHED.title })
 const LESS_MOTION = { contextOptions: { reducedMotion: 'reduce' as const } }
 
 test('home shows the ten products of the backend, in order, with prices in dollars', async ({ page }) => {
@@ -164,6 +166,23 @@ test('Back leads there also when the click came right after the scroll', async (
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
 })
 
+// The browser scrolls by itself when it goes back: as far as the page allows that is still on the screen. A busy computer
+// reports that scroll before the page has changed
+test('Back leads there also when the browser has scrolled the old page in between', async ({ page }) => {
+  await page.goto('shop/')
+  await card(page, 'Desk Mat').scrollIntoViewIfNeeded()
+  const before = await page.evaluate(() => window.scrollY)
+  expect(before).toBeGreaterThan(300)
+  await card(page, 'Desk Mat').getByRole('link').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Limited Edition Desk Mat')
+  await page.evaluate(() => {
+    window.addEventListener('popstate', () => { window.dispatchEvent(new Event('scroll')) }, { once: true }) // comes before "hashchange"
+  })
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(cards(page)).toHaveCount(10)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
+})
+
 test('Back on a page opened from a link stays in the shop', async ({ page }) => {
   await page.goto('shop/#/p/SKU-3')
   await page.getByRole('button', { name: 'Back' }).click()
@@ -270,13 +289,14 @@ test.describe('on a phone', () => {
 
 test.describe('the live shop', () => {
   test.skip(() => test.info().project.name !== 'live', 'the demo has its products inside: nothing to wait for, nothing to fail')
+  const list = { content: rows({}), page: 0, size: 100, totalElements: 10, totalPages: 1 }
 
   test('shows where the products will be, then the products', async ({ page, shop }) => {
     let answer = (): void => undefined
     const asked = new Promise<void>((resolve) => { answer = resolve })
     shop.answerProductsWith(async (route) => {
       await asked
-      await route.fulfill({ json: { content: rows({}), page: 0, size: 100, totalElements: 10, totalPages: 1 } })
+      await route.fulfill({ json: list })
     })
     await page.goto('shop/')
     await expect(page.getByText('Loading products…')).toBeAttached()
@@ -295,16 +315,55 @@ test.describe('the live shop', () => {
       let broken = true
       await shop.fillCart({ 'SKU-1': 1 })
       shop.answerProductsWith((route) =>
-        broken ? route.fulfill({ status: 500 }) : route.fulfill({ json: route.request().url().endsWith('/SKU-1') ? rows({})[0] : { content: rows({}), page: 0, size: 100, totalElements: 10, totalPages: 1 } }),
+        broken ? route.fulfill({ status: 500 }) : route.fulfill({ json: route.request().url().endsWith('/SKU-1') ? list.content[0] : list }),
       )
       await page.goto(address)
       await expect(page.getByRole('alert')).toContainText(title, { timeout: 10_000 }) // after three more tries
+      await expect(away(page)).toHaveCount(0) // there was an answer, though a bad one
       broken = false
       await page.getByRole('button', { name: 'Try again' }).click()
       await expect(page.getByRole('alert')).toBeHidden()
       await expect(page.locator('main')).toContainText('Mechanical Keyboard')
     })
   }
+
+  for (const { name, nobody } of [
+    { name: 'there is no answer', nobody: (route: Route) => route.abort() },
+    { name: 'there is no gateway behind the address', nobody: (route: Route) => route.fulfill({ status: 502 }) },
+    { name: 'the gateway finds nobody behind it', nobody: (route: Route) => route.fulfill({ status: 503 }) },
+    { name: 'the gateway waits in vain', nobody: (route: Route) => route.fulfill({ status: 504 }) },
+  ]) {
+    test(`says on every page that it can't be reached when ${name}, and shows no product it doesn't have`, async ({ page, shop }) => {
+      shop.answerProductsWith(nobody)
+      await page.goto('shop/')
+      await expect(away(page)).toBeVisible({ timeout: 10_000 }) // after three more tries
+      await expect(cards(page)).toHaveCount(0)
+      const words = await wordsOf(page)
+      expect(PRODUCTS.filter((product) => words.includes(product.name))).toEqual([])
+      await page.locator('header').getByRole('link', { name: 'My orders' }).click()
+      await expect(page.getByText('No orders yet.')).toBeVisible()
+      await expect(away(page)).toBeVisible()
+      shop.answerProductsWith((route) => route.fulfill({ json: list }))
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await expect(away(page)).toHaveCount(0)
+      await page.goBack()
+      await expect(cards(page)).toHaveCount(10)
+    })
+  }
+
+  test('keeps the products it has when nobody answers any more, and says so', async ({ page, shop }) => {
+    await shop.fillCart({ 'SKU-1': 1 })
+    await page.goto('shop/')
+    await expect(cards(page)).toHaveCount(10)
+    shop.answerProductsWith((route) => route.abort())
+    await cartCount(page).click() // the cart asks whether its items are still there
+    await expect(away(page)).toBeVisible({ timeout: 10_000 })
+    await expect(cartLines(page)).toContainText('Mechanical Keyboard')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('button', { name: 'Trying…' })).toBeDisabled()
+    shop.answerProductsWith((route) => route.fulfill({ json: list }))
+    await expect(away(page)).toHaveCount(0, { timeout: 10_000 })
+  })
 
   test('asks for the products once, however many parts of it want them', async ({ page, shop }) => {
     await shop.fillCart({ 'SKU-1': 1 })

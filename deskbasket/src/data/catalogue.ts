@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Product } from '../shared/types'
-import { ShopError } from './errors'
+import { asShopError, ShopError } from './errors'
 import { source } from './index'
 
 // The products, loaded once and shared by every page: the same number of desk mats on the card, the product's page and in
@@ -8,9 +8,10 @@ import { source } from './index'
 interface Catalogue {
   state: 'loading' | 'ready' | 'failed'
   products: Product[]
+  away: boolean // nobody answered when the shop was asked for them last
 }
 
-let now: Catalogue = { state: 'loading', products: [] }
+let now: Catalogue = { state: 'loading', products: [], away: false }
 const listeners = new Set<() => void>()
 
 function set(next: Catalogue): void {
@@ -18,12 +19,19 @@ function set(next: Catalogue): void {
   for (const listener of listeners) listener()
 }
 
+// No answer at all, or the gateway's word for it: the service behind it is gone (502, 503) or silent (504)
+function nobodyAnswered(thrown: unknown): boolean {
+  const { kind, httpStatus } = asShopError(thrown)
+  return kind === 'network' || [502, 503, 504].includes(httpStatus ?? 0)
+}
+
 export async function loadProducts(): Promise<void> {
   try {
     const { items } = await source.listProducts()
-    set({ state: 'ready', products: items })
-  } catch {
-    if (now.state !== 'ready') set({ state: 'failed', products: [] }) // a list from a minute ago is better than none
+    set({ state: 'ready', products: items, away: false })
+  } catch (thrown) {
+    const away = nobodyAnswered(thrown)
+    set(now.state === 'ready' ? { ...now, away } : { state: 'failed', products: [], away }) // a list from a minute ago is better than none
   }
 }
 
@@ -33,7 +41,7 @@ export function checkProducts(): void {
 }
 
 export function loadProductsAgain(): void {
-  set({ state: 'loading', products: [] })
+  set({ ...now, state: 'loading', products: [] })
   void loadProducts()
 }
 

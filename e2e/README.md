@@ -14,7 +14,7 @@ command-line tools in its container), plus pytest and ruff for development.
 cd e2e && uv sync
 uv run pytest
 ```
-About 6 minutes on GitHub's machine; one file alone, such as `uv run pytest tests/test_saga.py`, a minute or two. Docker
+About 5 minutes on GitHub's machine; one file alone, such as `uv run pytest tests/test_saga.py`, a minute or two. Docker
 Desktop must be running and `deploy/docker/.env` must exist (copy `.env.example`).
 The suite:
 1. builds the four images from the current code (2 s when nothing changed; a changed service about 10–20 s) and
@@ -72,7 +72,9 @@ A few things the tests take care of:
 **37 tests on GitHub's machine** (2027-01-01, [run 53167884766](https://github.com/HARITH935/OpsPilot/actions/runs/53167884766)):
 all passed at the first try, in 6 min 13 s. One of them was too kind, and only its time gave it away: the killed
 order-service took 46 s. By default Kafka keeps a dead reader's place for 45 s. An order is cancelled after 30, and the
-test accepted that. Now the place is free after 10 s, and the test wants the order confirmed.
+test accepted that. Now the place is free after 10 s, and the test wants the order confirmed. In
+[the run after that](https://github.com/HARITH935/OpsPilot/actions/runs/53169800559) it was, 10 s after the kill: 5 min 3 s
+for all 37.
 
 **The first six tests on Docker Compose** (2026-11-05, MacBook Air M2, Docker with 3.8 GB):
 - 3 runs in a row: **6 of 6 passed** each time, in 90–110 s. Starting the shop takes 26–41 s of that; the tests that
@@ -105,3 +107,6 @@ touches `services/`, `e2e/`, `deploy/docker/` or the `Makefile`; it is a require
 of its own, with a random, masked value for every password. Then it does what a newcomer would: `make up` on an empty
 machine (2 min 43 s with `make fault-status` and `make down`), and `make test-e2e`. If anything fails, the services' and the
 infrastructure's logs are kept 7 days.
+
+A second job in the same workflow, `browser`, plays [a customer's whole story](../deskbasket/tests/real.spec.ts) on the shop's
+website in front of these services, on a machine of its own.

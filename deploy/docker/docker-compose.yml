@@ -283,6 +283,9 @@ services:
       ADMIN_GITHUB_LOGINS: ${ADMIN_GITHUB_LOGINS:-}   # these GitHub users get ADMIN, everyone else VIEWER
       LOGIN_SUCCESS_URL: ${LOGIN_SUCCESS_URL:-/}       # where the browser goes after logging in
       # No JWT key files here: the gateway makes a temporary key pair at every start (logged as a WARN)
+      GATEWAY_WEBSITE_FOLDER: /web/site   # the shop's website, once `make web` has built it; until then "/" is a 404
+    volumes:
+      - ./web:/web:ro   # read-only: the gateway hands the files out and can't change them
     ports:
       - "127.0.0.1:8080:8080"   # the front door
     depends_on:

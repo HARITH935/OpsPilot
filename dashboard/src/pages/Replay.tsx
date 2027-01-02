@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ShopOrders } from '../components/ShopOrders'
 import { Tape } from '../components/Tape'
+import { REAL_SHOP } from '../config'
 import { goOn, startReplay, stopReplay, useProgress, useReplay, type Progress, type Replay as Presses } from '../lib/replay'
 import { clock, type Fact, type Story, type Try } from '../lib/story'
 import { useSource, type Source } from '../lib/useSource'
@@ -12,6 +13,7 @@ const button = 'rounded-lg px-4 py-2.5 font-bold focus-visible:outline-3 focus-v
 const main = `${button} bg-sky-500 text-slate-950 hover:bg-sky-400`
 const other = `${button} border border-slate-600 text-white hover:bg-slate-800`
 const link = 'font-bold text-white underline underline-offset-4'
+const command = 'rounded bg-slate-800 px-1.5 py-0.5 font-mono text-sm text-white'
 
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
 const lasted = (from: string, to: string): string => {
@@ -74,6 +76,11 @@ function Before({ story }: { story: Story }) {
         The shop runs well. At {clock(story.releasedAt)} a new version of its order service goes out, and it is a bad one. Start the replay, then place orders in
         the shop: some of them will fail.
       </p>
+      {REAL_SHOP && (
+        <p className="mt-3 text-lg text-slate-200">
+          This time the shop is a real one, and a recording can't break it. Type <code className={command}>make bad-release</code> in the project's folder as well.
+        </p>
+      )}
       <button type="button" onClick={() => { setBlocked(!startReplay()) }} className={`${main} mt-5`}>
         Start the replay
       </button>
@@ -140,6 +147,11 @@ function Steps({ story, startedAt, has, count }: { story: Story; startedAt: numb
           <Step at={story.backAt}>
             <Title>The old version is back</Title>
             <p>Orders go through again.</p>
+            {REAL_SHOP && (
+              <p>
+                So it was in the recording. For the real shop, type <code className={command}>make rollback</code> now.
+              </p>
+            )}
           </Step>
         )}
         {has('healthy') && (
@@ -285,7 +297,7 @@ function Answer({ look, yes, decided, onDecide, children }: AnswerProps) {
 function After({ story }: { story: Story }) {
   return (
     <div className="mt-4 rounded-xl border border-slate-700 p-5">
-      <p>Now place one more order in the shop: it goes through.</p>
+      <p>Now place one more order in the shop: it goes through{REAL_SHOP && ', if you have typed the command above'}.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <a href="../shop/" target="_blank" rel="noopener" className={main}>
           Open the shop

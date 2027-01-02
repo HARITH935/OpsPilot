@@ -47,11 +47,10 @@ async function read(path: string): Promise<unknown> {
   return ask(path)
 }
 
-// The backend counts pages from 0 and sorts SKU-10 before SKU-2 (it compares letters)
+// The backend counts pages from 0
 function asPage(answer: unknown): Page<Product> {
   if (!isRecord(answer) || !Array.isArray(answer.content) || !answer.content.every(isProduct)) throw new ShopError('unexpected', { httpStatus: 200 })
-  const items = [...answer.content].sort((a, b) => a.sku.localeCompare(b.sku, 'en', { numeric: true }))
-  return { items, page: Number(answer.page) + 1, pageSize: Number(answer.size), total: Number(answer.totalElements) }
+  return { items: answer.content, page: Number(answer.page) + 1, pageSize: Number(answer.size), total: Number(answer.totalElements) }
 }
 
 export const liveSource: ShopDataSource = {

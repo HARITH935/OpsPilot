@@ -40,7 +40,7 @@ the login switched on, "Login with GitHub" leads to a 404 from the gateway.
 | File | What it does |
 |---|---|
 | `vite.config.ts` | dev proxy to the gateway (one origin: no CORS, the `HttpOnly` cookie works), relative `base` for GitHub Pages |
-| `src/config.ts` | the three build-time settings (`VITE_GATEWAY_URL`, `VITE_REPLAY`, `VITE_WITH_SHOP`), read in one place; see `.env.example` |
+| `src/config.ts` | the four build-time settings (`VITE_GATEWAY_URL`, `VITE_REPLAY`, `VITE_WITH_SHOP`, `VITE_REAL_SHOP`), read in one place; see `.env.example` |
 | `src/lib/auth.ts` | `/auth/me` (401 = anonymous, other errors are errors), logout with the CSRF header, `capabilities()` |
 | `src/lib/router.ts` | hash routing (`#/incidents`), the page list |
 | `src/lib/useViewer.ts` | the hook that asks the gateway who is looking |
@@ -104,6 +104,10 @@ python3 scripts/evals_from_results.py \
 `/opspilot/`), as on the [public page](https://harith935.github.io/OpsPilot/), this one is built with `VITE_WITH_SHOP=true`: it
 opens with the **Replay**, has the dark teal look of the page both share, and makes the pretend shop fail while the recorded
 bad version is out. Without the switch the build contains none of that.
+
+On a computer with Docker the shop beside it can be the real one (`make web` in the main folder, which adds
+`VITE_REAL_SHOP=true`). A recording can't break or repair that, so the Replay then says which commands do: `make bad-release`
+before the start, `make rollback` after the approval.
 
 | File | What it does |
 |---|---|

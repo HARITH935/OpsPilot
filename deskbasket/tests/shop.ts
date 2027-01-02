@@ -33,8 +33,7 @@ async function answerProducts(route: Route, stock: Stock): Promise<void> {
   const { pathname } = new URL(route.request().url())
   const all = rows(stock)
   if (pathname === '/api/products') {
-    const byLetters = all.sort((a, b) => (a.sku < b.sku ? -1 : 1)) // SKU-10 before SKU-2, like the database
-    await route.fulfill({ json: { content: byLetters, page: 0, size: 100, totalElements: all.length, totalPages: 1 } })
+    await route.fulfill({ json: { content: all, page: 0, size: 100, totalElements: all.length, totalPages: 1 } })
     return
   }
   const product = all.find(({ sku }) => pathname === `/api/products/${sku}`)
@@ -57,8 +56,7 @@ class PretendOrderService {
     const request = route.request()
     const id = new URL(request.url()).pathname.split('/')[3]
     if (request.method() === 'POST') await this.place(route)
-    else if (id === undefined || !/^[0-9a-f-]{36}$/.test(id)) await route.fulfill({ status: 400, json: { title: 'Bad Request', status: 400 } })
-    else await this.tell(route, id)
+    else await this.tell(route, id ?? '')
   }
 
   private async place(route: Route): Promise<void> {
@@ -83,7 +81,6 @@ class PretendOrderService {
     return route.fulfill({
       json: {
         id,
-        customerId: 'guest-of-the-test',
         status: !finished ? 'PENDING' : reason === undefined ? 'CONFIRMED' : 'CANCELLED',
         totalAmount: !finished || reason === 'OUT_OF_STOCK' || reason === 'UNKNOWN_PRODUCT' ? null : cents / 100,
         cancelReason: finished ? (reason ?? null) : null,

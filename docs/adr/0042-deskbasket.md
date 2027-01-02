@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (Harith, 2026-12-27 and 28: two connected apps on the real backend, "Vite, like OpsPilot", "Drawn
   animation", "Light shop", and "Yes, go on" to Phases 15 to 19 with GSAP, shadcn/ui, Playwright and axe-core; on
-  2026-12-30 the yes to publishing both behind one first page, Phase 20)
+  2026-12-30 the yes to publishing both behind one first page, Phase 20). Decisions 27 to 30 are from Phase 22 (2027-01-02)
 - **Date:** 2026-12-28
 - **Builds on:** [ADR 0016](0016-publish-without-a-cloud-vm.md) (the public page is static and only replays)
 - **Changes:** a second website in the repo, six new libraries that ship with it, two test tools
@@ -93,11 +93,24 @@ both.
 26. **What goes out is what was tested.** The `pages` workflow builds the site, plays the whole story in a browser on exactly
     these files, uploads them, and plays it once more on the public address. GitHub may hand out old copies of a page for ten
     minutes, and those would pass too. So the last check first waits until it gets the three pages this run has built.
+27. **The live shop comes from the shop's own gateway** (Phase 22), and only in Docker Compose. Pages and `/api` then have one
+    address: the browser lets them talk, and no other site may join in. A web server of its own would be one more container
+    to start, for files that hardly ever change. On the cluster nothing changes ([ADR 0041](0041-the-command-center-on-the-cluster.md)).
+28. **The live pages say what to type, and have no button for it.** OpsPilot's replay can neither break nor repair a real
+    shop; `make bad-release` and `make rollback` do. A button would need an address that breaks the shop, and whoever finds
+    that address could use it ([ADR 0048](0048-what-the-shop-may-count-on.md)). Everything that comes from the replay is
+    called that, also the chip on the first page: "no fault" there says nothing about the real shop.
+29. **When nobody answers, every page says so, and the shop keeps what it has.** The live shop asks for its products every 30
+    seconds anyway, and that answer decides. 502, 503 and 504 count as no answer: they are the gateway's words for a service
+    that is gone. An order that fails has its own message where it was placed.
+30. **The story is played with the real backend too**, in a browser on GitHub's machine, for every change to the shop or its
+    pages (the job `browser` of `e2e`). Nothing is pretended there and no clock is turned: the bad release is switched on,
+    orders fail by chance, and at the end every order the customer saw must exist once in the backend, and none more.
 
 ## What to know
 - **Public since 30 December 2026:** <https://harith935.github.io/OpsPilot/>. A change to `deskbasket/` or `dashboard/` that
   reaches `main` goes out at once.
-- **The live mode is for the author's own machine**, beside Docker Compose. There is no public server ([ADR 0016](0016-publish-without-a-cloud-vm.md)).
+- **The live mode is for your own computer** (`make up`, `make web`). There is no public server ([ADR 0016](0016-publish-without-a-cloud-vm.md)).
 - **Two tabs that write at the same moment** need more than the browser's lock (Web Locks). It lets the next tab in before
   that tab has heard what was written: with four busy tabs, 2 of 100 changes were lost, and none when the lock was kept
   10 ms longer. `src/data/storage.ts` keeps it 50 ms.

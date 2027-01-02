@@ -92,16 +92,21 @@ export function goBack(): void {
 // Every visit of a page gets a number, kept in the browser's history. A page without one is new and starts at its top; one
 // with a number was reached with Back or Forward, and is shown where the visitor left it.
 const leftAt = new Map<number, number>()
+let shown: number | null = null // the visit whose page is on the screen
 export function placeOnPage(): number {
   const visit = (window.history.state as { visit?: number } | null)?.visit
-  if (visit !== undefined) return leftAt.get(visit) ?? 0
+  if (visit !== undefined) {
+    shown = visit
+    return leftAt.get(visit) ?? 0
+  }
   visits += 1
-  window.history.replaceState({ visit: Date.now() + visits }, '')
+  shown = Date.now() + visits
+  window.history.replaceState({ visit: shown }, '')
   return 0
 }
+// Not by the address: after Back that is already the page before, and the browser scrolls the one still on the screen
 export function rememberPlace(): void {
-  const visit = (window.history.state as { visit?: number } | null)?.visit
-  if (visit !== undefined) leftAt.set(visit, window.scrollY)
+  if (shown !== null) leftAt.set(shown, window.scrollY)
 }
 
 export const useHash = (): string => useSyncExternalStore(subscribe, () => window.location.hash)

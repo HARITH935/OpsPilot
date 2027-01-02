@@ -15,6 +15,16 @@ npm run dev:demo        # http://localhost:5273/ and http://localhost:5273/shop/
 ```
 `dev:live` is the same shop on the real backend: it expects the gateway on `localhost:8080`.
 
+### With its real backend
+With Docker, in the repo root:
+```bash
+make up && make web     # http://localhost:8080/
+```
+The [gateway](../services/api-gateway/README.md#the-shops-website) hands out this site and answers `/api` at the same address.
+Orders go through the real services, and the bad release is a real one too: `make bad-release` switches it on, `make rollback`
+off. OpsPilot's side is the same replay as in the demo and can neither break nor repair this shop, so the tour and the
+replay say when to type which command.
+
 ### With OpsPilot beside it
 ```bash
 npm ci --prefix ../dashboard
@@ -31,7 +41,9 @@ an order, when it read it, and how the last ten tries to order went. While it is
 | | `demo` | `live` |
 |---|---|---|
 | Orders | Pretend, kept in the browser | Real ones in the backend |
-| For | The public link | The author's machine |
+| For | The public link | Your own computer, with Docker |
+| A bad release | OpsPilot's replay makes 3 in 10 orders fail | `make bad-release` and `make rollback` |
+| Nobody answers | Can't happen | A line on every page says so. It never shows pretend products instead |
 
 The mode is set when the site is built (`VITE_DESKBASKET_MODE`), and there is no default: a build without it stops.
 
@@ -47,9 +59,11 @@ npm run size                                # at most 200 KB of JavaScript befor
 npm run build:site                          # the demo and OpsPilot at one address, into dist/site (see above)
 npm run test:browser                        # every page of both builds in your own Chrome, laptop and phone size, and the
                                             # whole story across two tabs. Needs all three folders in dist/
+SHOP_URL=http://localhost:8080/ npm run test:browser   # only the story with the real backend, after make up and make web.
+                                            # It switches the bad release on and off, and stops the stock service for a while
 ```
 CI runs the same on every pull request that touches this folder or `dashboard/`
-([`ci-deskbasket`](../.github/workflows/ci-deskbasket.yml)).
+([`ci-deskbasket`](../.github/workflows/ci-deskbasket.yml); the last one is the job `browser` in [`e2e`](../.github/workflows/e2e.yml)).
 
 **A merge into `main` that changes either of them publishes both** ([`pages`](../.github/workflows/pages.yml)). The whole
 story is played on exactly the files that go out, and once more on the public page.
@@ -90,4 +104,4 @@ misses nothing. The names and shapes are in `src/shared/bridge.ts`; OpsPilot has
 | `src/lib/gsap.ts` | The one door to the animation library: never for somebody who wants less motion, and undone when the page is left |
 | `src/lib/` | The rest that no page owns: the router, money, times, joining class names |
 | `tools/` | The mode check, the size check, the rules of the look as tests, and `site.ts`, which puts both apps at one address |
-| `tests/` | The browser tests |
+| `tests/` | The browser tests. `together.spec.ts` needs both apps, `real.spec.ts` also the real backend |

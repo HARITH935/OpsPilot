@@ -7,6 +7,9 @@ export const REPLAY_MODE = import.meta.env.VITE_REPLAY === 'true'
 // look both share (Phase 18). So it is on the public page (Phase 20), and not on the cluster, where the real shop runs
 export const WITH_SHOP = import.meta.env.VITE_WITH_SHOP === 'true'
 
+// …and that shop has the real backend behind it (`make web`, Phase 22): a replay can't break or repair it, two commands do
+export const REAL_SHOP = import.meta.env.VITE_REAL_SHOP === 'true'
+
 // Where the gateway lives. '' = the page's own origin (production, served behind the gateway).
 // In `npm run dev` the page is on :5173 and the gateway on :8080, so the login link needs the full address.
 export const GATEWAY_URL: string =

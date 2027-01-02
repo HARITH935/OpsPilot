@@ -4,13 +4,21 @@
 COMPOSE := docker compose -f deploy/docker/docker-compose.yml --profile apps
 ENV := deploy/docker/.env
 
-.PHONY: help up down seed reset bad-release rollback fault-status test test-services test-e2e
+.PHONY: help up web down seed reset bad-release rollback fault-status test test-services test-e2e
 
 help:            ## this list
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  make %-14s %s\n", $$1, $$2 }' Makefile
 
-up: $(ENV)       ## build and start the shop, and wait until it is healthy: http://localhost:8080
+up: $(ENV)       ## build and start the shop, and wait until it is healthy: http://localhost:8080/api/products
 	$(COMPOSE) up --detach --build --wait
+
+# The gateway hands the files out from deploy/docker/web/site, so it makes no difference which comes first, up or web
+web: deskbasket/node_modules/.package-lock.json dashboard/node_modules/.package-lock.json   ## the shop's website, for http://localhost:8080/ (needs Node 22.18 or later)
+	cd deskbasket && npm run build:live && npm run build:web
+
+# npm writes this file when it has installed everything, so it is older than package-lock.json only after a change there
+%/node_modules/.package-lock.json: %/package-lock.json
+	cd $* && npm ci
 
 down:            ## stop it; the orders and the stock are kept
 	$(COMPOSE) down

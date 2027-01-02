@@ -13,19 +13,19 @@ interface Words {
   title: string
   hint: string
   site: 'shop' | 'opspilot' // where it happens
-  live?: { title?: string; hint: string } // the live shop's bad release is a real one, switched on and off outside the page
+  live?: { title?: string; hint: string } // the live shop's bad release is a real one: only somebody at the command line can switch it
 }
 
 const STEPS: Words[] = [
   { title: 'Place an order', hint: 'Put anything in the cart and check out.', site: 'shop' },
-  { title: 'Start the replay in OpsPilot', hint: 'A bad release goes out.', site: 'opspilot', live: { title: 'Start the OpsPilot replay (a recording)', hint: 'Switch the bad release on in the real shop as well.' } },
+  { title: 'Start the replay in OpsPilot', hint: 'A bad release goes out.', site: 'opspilot', live: { title: 'Start the OpsPilot replay (a recording)', hint: 'And type “make bad-release” in the project’s folder: only that breaks the real shop.' } },
   { title: 'Place another order', hint: 'The bad release is out, so this one fails.', site: 'shop', live: { title: 'Keep placing orders until one fails', hint: 'About 3 in 10 fail while the bad release is on.' } },
   { title: 'Press “Try again”', hint: 'The shop kept your cart, and the same order goes through.', site: 'shop' },
   {
     title: 'In OpsPilot, reject the first answer and approve the second',
     hint: 'The first one is wrong. The second one repairs the shop.',
     site: 'opspilot',
-    live: { hint: 'The replay can’t repair the real shop. Take the bad release back there as well.' },
+    live: { hint: 'Then type “make rollback”: the replay can’t repair the real shop.' },
   },
   { title: 'Place one more order', hint: 'The old version is back: ordering works again.', site: 'shop' },
 ]
