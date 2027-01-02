@@ -143,6 +143,7 @@ test('customers order, a bad release breaks the real shop, and after the rollbac
   await expect(opspilot.getByText('make rollback')).toBeVisible({ timeout: 30_000 })
   await picture(opspilot, '6 the second answer, approved')
   await isAt(6)
+  await expect(tour(shop)).toContainText('Type “make rollback”, then place one more order')
 
   expect(await make('fault-status')).toContain('release v2-bad') // the replay has repaired nothing here
   await make('rollback')

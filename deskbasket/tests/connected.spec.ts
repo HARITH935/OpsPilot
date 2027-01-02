@@ -414,13 +414,14 @@ test('the tour goes on when each thing has happened, and a reload takes nothing 
   await isAt(4, 'Press “Try again”', 'The shop kept your cart, and the same order goes through.')
   await customer.getByRole('button', { name: 'Try again' }).click()
   await placed(customer)
-  await isAt(5, 'In OpsPilot, reject the first answer and approve the second', isDemo() ? 'The first one is wrong. The second one repairs the shop.' : 'Then type “make rollback”: the replay can’t repair the real shop.')
+  await isAt(5, 'In OpsPilot, reject the first answer and approve the second', isDemo() ? 'The first one is wrong. The second one repairs the shop.' : 'The first one is wrong. The second one repairs the shop in the recording, not the real one.')
   await goesThrough()
   await badRelease(customer, 'over')
-  await isAt(6, 'Place one more order', 'The old version is back: ordering works again.')
+  const last: [string, string] = isDemo() ? ['Place one more order', 'The old version is back: ordering works again.'] : ['Type “make rollback”, then place one more order', 'Only the command brings the old version back in the real shop.']
+  await isAt(6, ...last)
   await order()
   await goesThrough()
-  for (const tab of [customer, front]) await expect(tour(tab)).toContainText(/All 6 steps doneThat was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./)
+  for (const tab of [customer, front]) await expect(tour(tab)).toContainText(isDemo() ? /All 6 steps doneThat was the whole story\.3 orders, 1 failed, fixed at \d+:\d\d:\d\d [AP]M\./ : 'All 6 steps doneThat was the whole story.3 orders, 1 failed.')
 
   await tour(front).getByRole('button', { name: 'Restart tour' }).click()
   await isAt(1, 'Place an order', 'Put anything in the cart and check out.')

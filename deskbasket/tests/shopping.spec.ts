@@ -365,6 +365,30 @@ test.describe('the live shop', () => {
     await expect(away(page)).toHaveCount(0, { timeout: 10_000 })
   })
 
+  test('shows what others have bought: within 30 seconds, and at once on coming back to the tab', async ({ page, shop }) => {
+    const asked = () => shop.requests.filter(({ path }) => path === '/api/products').length
+    const tab = (is: 'visible' | 'hidden') =>
+      page.evaluate((state) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, is)
+    await page.clock.install()
+    await page.goto('shop/')
+    await expect(cards(page)).toHaveCount(10)
+    await expect(card(page, 'Wireless Mouse')).not.toContainText('left')
+    await shop.setStock({ 'SKU-2': 3 })
+    await page.clock.runFor(31_000)
+    await expect(card(page, 'Wireless Mouse')).toContainText('Only 3 left')
+
+    await tab('hidden')
+    await shop.setStock({ 'SKU-2': 0 })
+    const before = asked()
+    await page.clock.runFor(120_000)
+    expect(asked()).toBe(before) // nobody is looking
+    await tab('visible')
+    await expect(card(page, 'Wireless Mouse')).toContainText('Sold out', { timeout: 2000 })
+  })
+
   test('asks for the products once, however many parts of it want them', async ({ page, shop }) => {
     await shop.fillCart({ 'SKU-1': 1 })
     const asked: string[] = []

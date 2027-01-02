@@ -25,9 +25,9 @@ const STEPS: Words[] = [
     title: 'In OpsPilot, reject the first answer and approve the second',
     hint: 'The first one is wrong. The second one repairs the shop.',
     site: 'opspilot',
-    live: { hint: 'Then type “make rollback”: the replay can’t repair the real shop.' },
+    live: { hint: 'The first one is wrong. The second one repairs the shop in the recording, not the real one.' },
   },
-  { title: 'Place one more order', hint: 'The old version is back: ordering works again.', site: 'shop' },
+  { title: 'Place one more order', hint: 'The old version is back: ordering works again.', site: 'shop', live: { title: 'Type “make rollback”, then place one more order', hint: 'Only the command brings the old version back in the real shop. Then ordering works again.' } },
 ]
 const DOORS = { shop: 'Open the shop', opspilot: 'Open OpsPilot' }
 
@@ -108,7 +108,8 @@ function TheEnd({ tour: { startedAt, done } }: { tour: Tour }) {
       <p className="text-note text-mist-blue">All {STEP_COUNT} steps done</p>
       <p className="mt-1 leading-[1.35] font-bold">That was the whole story.</p>
       <p className="mt-1 text-small text-mist-blue tabular-nums">
-        {orders} {orders === 1 ? 'order' : 'orders'}, {failed} failed, fixed at {showClock(done[4] ?? startedAt)}.
+        {orders} {orders === 1 ? 'order' : 'orders'}, {failed} failed
+        {MODE === 'demo' && `, fixed at ${showClock(done[4] ?? startedAt)}`}. {/* when somebody has repaired the real shop, no page knows */}
       </p>
     </>
   )
