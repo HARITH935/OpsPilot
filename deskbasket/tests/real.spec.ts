@@ -11,7 +11,7 @@ import { card, cards, cartCount, expect, test, wordsOf, type Page } from './shop
 // The shop as it runs on a computer with Docker: this website, the gateway, the four services, Kafka and the databases
 // (`make up` and `make web`). Nothing here is pretended and no clock is turned; only OpsPilot's replay is a recording.
 //   SHOP_URL=http://localhost:8080/ npm run test:browser
-test.describe.configure({ mode: 'serial', timeout: 5 * 60_000 })
+test.describe.configure({ mode: 'serial', timeout: 10 * 60_000 }) // the story takes 2 minutes, with bad luck 5
 test.use({ contextOptions: { reducedMotion: 'reduce' } }) // for the pictures: nothing is caught halfway
 
 const run = promisify(execFile)
@@ -64,10 +64,21 @@ async function goodOrder(shop: Page): Promise<string> {
   return number ?? ''
 }
 
-async function confirmed(shop: Page): Promise<void> {
-  await expect(shop.getByRole('heading', { name: 'Order confirmed.' })).toBeVisible({ timeout: 30_000 })
+const done = (shop: Page) => shop.getByRole('heading', { name: 'Order confirmed.' })
+async function confirmed(shop: Page, within = 30_000): Promise<void> {
+  await expect(done(shop)).toBeVisible({ timeout: within })
   await expect(shop.getByRole('region', { name: 'What you ordered' })).toContainText(`Total${TOTAL}`)
   await expect(shop.getByRole('alert')).toHaveCount(0)
+}
+
+// While the bad release runs. When half of the last 20 calls failed, the gateway leaves the order service alone for 30
+// seconds, and for 30 more if two of the next three fail: in that time the shop can't hear that the order is done. It
+// asks for a minute and then shows a button for one more, and a customer would press it
+async function confirmedInTheEnd(shop: Page): Promise<void> {
+  const again = shop.getByRole('button', { name: 'Check again' })
+  await expect(done(shop).or(again)).toBeVisible({ timeout: 70_000 })
+  if (await again.isVisible()) await again.click()
+  await confirmed(shop, 70_000)
 }
 
 test('the shelf has the products of the backend, and every page comes from the same address', async ({ page, request }) => {
@@ -114,7 +125,7 @@ test('customers order, a bad release breaks the real shop, and after the rollbac
   // About 3 in 10 orders fail. So do 3 in 10 questions about an order that was taken, and those alarm nobody
   for (let number = await order(shop); number !== null; number = await order(shop)) {
     taken.push(number)
-    await confirmed(shop)
+    await confirmedInTheEnd(shop)
     expect(taken.length, 'orders without one failure').toBeLessThan(40)
   }
   await expect(shop.getByRole('alert')).toContainText(/We couldn't place your order\.|The shop is having a problem\./) // the second: the gateway's circuit is open
@@ -132,7 +143,7 @@ test('customers order, a bad release breaks the real shop, and after the rollbac
     taken.push(number ?? '')
   }).toPass({ intervals: [1000], timeout: 90_000 })
   expect(new Set(keys.slice(failed)).size, 'keys for one order, however often it was sent').toBe(1)
-  await confirmed(shop)
+  await confirmedInTheEnd(shop)
   await isAt(5)
 
   await expect(answer(opspilot, 'a bug in the code')).toBeVisible({ timeout: 60_000 })
